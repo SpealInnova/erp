@@ -33,7 +33,17 @@ const cambiarEstadoSchema = z.object({
   observacion: z.string().min(1).optional(),
 });
 
-const listarProyectosQuerySchema = esquemaListado(filtroEstado(ESTADOS));
+// activos=1: solo los que no están cerrados ni cancelados (selectores de los
+// formularios); incluir: el proyecto actual del documento que se edita, que
+// vuelve aunque ya no esté activo.
+const listarProyectosQuerySchema = esquemaListado({
+  ...filtroEstado(ESTADOS),
+  activos: z
+    .enum(["0", "1"])
+    .optional()
+    .transform((v) => v === "1"),
+  incluir: z.coerce.number().int().positive().optional(),
+});
 
 module.exports = {
   crearProyectoSchema,

@@ -381,10 +381,11 @@
   }
 
   async function abrirVentanaTarea(tarea, { alGuardar, alCerrar } = {}) {
+    // proyectos activos y, al editar, el de la tarea aunque ya esté cerrado
     const [usuarios, clientes, proyectos] = await Promise.all([
       obtenerUsuarios(),
       obtenerClientes(),
-      obtenerProyectos(),
+      obtenerProyectos(tarea?.proyecto_id),
     ]);
     const esNueva = !tarea;
     const idTitulo = `tarea-dialogo-${++secuenciaIds}`;

@@ -53,6 +53,7 @@ async function crearActa(pool, datos, usuarioId) {
   if (!proyecto) {
     throw new ErrorProyectoNoExiste();
   }
+  coherencia.exigirProyectoActivo(proyecto);
   const cliente = await clientesRepositorio.obtenerPorId(pool, datos.cliente_id);
   if (!cliente) {
     throw new ErrorClienteNoExiste();
@@ -130,6 +131,7 @@ async function actualizarActa(pool, id, datos, usuarioId) {
     if (!proyecto) {
       throw new ErrorProyectoNoExiste();
     }
+    if (coherencia.cambiaDeProyecto(datos, anterior)) coherencia.exigirProyectoActivo(proyecto);
     await coherencia.exigirClienteDelProyecto(
       pool,
       proyecto,

@@ -1,6 +1,6 @@
 /* global
    alerta, api, boton, botonCancelar, celda, confirmarCreacion, construirCampo, contenido,
-   encabezado, estadoPill, marcarMenu, montarListado, mostrarCargando,
+   encabezado, estadoPill, marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, normalizarOpciones, notaSinPermisoEstado, obtenerProyectos,
    obtenerUsuarios, opcionesSegunPermiso, pill, puede */
 /* exported renderSeccionSubrecurso, subrecursosExpediente, vistaExpedienteForm, vistaExpedientes */
@@ -89,7 +89,6 @@ async function vistaExpedienteForm(id) {
   marcarMenu("expedientes-diseno");
   mostrarCargando();
 
-  const [proyectos, usuarios] = await Promise.all([obtenerProyectos(), obtenerUsuarios()]);
   let expediente = null;
   if (id) {
     const r = await api("GET", `/expedientes-diseno/${id}`);
@@ -98,16 +97,22 @@ async function vistaExpedienteForm(id) {
       return;
     }
     expediente = r.cuerpo.expediente;
-  } else if (proyectos.length === 0) {
-    contenido.replaceChildren(
-      encabezado("Nuevo expediente"),
-      alerta("error", "Primero crea al menos un proyecto.")
-    );
+  }
+  // proyectos activos y, al editar, el del expediente aunque ya esté cerrado
+  const [proyectos, usuarios] = await Promise.all([
+    obtenerProyectos(expediente?.proyecto_id),
+    obtenerUsuarios(),
+  ]);
+  if (!expediente && proyectos.length === 0) {
+    contenido.replaceChildren(encabezado("Nuevo expediente"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
     return;
   }
 
   const editable = !id || expediente.estado_liberacion === "pendiente";
-  const opcionesProyectos = proyectos.map((p) => ({ valor: String(p.id), texto: p.nombre_proyecto }));
+  const opcionesProyectos = proyectos.map((p) => ({
+    valor: String(p.id),
+    texto: p.nombre_proyecto + marcaProyectoInactivo(p),
+  }));
   const opcionesUsuarios = usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre }));
 
   contenido.replaceChildren();

@@ -64,8 +64,12 @@ async function obtenerUsuarios() {
   return r.status === 200 ? r.cuerpo.usuarios : [];
 }
 
-async function obtenerProyectos() {
-  const r = await api("GET", `/proyectos${PAGINA_SELECTORES}`);
+// Para los selectores de los formularios: solo proyectos activos (ni cerrados
+// ni cancelados). idActual: el proyecto del documento que se edita, que viene
+// aunque ya no esté activo para poder conservarlo.
+async function obtenerProyectos(idActual) {
+  const incluir = idActual ? `&incluir=${encodeURIComponent(idActual)}` : "";
+  const r = await api("GET", `/proyectos${PAGINA_SELECTORES}&activos=1${incluir}`);
   return r.status === 200 ? r.cuerpo.proyectos : [];
 }
 
@@ -84,13 +88,25 @@ async function obtenerRequisiciones() {
   return r.status === 200 ? r.cuerpo.requisiciones : [];
 }
 
+// El proyecto actual de un documento que se edita puede ya no estar activo:
+// su opción en el selector lo dice (" (Cerrado)").
+const ESTADOS_PROYECTO_INACTIVOS = { cerrado: "Cerrado", cancelado: "Cancelado" };
+
+function marcaProyectoInactivo(proyecto) {
+  const inactivo = ESTADOS_PROYECTO_INACTIVOS[proyecto.estado];
+  return inactivo ? ` (${inactivo})` : "";
+}
+
 // Proyectos de un cliente como opciones de selector ("PRY-… · nombre").
 function opcionesProyectosDeCliente(proyectos, clienteId, textoVacio = "— Elige un proyecto —") {
   return [
     { valor: "", texto: textoVacio },
     ...proyectos
       .filter((p) => !clienteId || String(p.cliente_id) === String(clienteId))
-      .map((p) => ({ valor: String(p.id), texto: `${p.codigo_pry} · ${p.nombre_proyecto}` })),
+      .map((p) => ({
+        valor: String(p.id),
+        texto: `${p.codigo_pry} · ${p.nombre_proyecto}${marcaProyectoInactivo(p)}`,
+      })),
   ];
 }
 

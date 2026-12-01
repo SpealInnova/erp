@@ -6,6 +6,7 @@ const COLUMNAS_LISTADO = `
   DATE_FORMAT(q.fecha_instalacion, '%Y-%m-%d') AS fecha_instalacion,
   c.nombre_razon_social AS cliente, p.codigo_pry AS proyecto_codigo,
   p.nombre_proyecto AS proyecto_nombre, e.codigo_expediente,
+  (p.deleted_at IS NULL AND p.estado NOT IN ('cerrado', 'cancelado')) AS proyecto_activo,
   (SELECT COUNT(*) FROM reportes_servicio_tecnico r
     WHERE r.equipo_numero_serie = q.numero_serie AND r.deleted_at IS NULL) AS reportes,
   (SELECT DATE_FORMAT(MAX(COALESCE(r.fecha_servicio, DATE(r.created_at))), '%Y-%m-%d')
@@ -18,7 +19,10 @@ const DESDE_LISTADO = `
   JOIN proyectos p ON p.id = q.proyecto_id
   LEFT JOIN expedientes_diseno e ON e.id = q.expediente_id`;
 
-const normalizar = (fila) => (fila ? { ...fila, reportes: Number(fila.reportes) } : null);
+const normalizar = (fila) =>
+  fila
+    ? { ...fila, reportes: Number(fila.reportes), proyecto_activo: Boolean(fila.proyecto_activo) }
+    : null;
 
 // incluirEliminados: el número de serie es único aunque el equipo esté eliminado.
 async function buscarPorNumeroSerie(pool, numeroSerie, { incluirEliminados = false } = {}) {

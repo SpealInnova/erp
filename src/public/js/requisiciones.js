@@ -1,6 +1,6 @@
 /* global
    alerta, api, boton, botonCancelar, celda, confirmarCreacion, construirCampo, contenido,
-   encabezado, estadoPill, marcarMenu, montarListado, mostrarCargando,
+   encabezado, estadoPill, marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, obtenerProyectos, renderSeccionEvidencias */
 /* exported vistaRequisicionForm, vistaRequisiciones */
 // Requisiciones: lista, formulario e ítems.
@@ -133,7 +133,6 @@ async function vistaRequisicionForm(id) {
   marcarMenu("requisiciones");
   mostrarCargando();
 
-  const proyectos = await obtenerProyectos();
   let requisicion = null;
   if (id) {
     const r = await api("GET", `/requisiciones/${id}`);
@@ -142,16 +141,19 @@ async function vistaRequisicionForm(id) {
       return;
     }
     requisicion = r.cuerpo.requisicion;
-  } else if (proyectos.length === 0) {
-    contenido.replaceChildren(
-      encabezado("Nueva requisición"),
-      alerta("error", "Primero crea al menos un proyecto.")
-    );
+  }
+  // proyectos activos y, al editar, el de la requisición aunque ya esté cerrado
+  const proyectos = await obtenerProyectos(requisicion?.proyecto_id);
+  if (!requisicion && proyectos.length === 0) {
+    contenido.replaceChildren(encabezado("Nueva requisición"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
     return;
   }
 
   const editable = !id || requisicion.estado === "solicitada";
-  const opcionesProyectos = proyectos.map((p) => ({ valor: String(p.id), texto: p.nombre_proyecto }));
+  const opcionesProyectos = proyectos.map((p) => ({
+    valor: String(p.id),
+    texto: p.nombre_proyecto + marcaProyectoInactivo(p),
+  }));
 
   contenido.replaceChildren();
   const volver = boton("Volver a requisiciones", () => (window.location.hash = "#/requisiciones"), true);

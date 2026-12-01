@@ -206,7 +206,8 @@
           return {
             titulo: "Elaborar el acta de cierre a satisfacción",
             quien: "el responsable del proyecto",
-            implica: "Con el acta de cierre el proyecto puede pasar a Cerrado.",
+            implica:
+              "Con el acta de cierre y todas las actividades completadas, el proyecto puede pasar a Cerrado.",
             acciones: [["Crear acta de cierre", irA(`#/actas-cierre/nuevo?proyecto=${id}`)]],
           };
         }
@@ -260,6 +261,20 @@
         )} (de ${deFase.length}).${siguiente ? ` Al finalizarlas, el proyecto puede pasar a ${siguiente.texto}.` : ""}`,
         acciones: [["Ir a la actividad", irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`)]],
       };
+    }
+    // Cerrar exige todas las actividades del proyecto completadas, no solo las
+    // de la fase actual (el servidor lo valida).
+    if (siguiente?.valor === "cerrado") {
+      const pendientes = datos.actividades.filter((a) => a.estado !== "completada");
+      if (pendientes.length > 0) {
+        const a = pendientes[0];
+        return {
+          titulo: "Completar las actividades pendientes antes de cerrar",
+          quien: "los responsables de cada actividad",
+          implica: `Quedan ${plural(pendientes.length, "actividad", "actividades")} sin completar en otras fases (la primera, en ${textoEstadoProyecto(a.fase)}). Complétalas o quita las que no apliquen; después el proyecto puede pasar a Cerrado.`,
+          acciones: [["Ir a la actividad", irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`)]],
+        };
+      }
     }
     if (siguiente) {
       return {

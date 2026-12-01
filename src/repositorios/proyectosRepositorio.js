@@ -1,5 +1,6 @@
 const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
 const { listarPaginado } = require("./consultaListado");
+const { ESTADOS_INACTIVOS } = require("../dominio/estadoProyecto");
 
 async function contarPorAnio(pool, anio) {
   const [filas] = await pool.query(
@@ -71,14 +72,22 @@ const COLUMNAS_TARJETA = [
   `(SELECT a.fecha_fin ${ACTIVIDAD_ACTUAL}) AS actividad_actual_fin`,
 ].join(", ");
 
-async function listar(pool, { limite, offset, q, estado }) {
+async function listar(pool, { limite, offset, q, estado, soloActivos = false, incluir }) {
+  const condiciones = ["p.deleted_at IS NULL"];
+  const parametros = [];
+  if (soloActivos) {
+    const activo = "p.estado NOT IN (?, ?)";
+    condiciones.push(incluir ? `(${activo} OR p.id = ?)` : activo);
+    parametros.push(...ESTADOS_INACTIVOS, ...(incluir ? [incluir] : []));
+  }
   return listarPaginado(pool, {
     columnas: `p.*, c.nombre_razon_social AS cliente_nombre, u.nombre AS responsable_nombre,
       ${COLUMNAS_TARJETA}`,
     desde: `FROM proyectos p
        LEFT JOIN clientes c ON c.id = p.cliente_id
        LEFT JOIN usuarios u ON u.id = p.responsable_id`,
-    condiciones: ["p.deleted_at IS NULL"],
+    condiciones,
+    parametros,
     q,
     buscarEn: ["p.codigo_pry", "p.nombre_proyecto", "c.nombre_razon_social"],
     filtros: { "p.estado": estado },

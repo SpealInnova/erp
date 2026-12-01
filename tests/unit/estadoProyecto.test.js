@@ -1,4 +1,9 @@
-const { ESTADOS, puedeTransicionar, transicionar } = require("../../src/dominio/estadoProyecto");
+const {
+  ESTADOS,
+  esActivo,
+  puedeTransicionar,
+  transicionar,
+} = require("../../src/dominio/estadoProyecto");
 
 describe("estadoProyecto - máquina de estados (9 fases + prospecto)", () => {
   test("permite la transición válida prospecto -> planeacion", () => {
@@ -51,5 +56,17 @@ describe("estadoProyecto - máquina de estados (9 fases + prospecto)", () => {
     expect(() => puedeTransicionar("estado_inventado", ESTADOS.PLANEACION)).toThrow(
       "Estado actual desconocido"
     );
+  });
+});
+
+describe("estadoProyecto - proyectos activos", () => {
+  test("cerrado y cancelado no están activos; las demás fases sí", () => {
+    expect(esActivo(ESTADOS.CERRADO)).toBe(false);
+    expect(esActivo(ESTADOS.CANCELADO)).toBe(false);
+    const activas = Object.values(ESTADOS).filter(
+      (e) => e !== ESTADOS.CERRADO && e !== ESTADOS.CANCELADO
+    );
+    expect(activas).toHaveLength(10);
+    activas.forEach((estado) => expect(esActivo(estado)).toBe(true));
   });
 });

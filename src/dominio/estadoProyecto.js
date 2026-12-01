@@ -30,6 +30,14 @@ const TRANSICIONES_PERMITIDAS = {
   [ESTADOS.CANCELADO]: [],
 };
 
+// Un proyecto cerrado o cancelado ya no está activo: no se le ligan documentos
+// nuevos (reportes, actas, requisiciones, expedientes, equipos, tareas).
+const ESTADOS_INACTIVOS = [ESTADOS.CERRADO, ESTADOS.CANCELADO];
+
+function esActivo(estado) {
+  return !ESTADOS_INACTIVOS.includes(estado);
+}
+
 function puedeTransicionar(estadoActual, estadoDestino) {
   const permitidos = TRANSICIONES_PERMITIDAS[estadoActual];
   if (!permitidos) {
@@ -61,4 +69,12 @@ const TEXTO_ESTADO = {
   [ESTADOS.CANCELADO]: "Cancelado",
 };
 
-module.exports = { ESTADOS, TEXTO_ESTADO, puedeTransicionar, transicionar, ErrorTransicionInvalida };
+module.exports = {
+  ESTADOS,
+  ESTADOS_INACTIVOS,
+  TEXTO_ESTADO,
+  esActivo,
+  puedeTransicionar,
+  transicionar,
+  ErrorTransicionInvalida,
+};

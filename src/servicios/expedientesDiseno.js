@@ -1,5 +1,6 @@
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const { exigirProyectoActivo } = require("./coherenciaProyecto");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
@@ -38,6 +39,7 @@ async function crearExpediente(pool, datos, usuarioId) {
   if (!proyecto) {
     throw new ErrorProyectoNoExiste();
   }
+  exigirProyectoActivo(proyecto);
   const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_diseno_id);
   if (!responsable) {
     throw new ErrorResponsableNoExiste();

@@ -28,6 +28,15 @@ class ErrorCodigoPryDuplicado extends Error {
   }
 }
 
+// Un proyecto no se cierra mientras tenga actividades sin completar.
+// pendientes: { fase: cantidad }.
+class ErrorActividadesPendientes extends Error {
+  constructor(mensaje, pendientes) {
+    super(mensaje);
+    this.pendientes = pendientes;
+  }
+}
+
 class ErrorPasswordInvalida extends Error {
   constructor() {
     super("Contraseña incorrecta");
@@ -41,4 +50,5 @@ module.exports = {
   ErrorCotizacionInvalida,
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
+  ErrorActividadesPendientes,
 };

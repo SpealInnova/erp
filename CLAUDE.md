@@ -18,6 +18,12 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
 - "Hoy" es el día de Colombia, no el del servidor (staging y producción corren en UTC). En SQL se
   usa `HOY_COLOMBIA_SQL` y en JavaScript `hoyEnColombia()`, los dos de
   `src/dominio/fechaColombia.js`. Nunca `CURDATE()` ni `new Date()` para saber qué día es.
+- Proyecto activo = ni `cerrado` ni `cancelado` (`esActivo` en `src/dominio/estadoProyecto.js`).
+  Los documentos nuevos, o los que cambian de proyecto, solo se ligan a un proyecto activo
+  (`exigirProyectoActivo` en `src/servicios/coherenciaProyecto.js`); editar los demás datos de uno
+  ya cerrado sí se puede. Los selectores de los formularios piden `GET /proyectos?activos=1` (más
+  `incluir=<id>` con el proyecto actual del documento). Un proyecto pasa a `cerrado` solo con todas
+  sus actividades completadas; cancelar se puede con pendientes.
 
 ## Pruebas (no negociable)
 

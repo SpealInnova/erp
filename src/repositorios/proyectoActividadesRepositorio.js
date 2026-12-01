@@ -159,6 +159,18 @@ async function listarParaAviso(pool, { diasAviso, diasVencida, usuarioId }) {
   return filas;
 }
 
+// { fase: cantidad } de actividades vigentes sin completar (pendientes o en
+// curso) de un proyecto.
+async function contarSinCompletarPorFase(pool, proyectoId) {
+  const [filas] = await pool.query(
+    `SELECT fase, COUNT(*) AS n FROM proyecto_actividades
+      WHERE proyecto_id = ? AND deleted_at IS NULL AND estado <> 'completada'
+      GROUP BY fase`,
+    [proyectoId]
+  );
+  return Object.fromEntries(filas.map((f) => [f.fase, Number(f.n)]));
+}
+
 // { fase: cantidad } de evidencias (archivos adjuntos vigentes) de las
 // actividades de un proyecto.
 async function contarEvidenciasPorFase(pool, proyectoId) {
@@ -185,6 +197,7 @@ async function listarResponsablesDeFase(pool, proyectoId, fase) {
 }
 
 module.exports = {
+  contarSinCompletarPorFase,
   contarEvidenciasPorFase,
   listarResponsablesDeFase,
   listarPendientesDeUsuario,
