@@ -46,7 +46,7 @@ test.describe("Bloqueo de eliminación y versiones", () => {
       "autocomplete",
       "off"
     );
-    // en las tarjetas, "Eliminar" está en el detalle desplegable
+    // "Eliminar" está al pie del panel desplegable
     await page.getByRole("button", { name: `Ver detalle de ${proyecto.codigo_pry}` }).click();
     await page.getByRole("button", { name: `Eliminar proyecto ${proyecto.codigo_pry}` }).click();
     const bloqueo = page.locator(".bloqueo-eliminacion");

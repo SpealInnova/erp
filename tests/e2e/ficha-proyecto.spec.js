@@ -30,14 +30,14 @@ test("tarjetas, estados y prioridad desde el Gantt, siguiente paso, etapas y lí
 }) => {
   const { nombreProyecto } = await proyectoEnPlaneacion(page);
 
-  // Lista en tarjetas: semáforo, fase y detalle desplegable
+  // Lista: semáforo, fase y panel desplegable
   const tarjeta = page.locator(".pcard", { hasText: nombreProyecto });
   await expect(tarjeta).toBeVisible();
   await expect(tarjeta).toContainText("Prospecto");
   await expect(page.getByRole("group", { name: "Filtrar por plazo" })).toBeVisible();
   const codigo = (await tarjeta.locator(".pcard-cod").textContent()).trim();
   await tarjeta.getByRole("button", { name: `Ver detalle de ${codigo}` }).click();
-  await expect(tarjeta.locator(".pcard-det")).toContainText("Lo próximo");
+  await expect(tarjeta.locator(".pcard-det")).toContainText("Actividades pendientes");
 
   // A Planeación: se crean las actividades
   await tarjeta.getByRole("button", { name: `Ver proyecto ${codigo}` }).click();

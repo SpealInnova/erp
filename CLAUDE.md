@@ -99,6 +99,10 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
 - El código que corre al cargar un script (fuera de funciones) no puede usar nombres de un
   script que carga después: da ReferenceError. Si hace falta, se envuelve en una función o se
   espera a `DOMContentLoaded`.
+- Lista de Proyectos: una fila compacta por proyecto (`proyectosTarjetas.js`) que se expande en un
+  panel editable (`proyectosDetalle.js`). Solo hay un panel abierto a la vez porque usa los mismos
+  `id` de campo que la ficha. El formulario de datos y el cambio de fase son los de la ficha
+  (`formularioDatosProyecto` y `bloqueFaseProyecto`, en `proyectos.js`).
 - Las pestañas de un módulo (`SECCIONES_POR_MODULO` en `nucleo.js`) pueden pedir un `permiso`.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).

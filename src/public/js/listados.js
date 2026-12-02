@@ -31,6 +31,8 @@
    *  - vacio: mensaje cuando aún no hay registros.
    *  - pintar(filas, recargar): devuelve el nodo con la tabla.
    *  - contenedor: dónde se monta (por defecto #contenido).
+   *  - puedeRecargar(): opcional; si devuelve false, no se busca, filtra ni
+   *    cambia de página (p. ej. hay datos sin guardar en la lista).
    */
   async function montarListado(opciones) {
     const contenedor = opciones.contenedor || document.getElementById("contenido");
@@ -136,7 +138,10 @@
       paginador.append(anterior, texto, siguiente);
     }
 
+    const puedeRecargar = () => !opciones.puedeRecargar || opciones.puedeRecargar();
+
     function irA(pagina) {
+      if (!puedeRecargar()) return;
       estado.pagina = pagina;
       cargar();
       barra.scrollIntoView({ block: "nearest" });
@@ -148,6 +153,10 @@
       espera = setTimeout(() => {
         const q = buscador.value.trim();
         if (q === estado.q) return;
+        if (!puedeRecargar()) {
+          buscador.value = estado.q;
+          return;
+        }
         estado.q = q;
         estado.pagina = 1;
         cargar();
@@ -155,6 +164,10 @@
     });
     if (selectorEstado) {
       selectorEstado.addEventListener("change", () => {
+        if (!puedeRecargar()) {
+          selectorEstado.value = estado.estado;
+          return;
+        }
         estado.estado = selectorEstado.value;
         estado.pagina = 1;
         cargar();

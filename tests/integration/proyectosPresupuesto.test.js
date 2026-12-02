@@ -115,6 +115,33 @@ describirSiHayBD("Presupuesto de proyecto (integración contra BD real)", () => 
     expect(Number(obtener.body.proyecto.gasto_real)).toBe(3500);
   });
 
+  // La fila de la lista muestra el mismo gasto que la ficha.
+  async function gastoEnLista() {
+    const codigo = (await request(app).get(`/proyectos/${proyectoId}`).set(autorizacion())).body
+      .proyecto.codigo_pry;
+    const lista = await request(app).get(`/proyectos?q=${codigo}`).set(autorizacion());
+    expect(lista.status).toBe(200);
+    return Number(lista.body.proyectos.find((p) => p.id === proyectoId).gasto_real);
+  }
+
+  test("la lista trae el gasto real, sin órdenes ni requisiciones eliminadas", async () => {
+    expect(await gastoEnLista()).toBe(3500);
+
+    for (const [tabla, columna] of [
+      ["ordenes_compra", "requisicion_id"],
+      ["requisiciones", "id"],
+    ]) {
+      await pool.query(`UPDATE ${tabla} SET deleted_at = NOW() WHERE ${columna} = ?`, [
+        requisicionId,
+      ]);
+      expect(await gastoEnLista()).toBe(0);
+      await pool.query(`UPDATE ${tabla} SET deleted_at = NULL WHERE ${columna} = ?`, [
+        requisicionId,
+      ]);
+    }
+    expect(await gastoEnLista()).toBe(3500);
+  });
+
   test("actualiza el presupuesto estimado de un proyecto", async () => {
     const respuesta = await request(app)
       .put(`/proyectos/${proyectoId}`)

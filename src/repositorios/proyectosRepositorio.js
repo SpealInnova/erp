@@ -34,15 +34,16 @@ async function crear(pool, datos) {
   return resultado.insertId;
 }
 
-async function obtenerGastoReal(pool, proyectoId) {
-  const [filas] = await pool.query(
-    `SELECT COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS total
+// Gasto vía OC de un proyecto: la misma regla para la ficha y para la lista.
+// "proyecto" es texto fijo del código ("?" o "p.id"), nunca un dato del usuario.
+const gastoRealDe = (proyecto) => `SELECT COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS total
      FROM orden_compra_items oci
      JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     WHERE r.proyecto_id = ? AND oc.deleted_at IS NULL AND r.deleted_at IS NULL`,
-    [proyectoId]
-  );
+     WHERE r.proyecto_id = ${proyecto} AND oc.deleted_at IS NULL AND r.deleted_at IS NULL`;
+
+async function obtenerGastoReal(pool, proyectoId) {
+  const [filas] = await pool.query(gastoRealDe("?"), [proyectoId]);
   return Number(filas[0].total);
 }
 
@@ -70,6 +71,7 @@ const COLUMNAS_TARJETA = [
   `(SELECT a.descripcion ${ACTIVIDAD_ACTUAL}) AS actividad_actual`,
   `(SELECT a.estado ${ACTIVIDAD_ACTUAL}) AS actividad_actual_estado`,
   `(SELECT a.fecha_fin ${ACTIVIDAD_ACTUAL}) AS actividad_actual_fin`,
+  `(${gastoRealDe("p.id")}) AS gasto_real`,
 ].join(", ");
 
 async function listar(pool, { limite, offset, q, estado, soloActivos = false, incluir }) {
