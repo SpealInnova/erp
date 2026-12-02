@@ -5,6 +5,7 @@ const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { CLAVES } = require("../../src/dominio/permisos");
 const { sufijoUnico } = require("../helpers/unico");
+const { borrarSecciones, completarExpediente } = require("../helpers/expediente");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
@@ -147,6 +148,7 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       "DELETE c FROM cambios_diseno c JOIN expedientes_diseno e ON e.id = c.expediente_id WHERE e.proyecto_id = ?",
       [ids.proyecto]
     );
+    if (ids.expedienteCompleto) await borrarSecciones(pool, ids.expedienteCompleto);
     await q("DELETE FROM expedientes_diseno WHERE proyecto_id = ?", [ids.proyecto]);
     await q(
       "DELETE FROM cotizacion_items WHERE cotizacion_id IN (SELECT id FROM cotizaciones WHERE cliente_id = ?)",
@@ -303,6 +305,8 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       expect(
         (await patch("tecnico", `/expedientes-diseno/${exp}/estado`, { estado: "aprobado" })).status
       ).toBe(403);
+      await completarExpediente(pool, exp, u.disenador);
+      ids.expedienteCompleto = exp;
       expect(
         (await patch("disenador", `/expedientes-diseno/${exp}/estado`, { estado: "aprobado" }))
           .status

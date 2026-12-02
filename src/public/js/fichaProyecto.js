@@ -146,7 +146,7 @@
             titulo: "Crear el expediente de diseño",
             quien: QUIEN.diseno,
             implica:
-              "En el expediente se registran requisitos, verificaciones y validación. Al liberarlo, el equipo pasa al registro y el proyecto puede ir a Compras.",
+              "En el expediente se registran requisitos, verificaciones y validación. Al guardar el número de serie, el equipo entra al registro.",
             acciones: [["Crear expediente", irA(`#/expedientes-diseno/nuevo?proyecto=${id}`)]],
           };
         }
@@ -156,7 +156,7 @@
             titulo: `Completar y liberar ${pendiente.codigo_expediente}`,
             quien: QUIEN.aprobar_diseno,
             implica:
-              "Liberado, el expediente queda de solo lectura y el equipo pasa al registro con su serial.",
+              "Liberado, el expediente queda de solo lectura: los ajustes van como cambio de diseño.",
             acciones: [["Ir al expediente", irA(`#/expedientes-diseno/${pendiente.id}`)]],
           };
         }

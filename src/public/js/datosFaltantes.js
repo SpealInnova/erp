@@ -25,8 +25,9 @@
    *  - grupos: [{ titulo, faltantes, ayuda, accion(faltante), acciones: [nodos] }]
    *    ayuda: cómo corregirlos; accion: botón de cada dato (opcional);
    *    acciones: botones del grupo (opcional).
+   *  - plegable: cada grupo se abre y se cierra; empieza abierto el primero.
    */
-  function bloqueFaltantes({ aviso = "", personas = {}, grupos }) {
+  function bloqueFaltantes({ aviso = "", personas = {}, grupos, plegable = false }) {
     const conDatos = grupos.filter((g) => g.faltantes.length > 0);
     const total = conDatos.reduce((n, g) => n + g.faltantes.length, 0);
     const bloque = crear("section", "faltantes");
@@ -38,15 +39,30 @@
     bloque.append(crear("h4", "", `Falta por completar (${total})`));
     if (aviso) bloque.append(crear("p", "faltantes-aviso", aviso));
 
-    conDatos.forEach((grupo) => {
-      if (grupo.titulo || grupo.acciones?.length) {
+    conDatos.forEach((grupo, i) => {
+      let caja = bloque;
+      if (plegable) {
+        caja = crear("details", "faltantes-plegable");
+        caja.dataset.grupo = grupo.titulo;
+        caja.open = i === 0;
+        caja.append(crear("summary", "", `${grupo.titulo} (${grupo.faltantes.length})`));
+        bloque.append(caja);
+      } else if (grupo.titulo || grupo.acciones?.length) {
         const barra = crear("div", "faltantes-grupo");
         barra.append(crear("h5", "", grupo.titulo || ""), ...(grupo.acciones || []));
         bloque.append(barra);
       }
       const tabla = crear("table", "faltantes-tabla");
+      // "Al completarlo" solo si completar alguno cambia algo en el ERP
+      const conEfecto = grupo.faltantes.some((f) => f.alCompletar);
       const titulos = crear("tr");
-      ["Dato obligatorio", "Cómo afecta que falte", "A quién afecta", ""].forEach((texto) => {
+      [
+        "Dato obligatorio",
+        "Cómo afecta que falte",
+        ...(conEfecto ? ["Al completarlo"] : []),
+        "A quién afecta",
+        "",
+      ].forEach((texto) => {
         const th = crear(texto ? "th" : "td", "", texto);
         if (texto) th.scope = "col";
         titulos.append(th);
@@ -64,16 +80,41 @@
         fila.append(
           dato,
           crear("td", "", f.efecto),
+          ...(conEfecto ? [crear("td", "", f.alCompletar || "—")] : []),
           crear("td", "faltantes-quien", textoAfectados(f.afecta, personas)),
           accion
         );
         tbody.append(fila);
       });
       tabla.append(thead, tbody);
-      bloque.append(tabla);
-      if (grupo.ayuda) bloque.append(crear("p", "faltantes-ayuda", grupo.ayuda));
+      caja.append(tabla);
+      if (grupo.ayuda) caja.append(crear("p", "faltantes-ayuda", grupo.ayuda));
     });
     return bloque;
+  }
+
+  // Cambia el bloque sin cerrar los grupos que el usuario tenía abiertos.
+  function reemplazarFaltantes(contenedor, bloque) {
+    const antes = [...contenedor.querySelectorAll(".faltantes-plegable")];
+    const abiertos = antes.filter((d) => d.open).map((d) => d.dataset.grupo);
+    const nuevos = [...bloque.querySelectorAll(".faltantes-plegable")];
+    if (nuevos.some((d) => abiertos.includes(d.dataset.grupo))) {
+      nuevos.forEach((d) => (d.open = abiertos.includes(d.dataset.grupo)));
+    }
+    contenedor.replaceChildren(bloque);
+  }
+
+  // Bajo cada campo, qué cambia en el ERP al completarlo. efectos: [{ campo, texto }].
+  function notasAlCompletar(form, efectos, prefijo = "") {
+    efectos.forEach(({ campo, texto }) => {
+      const control = form.elements[`${prefijo}${campo}`];
+      const caja = control?.closest(".campo");
+      if (!caja) return;
+      const nota = crear("span", "campo-efecto", texto);
+      nota.id = `efecto-${prefijo}${campo}`;
+      control.setAttribute("aria-describedby", nota.id);
+      caja.append(nota);
+    });
   }
 
   // Marca en el formulario los campos que faltan, hasta que se escriban.
@@ -88,13 +129,18 @@
       const nota = crear("span", "campo-falta-nota", "Falta este dato");
       nota.id = `falta-${nombre}`;
       campo.append(nota);
-      control.setAttribute("aria-describedby", nota.id);
+      const descripcion = (control.getAttribute("aria-describedby") || "")
+        .split(" ")
+        .filter((id) => id && id !== nota.id)
+        .join(" ");
+      control.setAttribute("aria-describedby", `${nota.id} ${descripcion}`.trim());
       control.addEventListener(
         "input",
         () => {
           campo.classList.remove("campo-falta");
           nota.remove();
-          control.removeAttribute("aria-describedby");
+          if (descripcion) control.setAttribute("aria-describedby", descripcion);
+          else control.removeAttribute("aria-describedby");
         },
         { once: true }
       );
@@ -107,5 +153,11 @@
     control.focus({ preventScroll: true });
   }
 
-  window.datosFaltantes = { bloqueFaltantes, enfocar, resaltarFaltantes };
+  window.datosFaltantes = {
+    bloqueFaltantes,
+    enfocar,
+    notasAlCompletar,
+    reemplazarFaltantes,
+    resaltarFaltantes,
+  };
 })();

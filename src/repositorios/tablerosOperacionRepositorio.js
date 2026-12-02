@@ -19,55 +19,6 @@ async function listarExpedientes(pool) {
   return filas;
 }
 
-// Lo registrado en cada paso del expediente, para saber qué falta para
-// liberarlo (la misma revisión que hace el expediente guiado).
-async function listarPasosDeExpedientes(pool, ids) {
-  if (!ids.length) {
-    return {
-      requisitos: [],
-      salidas: [],
-      revisiones: [],
-      riesgos: [],
-      verificaciones: [],
-      validaciones: [],
-      transferencias: [],
-    };
-  }
-  const consulta = async (sql) => (await pool.query(sql, [ids]))[0];
-  const [requisitos, salidas, revisiones, riesgos, verificaciones, validaciones, transferencias] =
-    await Promise.all([
-      consulta(
-        `SELECT expediente_id, requisito FROM requisitos_entrada
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-      consulta(
-        `SELECT expediente_id, estado FROM salidas_diseno
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-      consulta(
-        `SELECT expediente_id, cierre FROM revisiones_diseno
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-      consulta(
-        `SELECT expediente_id, severidad, probabilidad FROM riesgos_diseno
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-      consulta(
-        `SELECT expediente_id, requisito_verificado, resultado FROM verificaciones
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-      consulta(
-        `SELECT expediente_id, resultado FROM validaciones
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-      consulta(
-        `SELECT expediente_id FROM transferencias
-         WHERE deleted_at IS NULL AND expediente_id IN (?)`
-      ),
-    ]);
-  return { requisitos, salidas, revisiones, riesgos, verificaciones, validaciones, transferencias };
-}
-
 /* ---------------- Soporte técnico ---------------- */
 
 // Reportes desde una fecha. La fecha del servicio es la registrada o, si no
@@ -193,7 +144,6 @@ async function listarItemsNoCumplen(pool, desdeTexto) {
 
 module.exports = {
   listarExpedientes,
-  listarPasosDeExpedientes,
   listarReportesDesde,
   listarEquiposConServicio,
   listarActasEntrega,

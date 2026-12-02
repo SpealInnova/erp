@@ -145,11 +145,11 @@ describirSiHayBD(
       expect(listar.body.transferencias).toHaveLength(1);
     });
 
-    test("al liberar el expediente, ya no se pueden agregar riesgos/cambios/transferencias", async () => {
+    test("al liberar el expediente, ya no se pueden agregar riesgos/transferencias, pero sí cambios", async () => {
       await request(app)
         .patch(`/expedientes-diseno/${expedienteId}/estado`)
         .set(autorizacion())
-        .send({ estado: "aprobado" });
+        .send({ estado: "aprobado_con_restricciones" });
 
       const riesgo = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/riesgos-diseno`)
@@ -161,7 +161,7 @@ describirSiHayBD(
         .post(`/expedientes-diseno/${expedienteId}/cambios-diseno`)
         .set(autorizacion())
         .send({ descripcion: "Otro" });
-      expect(cambio.status).toBe(409);
+      expect(cambio.status).toBe(201);
 
       const transferencia = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/transferencias`)

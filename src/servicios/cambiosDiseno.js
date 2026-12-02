@@ -19,6 +19,16 @@ async function obtenerExpediente(pool, expedienteId) {
   return expediente;
 }
 
+// Los ajustes a un diseño ya liberado se registran y se deciden como cambio.
+const ADMITEN_CAMBIOS = [ESTADOS.PENDIENTE, ESTADOS.APROBADO, ESTADOS.APROBADO_CON_RESTRICCIONES];
+
+function asegurarAdmiteCambios(expediente) {
+  if (!ADMITEN_CAMBIOS.includes(expediente.estado_liberacion)) {
+    throw new ErrorExpedienteNoEditable();
+  }
+}
+
+// Ya liberado, un cambio no se elimina: queda su trazabilidad.
 function asegurarEditable(expediente) {
   if (expediente.estado_liberacion !== ESTADOS.PENDIENTE) {
     throw new ErrorExpedienteNoEditable();
@@ -58,7 +68,7 @@ function conAprobacionAutomatica(datos, usuarioId, estadoAnterior = null) {
 
 async function crearCambio(pool, expedienteId, datos, usuarioId) {
   const expediente = await obtenerExpediente(pool, expedienteId);
-  asegurarEditable(expediente);
+  asegurarAdmiteCambios(expediente);
   await exigirPermisoDeDecision(pool, datos, null, usuarioId);
 
   const cantidadActual = await cambiosDisenoRepositorio.contarPorExpediente(pool, expedienteId);
@@ -103,7 +113,7 @@ async function obtenerCambio(pool, id) {
 async function actualizarCambio(pool, id, datos, usuarioId) {
   const anterior = await obtenerCambio(pool, id);
   const expediente = await obtenerExpediente(pool, anterior.expediente_id);
-  asegurarEditable(expediente);
+  asegurarAdmiteCambios(expediente);
   await exigirPermisoDeDecision(pool, datos, anterior, usuarioId);
 
   const datosCompletos = conAprobacionAutomatica(datos, usuarioId, anterior.estado);

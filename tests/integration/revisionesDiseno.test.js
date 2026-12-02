@@ -128,7 +128,7 @@ describirSiHayBD("Revisiones de diseño (integración contra BD real)", () => {
     await request(app)
       .patch(`/expedientes-diseno/${expedienteId}/estado`)
       .set(autorizacion())
-      .send({ estado: "aprobado" });
+      .send({ estado: "aprobado_con_restricciones" });
 
     const respuesta = await request(app)
       .post(`/expedientes-diseno/${expedienteId}/revisiones-diseno`)

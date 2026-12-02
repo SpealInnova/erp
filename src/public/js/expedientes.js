@@ -1,9 +1,11 @@
 /* global
-   alerta, api, boton, botonCancelar, celda, confirmarCreacion, construirCampo, contenido,
-   encabezado, estadoPill, marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando,
+   alerta, api, boton, botonCancelar, confirmarCreacion, construirCampo, contenido, encabezado,
+   formularioSucio:writable, marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, normalizarOpciones, notaSinPermisoEstado, obtenerProyectos,
    obtenerUsuarios, opcionesSegunPermiso, pill, puede */
-/* exported renderSeccionSubrecurso, subrecursosExpediente, vistaExpedienteForm, vistaExpedientes */
+/* exported
+   bloqueEstadoExpediente, formularioExpediente, renderSeccionSubrecurso, subrecursosExpediente,
+   textoEstadoExpediente, tipoPillExpediente, vistaExpedienteForm, vistaExpedientes */
 // Expedientes de diseño: lista, formulario y sus secciones (requisitos, salidas, verificaciones…
 // con renderSeccionSubrecurso).
 
@@ -35,94 +37,28 @@ async function vistaExpedientes() {
     api: "/expedientes-diseno",
     campo: "expedientes",
     titulo: "expedientes de diseño",
-    buscar: "Buscar por código, producto, serial o proyecto",
+    buscar: "Buscar por código, producto, serial, proyecto o cliente",
     estados: ESTADOS_EXPEDIENTE,
+    filtro: { parametro: "faltantes", texto: "Con datos por completar" },
     vacio: "Aún no hay expedientes de diseño registrados.",
-    pintar: tablaExpedientes,
+    // filas que se expanden y se editan ahí mismo (expedientesLista.js)
+    pintar: window.filasExpedientes,
+    puedeRecargar: window.puedeDescartarExpediente,
   });
 }
 
-function tablaExpedientes(expedientes) {
-  const tarjeta = document.createElement("div");
-  tarjeta.className = "tarjeta-ancha";
-  const tabla = document.createElement("table");
-  const thead = document.createElement("thead");
-  const filaCabecera = document.createElement("tr");
-  ["Código", "Producto", "Proyecto", "Responsable", "Estado", ""].forEach((texto) => {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = texto;
-    filaCabecera.append(th);
-  });
-  thead.append(filaCabecera);
-
-  const tbody = document.createElement("tbody");
-  expedientes.forEach((e) => {
-    const fila = document.createElement("tr");
-    [
-      e.codigo_expediente,
-      e.producto_nombre,
-      e.proyecto_codigo || "—",
-      e.responsable_nombre || "—",
-      estadoPill(textoEstadoExpediente(e.estado_liberacion), tipoPillExpediente(e.estado_liberacion)),
-    ].forEach((valor) => {
-      fila.append(celda(valor));
-    });
-    const accion = document.createElement("td");
-    const editar = boton(
-      "Ver / Editar",
-      () => (window.location.hash = `#/expedientes-diseno/${e.id}`),
-      true
-    );
-    editar.setAttribute("aria-label", `Ver expediente ${e.codigo_expediente}`);
-    accion.append(editar);
-    fila.append(accion);
-    tbody.append(fila);
-  });
-
-  tabla.append(thead, tbody);
-  tarjeta.append(tabla);
-  return tarjeta;
-}
-
-async function vistaExpedienteForm(id) {
-  marcarMenu("expedientes-diseno");
-  mostrarCargando();
-
-  let expediente = null;
-  if (id) {
-    const r = await api("GET", `/expedientes-diseno/${id}`);
-    if (r.status !== 200) {
-      contenido.replaceChildren(encabezado("Expediente de diseño"), alerta("error", "No se encontró el expediente."));
-      return;
-    }
-    expediente = r.cuerpo.expediente;
-  }
-  // proyectos activos y, al editar, el del expediente aunque ya esté cerrado
-  const [proyectos, usuarios] = await Promise.all([
-    obtenerProyectos(expediente?.proyecto_id),
-    obtenerUsuarios(),
-  ]);
-  if (!expediente && proyectos.length === 0) {
-    contenido.replaceChildren(encabezado("Nuevo expediente"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
-    return;
-  }
-
+// Formulario del encabezado (nuevo, ficha y fila expandida de la lista).
+// Devuelve [mensaje, form]; alGuardar() se llama cuando el servidor lo guardó.
+function formularioExpediente({ expediente = null, proyectos = [], usuarios, alGuardar }) {
+  const id = expediente?.id;
   const editable = !id || expediente.estado_liberacion === "pendiente";
+  // Lo último guardado: el panel de la lista no rehace el formulario al guardar.
+  const guardado = { ...expediente };
   const opcionesProyectos = proyectos.map((p) => ({
     valor: String(p.id),
     texto: p.nombre_proyecto + marcaProyectoInactivo(p),
   }));
   const opcionesUsuarios = usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre }));
-
-  contenido.replaceChildren();
-  const volver = boton("Volver a expedientes", () => (window.location.hash = "#/expedientes-diseno"), true);
-  contenido.append(
-    encabezado(id ? `Expediente ${expediente.codigo_expediente}` : "Nuevo expediente", [volver])
-  );
-
-  const tarjeta = document.createElement("div");
-  tarjeta.className = "tarjeta-ancha";
   const mensaje = document.createElement("div");
   const form = document.createElement("form");
   form.noValidate = true;
@@ -153,9 +89,9 @@ async function vistaExpedienteForm(id) {
     let valor = "";
     if (expediente) {
       if (config.nombre === "proyecto") {
-        valor = proyectos.find((p) => p.id === expediente.proyecto_id)?.nombre_proyecto || "—";
+        valor = expediente.proyecto_nombre || "—";
       } else if (config.nombre === "responsable") {
-        valor = usuarios.find((u) => u.id === expediente.responsable_diseno_id)?.nombre || "—";
+        valor = expediente.responsable_nombre || "—";
       } else if (config.nombre === "responsable_diseno_id") {
         valor = String(expediente.responsable_diseno_id);
       } else if (config.tipo !== "estatico") {
@@ -165,10 +101,12 @@ async function vistaExpedienteForm(id) {
     grid.append(construirCampo(config, valor));
   });
 
-  if (!editable) {
+  if (!editable || !id) {
     const aviso = document.createElement("p");
     aviso.className = "subtitulo";
-    aviso.textContent = "Solo se puede editar un expediente en estado pendiente.";
+    aviso.textContent = id
+      ? "Solo se puede editar un expediente en estado pendiente."
+      : "Para aprobarlo harán falta el modelo, el número de serie y el control de diseño completo.";
     grid.append(aviso);
   }
 
@@ -180,8 +118,6 @@ async function vistaExpedienteForm(id) {
   form.append(grid);
   if (editable) form.append(guardar);
   if (!id) form.append(botonCancelar("#/expedientes-diseno"));
-  tarjeta.append(mensaje, form);
-  contenido.append(tarjeta);
 
   if (editable) {
     form.addEventListener("submit", async (evento) => {
@@ -192,13 +128,21 @@ async function vistaExpedienteForm(id) {
         .filter((c) => c.tipo !== "estatico")
         .forEach((config) => {
           const valor = form.elements[config.nombre].value.trim();
-          if (valor !== "") datos[config.nombre] = valor;
+          // vaciar un dato que ya estaba se envía: el servidor decide si se puede
+          if (valor !== "" || guardado[config.nombre]) datos[config.nombre] = valor;
         });
       const faltantes = camposCabecera.filter(
         (c) => c.tipo !== "estatico" && c.requerido && !datos[c.nombre]
       );
       if (faltantes.length > 0) {
         mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));
+        return;
+      }
+      // el servidor tampoco deja vaciar el modelo ni el serial ya guardados
+      const vaciados = camposCabecera.filter((c) => datos[c.nombre] === "");
+      if (vaciados.length > 0) {
+        const nombres = vaciados.map((c) => c.etiqueta).join(", ");
+        mensaje.append(alerta("error", `No se puede dejar vacío un dato ya guardado: ${nombres}.`));
         return;
       }
       if (!id && !confirmarCreacion("este expediente")) return;
@@ -209,8 +153,8 @@ async function vistaExpedienteForm(id) {
           ? await api("PUT", `/expedientes-diseno/${id}`, datos)
           : await api("POST", "/expedientes-diseno", datos);
         if (r.status === 200 || r.status === 201) {
-          window.location.hash = id ? `#/expedientes-diseno/${id}` : "#/expedientes-diseno";
-          if (id) vistaExpedienteForm(id);
+          Object.assign(guardado, datos);
+          await alGuardar();
           return;
         }
         if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
@@ -228,68 +172,104 @@ async function vistaExpedienteForm(id) {
       }
     });
   }
-
-  if (id) {
-    const bloqueEstado = document.createElement("div");
-    bloqueEstado.style.marginTop = "24px";
-    bloqueEstado.style.paddingTop = "24px";
-    bloqueEstado.style.borderTop = "1px solid var(--borde)";
-
-    const subtituloEstado = document.createElement("p");
-    subtituloEstado.className = "subtitulo";
-    subtituloEstado.textContent = `Estado actual: ${textoEstadoExpediente(expediente.estado_liberacion)}`;
-    bloqueEstado.append(subtituloEstado);
-
-    // Liberar o rechazar el expediente es una decisión de diseño.
-    const opcionesEstado = opcionesSegunPermiso(ESTADOS_EXPEDIENTE, expediente.estado_liberacion, () =>
-      puede("aprobar_diseno")
-    );
-    if (opcionesEstado.length > 1) {
-      const mensajeEstado = document.createElement("div");
-      const filaEstado = document.createElement("div");
-      filaEstado.className = "formulario-grid";
-      filaEstado.append(
-        construirCampo(
-          { nombre: "nuevo_estado", etiqueta: "Cambiar a", tipo: "select", opciones: opcionesEstado },
-          expediente.estado_liberacion
-        )
-      );
-      const botonEstado = boton("Actualizar estado", async () => {
-        mensajeEstado.replaceChildren();
-        const nuevoEstado = document.getElementById("nuevo_estado").value;
-        const r = await api("PATCH", `/expedientes-diseno/${id}/estado`, { estado: nuevoEstado });
-        if (r.status === 200) {
-          vistaExpedienteForm(id);
-          return;
-        }
-        mensajeEstado.append(alerta("error", r.cuerpo?.error || "No se pudo cambiar el estado."));
-      });
-      bloqueEstado.append(filaEstado, botonEstado, mensajeEstado);
-    } else if (expediente.estado_liberacion === "pendiente") {
-      bloqueEstado.append(
-        notaSinPermisoEstado("Lo liberan el Jefe de I+D+i, el Director de Operaciones o el Gerente General.")
-      );
-    }
-
-    // Secciones por pasos, con lo que falta para liberar y la liberación
-    // (bloqueEstado) como último paso.
-    contenido.append(
-      await window.montarExpedienteGuiado({
-        id,
-        expediente,
-        editable,
-        opcionesUsuarios,
-        proyecto: proyectos.find((p) => p.id === expediente.proyecto_id) || null,
-        bloqueEstado,
-      })
-    );
-  }
+  return [mensaje, form];
 }
 
-const OPCIONES_SI_NO = [
-  { valor: "si", texto: "Sí" },
-  { valor: "no", texto: "No" },
-];
+// Cambio de estado (paso de liberación); alCambiar() se llama cuando el
+// servidor lo aceptó.
+function bloqueEstadoExpediente(expediente, { alCambiar }) {
+  const bloque = document.createElement("div");
+  const subtitulo = document.createElement("p");
+  subtitulo.className = "subtitulo";
+  subtitulo.textContent = `Estado actual: ${textoEstadoExpediente(expediente.estado_liberacion)}`;
+  bloque.append(subtitulo);
+
+  // Liberar o rechazar el expediente es una decisión de diseño.
+  const opcionesEstado = opcionesSegunPermiso(ESTADOS_EXPEDIENTE, expediente.estado_liberacion, () =>
+    puede("aprobar_diseno")
+  );
+  if (opcionesEstado.length > 1) {
+    const mensaje = document.createElement("div");
+    const fila = document.createElement("div");
+    fila.className = "formulario-grid";
+    fila.append(
+      construirCampo(
+        { nombre: "nuevo_estado", etiqueta: "Cambiar a", tipo: "select", opciones: opcionesEstado },
+        expediente.estado_liberacion
+      )
+    );
+    const actualizar = boton("Actualizar estado", async () => {
+      mensaje.replaceChildren();
+      const estado = document.getElementById("nuevo_estado").value;
+      const r = await api("PATCH", `/expedientes-diseno/${expediente.id}/estado`, { estado });
+      if (r.status === 200) {
+        alCambiar();
+        return;
+      }
+      mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo cambiar el estado."));
+    });
+    bloque.append(fila, actualizar, mensaje);
+  } else if (expediente.estado_liberacion === "pendiente") {
+    bloque.append(
+      notaSinPermisoEstado("Lo liberan el Jefe de I+D+i, el Director de Operaciones o el Gerente General.")
+    );
+  }
+  return bloque;
+}
+
+async function vistaExpedienteForm(id) {
+  marcarMenu("expedientes-diseno");
+  mostrarCargando();
+
+  let expediente = null;
+  if (id) {
+    const r = await api("GET", `/expedientes-diseno/${id}`);
+    if (r.status !== 200) {
+      contenido.replaceChildren(encabezado("Expediente de diseño"), alerta("error", "No se encontró el expediente."));
+      return;
+    }
+    expediente = r.cuerpo.expediente;
+  }
+  const [proyectos, usuarios] = await Promise.all([id ? [] : obtenerProyectos(), obtenerUsuarios()]);
+  if (!id && proyectos.length === 0) {
+    contenido.replaceChildren(encabezado("Nuevo expediente"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
+    return;
+  }
+
+  const volver = boton("Volver a expedientes", () => (window.location.hash = "#/expedientes-diseno"), true);
+  contenido.replaceChildren(
+    encabezado(id ? `Expediente ${expediente.codigo_expediente}` : "Nuevo expediente", [volver])
+  );
+
+  const tarjeta = document.createElement("div");
+  tarjeta.className = "tarjeta-ancha";
+  const [mensaje, form] = formularioExpediente({
+    expediente,
+    proyectos,
+    usuarios,
+    alGuardar: () => {
+      if (id) return vistaExpedienteForm(id);
+      window.location.hash = "#/expedientes-diseno";
+      return undefined;
+    },
+  });
+  tarjeta.append(mensaje, form);
+  if (!id) {
+    contenido.append(tarjeta);
+    return;
+  }
+  // Lo que falta, los datos y las secciones por pasos, con la liberación al final.
+  const { elementos } = await window.piezasDeExpediente({
+    expediente,
+    form,
+    usuarios,
+    datos: tarjeta,
+    alCambiarEstado: () => vistaExpedienteForm(id),
+  });
+  contenido.append(...elementos);
+}
+
+const TONOS_SI_NO = { si: "good", no: "crit" };
 
 const OPCIONES_ESTADO_CAMBIO_DISENO = [
   { valor: "pendiente", texto: "Pendiente" },
@@ -357,6 +337,12 @@ const CATALOGO_EXPEDIENTE = {
     ),
   ],
 };
+// Sin valor al agregar: se elige cuando se sabe.
+const OPCIONES_CUMPLE = [SIN_DATO, { valor: "si", texto: "Sí" }, { valor: "no", texto: "No" }];
+const OPCIONES_CIERRE = [
+  { valor: "no", texto: "No" },
+  { valor: "si", texto: "Sí" },
+];
 const TONOS_RESULTADO = { conforme: "good", no_conforme: "crit", pendiente: "warn" };
 
 // Severidad × probabilidad (1 a 5 cada una): bajo, medio o alto.
@@ -391,7 +377,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
         { nombre: "fuente", etiqueta: "Fuente", tipo: "select", opciones: CATALOGO_EXPEDIENTE.fuente },
         { nombre: "criterio_aceptacion", etiqueta: "Criterio de aceptación" },
         { nombre: "evidencia", etiqueta: "Evidencia" },
-        { nombre: "cumple", etiqueta: "Cumple", tipo: "select", opciones: OPCIONES_SI_NO },
+        { nombre: "cumple", etiqueta: "Cumple", tipo: "select", opciones: OPCIONES_CUMPLE, tonos: TONOS_SI_NO },
       ],
     },
     {
@@ -492,7 +478,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           requerido: true,
           opciones: opcionesUsuarios,
         },
-        { nombre: "cierre", etiqueta: "Cierre", tipo: "select", opciones: OPCIONES_SI_NO },
+        { nombre: "cierre", etiqueta: "Cierre", tipo: "select", opciones: OPCIONES_CIERRE, tonos: TONOS_SI_NO },
       ],
     },
     {
@@ -565,7 +551,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           opciones: opcionesUsuarios,
         },
         { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },
-        { nombre: "cumple", etiqueta: "Cumple", tipo: "select", opciones: OPCIONES_SI_NO },
+        { nombre: "cumple", etiqueta: "Cumple", tipo: "select", opciones: OPCIONES_CUMPLE, tonos: TONOS_SI_NO },
       ],
     },
   ];
@@ -585,11 +571,6 @@ function valorMostrableSubrecurso(config, valor) {
 
 function tipoPillSubrecurso(config, valor) {
   if (config.tonos) return config.tonos[valor] || null;
-  if (config.opciones === OPCIONES_SI_NO) {
-    if (valor === "si") return "good";
-    if (valor === "no") return "crit";
-    return null;
-  }
   if (config.opciones === OPCIONES_ESTADO_CAMBIO_DISENO) {
     if (valor === "aprobado") return "good";
     if (valor === "rechazado") return "crit";
@@ -627,11 +608,16 @@ function construirInputCeldaSubrecurso(config, valor) {
   return input;
 }
 
-// alCargar(lista): se llama cada vez que se recarga la sección (el
-// expediente guiado recalcula con eso lo que falta para liberar).
+// alCargar(lista, { editar }, inicial): se llama cada vez que se carga la
+// sección, antes de pintar las filas (el expediente guiado actualiza con eso lo
+// que falta para liberar). editar(id, campo) abre ese registro en edición.
 // config.rutaBase: recurso padre de la API (por defecto el expediente);
 // config.accionVacia(recargar): elemento que se muestra solo cuando la lista
-// está vacía (p. ej. cargar los parámetros del formato en un reporte).
+// está vacía (p. ej. cargar los parámetros del formato en un reporte);
+// config.faltaEn(registro): campos que le faltan, para resaltarlos;
+// config.efectos: [{ campo, texto }], qué cambia en el ERP al completarlos;
+// config.sinEliminar: los registros no se eliminan;
+// config.avisarCambios: una fila en edición cuenta como cambio sin guardar.
 async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar) {
   const base = `${config.rutaBase || `/expedientes-diseno/${expedienteId}`}/${config.ruta}`;
   const tarjeta = document.createElement("div");
@@ -682,6 +668,15 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
   agregarBtn.textContent = `Agregar ${config.nombreSingular}`;
   const mensajeAgregar = document.createElement("div");
   formAgregar.append(gridAgregar, agregarBtn, mensajeAgregar);
+  if (config.efectos) {
+    window.datosFaltantes.notasAlCompletar(formAgregar, config.efectos, `${config.ruta}__`);
+  }
+  const marcarCambios = (hay) => {
+    if (config.avisarCambios && formularioSucio !== hay) formularioSucio = hay;
+  };
+  tabla.addEventListener("input", () => marcarCambios(true));
+  const filas = new Map(); // id del registro → abrirlo en edición
+  const editar = (id, campo) => filas.get(id)?.(campo);
   if (config.autocompletar) {
     const { desde, hacia, valores } = config.autocompletar;
     const origen = gridAgregar.querySelector(`#${config.ruta}__${desde}`);
@@ -707,16 +702,17 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
   // se crea antes de la primera carga, que decide si se muestra
   const accionVacia = editable && config.accionVacia ? config.accionVacia(() => cargar()) : null;
 
-  async function cargar() {
+  async function cargar(inicial = false) {
     mensaje.replaceChildren();
     const r = await api("GET", base);
+    if (r.status === 200 && alCargar) await alCargar(r.cuerpo[config.clave] || [], { editar }, inicial);
     tbody.replaceChildren();
+    filas.clear();
     if (r.status !== 200) {
       mensaje.append(alerta("error", `No se pudo cargar: ${config.titulo.toLowerCase()}.`));
       return;
     }
     const lista = r.cuerpo[config.clave] || [];
-    if (alCargar) alCargar(lista);
     if (accionVacia) accionVacia.hidden = lista.length > 0;
     if (lista.length === 0) {
       const fila = document.createElement("tr");
@@ -738,10 +734,12 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
       fila.replaceChildren();
       config.campos.forEach((c) => {
         const td = document.createElement("td");
+        const falta = config.faltaEn?.(registro).includes(c.nombre);
         const texto = valorMostrableSubrecurso(c, registro[c.nombre]);
+        if (falta) td.classList.add("celda-falta");
         const tipo = tipoPillSubrecurso(c, registro[c.nombre]);
         if (tipo) td.append(pill(texto, tipo));
-        else td.textContent = texto;
+        else td.textContent = falta && texto === "—" ? "Falta" : texto;
         fila.append(td);
       });
       calculadas.forEach((c) => {
@@ -753,6 +751,7 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
       });
       if (!editable) return;
       const tdAccion = document.createElement("td");
+      tdAccion.className = "celda-acciones";
       const editarBtn = boton("Editar", () => renderEdicion(), true);
       const eliminarBtn = boton(
         "Eliminar",
@@ -770,21 +769,24 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
         },
         true
       );
-      tdAccion.append(editarBtn, eliminarBtn);
+      tdAccion.append(editarBtn);
+      if (!config.sinEliminar) tdAccion.append(eliminarBtn);
       fila.append(tdAccion);
     }
 
-    function renderEdicion() {
+    function renderEdicion(campo) {
       fila.replaceChildren();
       const inputs = {};
       config.campos.forEach((c) => {
         const td = document.createElement("td");
         const input = construirInputCeldaSubrecurso(c, registro[c.nombre]);
         inputs[c.nombre] = input;
+        if (config.faltaEn?.(registro).includes(c.nombre)) td.classList.add("celda-falta");
         td.append(input);
         fila.append(td);
       });
       const tdAccion = document.createElement("td");
+      tdAccion.className = "celda-acciones";
       const guardarBtn = boton("Guardar", async () => {
         const datos = {};
         config.campos.forEach((c) => {
@@ -802,6 +804,7 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
           datos
         );
         if (r.status === 200) {
+          marcarCambios(false);
           cargar();
           return;
         }
@@ -812,10 +815,15 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
           mensaje.replaceChildren(alerta("error", r.cuerpo?.error || "No se pudo guardar."));
         }
       });
-      const cancelarBtn = boton("Cancelar", () => renderVista(), true);
+      const cancelarBtn = boton("Cancelar", () => {
+        marcarCambios(false);
+        renderVista();
+      }, true);
       tdAccion.append(guardarBtn, cancelarBtn);
       fila.append(tdAccion);
+      if (campo) window.datosFaltantes.enfocar(inputs[campo]);
     }
+    if (editable) filas.set(registro.id, renderEdicion);
 
     renderVista();
     tbody.append(fila);
@@ -864,6 +872,6 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
   tarjeta.append(mensaje, tabla);
   if (accionVacia) tarjeta.append(accionVacia);
   if (editable) tarjeta.append(formAgregar);
-  await cargar();
+  await cargar(true);
   return tarjeta;
 }

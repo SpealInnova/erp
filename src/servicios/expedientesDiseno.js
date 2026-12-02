@@ -9,16 +9,19 @@ const equiposServicio = require("./equipos");
 const { exigirPermiso } = require("./autorizacion");
 const { formatearCodigoExp } = require("../dominio/codigoExpedienteDiseno");
 const { transicionar, ESTADOS } = require("../dominio/estadoExpedienteDiseno");
+const { evaluarExpediente, EFECTOS_AL_COMPLETAR } = require("../dominio/liberacionExpediente");
 const {
   ErrorExpedienteNoEncontrado,
   ErrorProyectoNoExiste,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorNumeroSerieDuplicado,
+  ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
 
 const TABLA = "expedientes_diseno";
 const MAX_INTENTOS_CODIGO = 3;
+const SIN_LIMITE = 1000000;
 
 async function generarCodigoExpediente(pool) {
   const anio = new Date().getFullYear();
@@ -90,13 +93,47 @@ async function obtenerExpediente(pool, id) {
   return expediente;
 }
 
+// Cada expediente con sus pasos y lo que le falta para liberarse.
+async function conFaltantes(pool, filas) {
+  const pasos = await expedientesDisenoRepositorio.listarPasos(
+    pool,
+    filas.map((f) => f.id)
+  );
+  return filas.map((fila) => ({ ...fila, ...evaluarExpediente(fila, pasos) }));
+}
+
+async function obtenerConFaltantes(pool, id) {
+  const fila = await expedientesDisenoRepositorio.obtenerFila(pool, id);
+  if (!fila) {
+    throw new ErrorExpedienteNoEncontrado();
+  }
+  const [expediente] = await conFaltantes(pool, [fila]);
+  return { ...expediente, efectos: EFECTOS_AL_COMPLETAR };
+}
+
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
-async function listarExpedientes(pool, { pagina, tamanoPagina, q, estado }) {
-  return expedientesDisenoRepositorio.listar(pool, {
-    ...aLimites({ pagina, tamanoPagina }),
+// "faltantes": solo los pendientes con algo por completar. Se evalúan en
+// memoria (son decenas) para no repetir la regla en SQL.
+async function listarExpedientes(pool, { pagina, tamanoPagina, q, estado, faltantes }) {
+  const { limite, offset } = aLimites({ pagina, tamanoPagina });
+  if (!faltantes) {
+    const { filas, total } = await expedientesDisenoRepositorio.listar(pool, {
+      limite,
+      offset,
+      q,
+      estado,
+    });
+    return { filas: await conFaltantes(pool, filas), total };
+  }
+  if (estado && estado !== ESTADOS.PENDIENTE) return { filas: [], total: 0 };
+  const { filas } = await expedientesDisenoRepositorio.listar(pool, {
+    limite: SIN_LIMITE,
+    offset: 0,
     q,
-    estado,
+    estado: ESTADOS.PENDIENTE,
   });
+  const incompletos = (await conFaltantes(pool, filas)).filter((f) => f.faltantes.length > 0);
+  return { filas: incompletos.slice(offset, offset + limite), total: incompletos.length };
 }
 
 async function actualizarExpediente(pool, id, datos, usuarioId) {
@@ -146,6 +183,13 @@ async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId) {
   transicionar(anterior.estado_liberacion, estadoDestino);
   // Toda transición sale de "pendiente" hacia una decisión final (liberar o rechazar).
   await exigirPermiso(pool, usuarioId, "aprobar_diseno");
+  // Incompleto solo puede quedar aprobado con restricciones o rechazado.
+  if (estadoDestino === ESTADOS.APROBADO) {
+    const [{ faltantes }] = await conFaltantes(pool, [anterior]);
+    if (faltantes.length > 0) {
+      throw new ErrorExpedienteIncompleto(faltantes);
+    }
+  }
 
   await expedientesDisenoRepositorio.actualizarEstado(pool, id, estadoDestino);
   const actualizado = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
@@ -183,7 +227,7 @@ async function eliminarExpediente(pool, id, usuarioId) {
 
 module.exports = {
   crearExpediente,
-  obtenerExpediente,
+  obtenerConFaltantes,
   listarExpedientes,
   actualizarExpediente,
   cambiarEstadoExpediente,

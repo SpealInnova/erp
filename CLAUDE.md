@@ -28,6 +28,13 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   (dato, cómo afecta que falte y a quién). La API los devuelve en `faltantes` (listas y detalle) y
   el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
   vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
+- Liberación del expediente de diseño: `src/dominio/liberacionExpediente.js` es la única fuente (los
+  9 puntos, los datos de cada registro, cómo afecta que falten, qué hace el ERP al completarlos y a
+  quién afecta). La usan el bloqueo, la lista, la ficha y el Resumen de Diseño; la API la devuelve
+  en `pasos` y `faltantes`. Con faltantes solo se bloquea `aprobado` (409,
+  `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
+  expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
+  solo lectura. Modelo y serial ya guardados no se vacían.
 
 ## Pruebas (no negociable)
 
@@ -107,8 +114,9 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
   panel editable (`proyectosDetalle.js`). Solo hay un panel abierto a la vez porque usa los mismos
   `id` de campo que la ficha. El formulario de datos y el cambio de fase son los de la ficha
   (`formularioDatosProyecto` y `bloqueFaseProyecto`, en `proyectos.js`).
-- Clientes y Cotizaciones usan la misma fila (`clientesLista.js`, `cotizacionesLista.js`), con los
-  formularios de su ficha. Lo común a las tres listas (abrir y cerrar, una a la vez, cambios sin
+- Clientes, Cotizaciones y Expedientes de diseño usan la misma fila (`clientesLista.js`,
+  `cotizacionesLista.js`, `expedientesLista.js`), con los formularios de su ficha. El panel del
+  expediente usa el expediente guiado (`expedienteGuiado.js`) en versión compacta. Lo común a las tres listas (abrir y cerrar, una a la vez, cambios sin
   guardar) está en `filasExpandibles.js`, y el bloque "Falta por completar", en `datosFaltantes.js`;
   los dos cargan antes que las listas.
 - Las pestañas de un módulo (`SECCIONES_POR_MODULO` en `nucleo.js`) pueden pedir un `permiso`.

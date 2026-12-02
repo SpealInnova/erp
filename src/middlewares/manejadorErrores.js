@@ -50,6 +50,7 @@ const {
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorNumeroSerieDuplicado,
+  ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
@@ -243,6 +244,9 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorNumeroSerieDuplicado) {
     return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorExpedienteIncompleto) {
+    return res.status(409).json({ error: error.message, faltantes: error.faltantes });
   }
   if (error instanceof ErrorRequisitoNoEncontrado || error instanceof ErrorSalidaNoEncontrada) {
     return res.status(404).json({ error: error.message });

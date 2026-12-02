@@ -401,13 +401,17 @@
   color: var(--ink);
 }
 
-/* Clientes y Cotizaciones: sus columnas */
+/* Clientes, Cotizaciones y Expedientes: sus columnas */
 .pcards--clientes .pcard-cab {
   grid-template-columns: 148px minmax(150px, 1.6fr) minmax(120px, 1fr) 92px 104px 84px auto;
 }
 
 .pcards--cotizaciones .pcard-cab {
   grid-template-columns: 148px minmax(150px, 1.6fr) minmax(130px, 1fr) 110px 128px auto;
+}
+
+.pcards--expedientes .pcard-cab {
+  grid-template-columns: 148px minmax(160px, 1.6fr) minmax(120px, 1fr) 136px 128px auto;
 }
 
 .pcard-recorta {
@@ -631,6 +635,33 @@
   margin: 8px 0 0;
   font-size: 0.8125rem;
   color: var(--ink);
+}
+
+/* grupos que se abren y se cierran */
+.faltantes-plegable {
+  margin-top: 6px;
+  border-top: 1px solid #f0cda6;
+}
+
+.faltantes-plegable summary {
+  padding: 7px 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.faltantes-plegable summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* qué cambia en el ERP al completar el campo */
+.campo-efecto {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
 }
 
 .campo-falta input,
@@ -882,16 +913,19 @@ td.item-en-cero {
   }
 
   .pcards--clientes .pcard-cab,
-  .pcards--cotizaciones .pcard-cab {
+  .pcards--cotizaciones .pcard-cab,
+  .pcards--expedientes .pcard-cab {
     grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto;
   }
 
   .pcards--clientes .pcard-contacto,
-  .pcards--cotizaciones .pcard-flujo {
+  .pcards--cotizaciones .pcard-flujo,
+  .pcards--expedientes .pcard-flujo {
     grid-column: 1 / 3;
   }
 
-  .pcards--cotizaciones .pcard-validez {
+  .pcards--cotizaciones .pcard-validez,
+  .pcards--expedientes .pcard-equipo {
     grid-column: 4 / -1;
   }
 
@@ -940,14 +974,20 @@ td.item-en-cero {
   }
 
   .pcards--clientes .pcard-cab,
-  .pcards--cotizaciones .pcard-cab {
+  .pcards--cotizaciones .pcard-cab,
+  .pcards--expedientes .pcard-cab {
     grid-template-columns: 1fr 1fr;
   }
 
   .pcards--clientes .pcard-contacto,
   .pcards--cotizaciones .pcard-flujo,
-  .pcards--cotizaciones .pcard-validez {
+  .pcards--cotizaciones .pcard-validez,
+  .pcards--expedientes .pcard-equipo {
     grid-column: auto;
+  }
+
+  .pcards--expedientes .pcard-flujo {
+    grid-column: 1 / -1;
   }
 
   .pdet-mitades {

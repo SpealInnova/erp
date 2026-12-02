@@ -85,7 +85,7 @@
       })}
       <div class="kpis">${kpisDiseno(t.kpis)}</div>
       <section class="card bloque" aria-labelledby="ds-pend-t">
-        <div class="card-title"><h3 id="ds-pend-t">Qué falta para liberar</h3><span class="hint">${plural(t.pendientes.length, "expediente pendiente", "expedientes pendientes")} · los 9 pasos del expediente guiado</span></div>
+        <div class="card-title"><h3 id="ds-pend-t">Qué falta para liberar</h3><span class="hint">${plural(t.pendientes.length, "expediente pendiente", "expedientes pendientes")} · los 9 puntos para liberar</span></div>
         <div class="tbl-wrap"><table class="tbl compacta" id="ds-pendientes"></table></div>
       </section>
       <div class="g12">

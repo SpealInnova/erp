@@ -119,12 +119,33 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
     expect(respuesta.body.cambio.aprobado_en).not.toBeNull();
   });
 
-  test("al liberar el expediente, ya no se pueden agregar cambios", async () => {
-    await request(app)
-      .patch(`/expedientes-diseno/${expedienteId}/estado`)
+  test("liberado, acepta cambios nuevos y su decisión, pero no eliminarlos", async () => {
+    const base = `/expedientes-diseno/${expedienteId}`;
+    const liberar = await request(app)
+      .patch(`${base}/estado`)
       .set(autorizacion())
-      .send({ estado: "aprobado" });
+      .send({ estado: "aprobado_con_restricciones" });
+    expect(liberar.status).toBe(200);
 
+    const nuevo = await request(app)
+      .post(`${base}/cambios-diseno`)
+      .set(autorizacion())
+      .send({ descripcion: "Otro cambio" });
+    expect(nuevo.status).toBe(201);
+    const ruta = `${base}/cambios-diseno/${nuevo.body.cambio.id}`;
+
+    const decidir = await request(app).put(ruta).set(autorizacion()).send({ estado: "aprobado" });
+    expect(decidir.status).toBe(200);
+    expect(decidir.body.cambio.aprobado_por).toBe(usuarioId);
+
+    const eliminar = await request(app).delete(ruta).set(autorizacion());
+    expect(eliminar.status).toBe(409);
+  });
+
+  test("rechazado, ya no acepta cambios", async () => {
+    await pool.query("UPDATE expedientes_diseno SET estado_liberacion = 'rechazado' WHERE id = ?", [
+      expedienteId,
+    ]);
     const respuesta = await request(app)
       .post(`/expedientes-diseno/${expedienteId}/cambios-diseno`)
       .set(autorizacion())

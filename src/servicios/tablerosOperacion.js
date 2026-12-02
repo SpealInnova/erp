@@ -1,5 +1,6 @@
 const repo = require("../repositorios/tablerosOperacionRepositorio");
 const tablerosRepositorio = require("../repositorios/tablerosRepositorio");
+const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
 const {
   aTextoFecha,
   diasEntre,
@@ -10,6 +11,7 @@ const {
 } = require("./tableros");
 const { ESTADOS: ESTADOS_PROYECTO } = require("../dominio/estadoProyecto");
 const { ESTADOS: ESTADOS_EXPEDIENTE } = require("../dominio/estadoExpedienteDiseno");
+const { evaluarExpediente } = require("../dominio/liberacionExpediente");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
 
 /* Resúmenes de solo lectura de Diseño I+D+i, Soporte técnico y Entregas y
@@ -41,74 +43,6 @@ function agruparPor(lista, clave) {
 /* ==================================================================
    Diseño I+D+i
    ================================================================== */
-const NIVEL_RIESGO_ALTO = 10; // severidad × probabilidad (1 a 5 cada una)
-
-function normal(texto) {
-  return String(texto || "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .trim();
-}
-const esConforme = (v) => ["conforme", "si", "ok", "cumple"].includes(normal(v));
-const esAprobada = (v) => ["aprobada", "aprobado"].includes(normal(v));
-
-// Qué falta para liberar el expediente: la misma revisión, paso por paso, que
-// muestra el expediente guiado (public/js/expedienteGuiado.js).
-function evaluarExpediente(expediente, pasos, cambiosPendientes) {
-  const de = (lista) => lista.filter((x) => x.expediente_id === expediente.id);
-  const req = de(pasos.requisitos);
-  const sal = de(pasos.salidas);
-  const rev = de(pasos.revisiones);
-  const rie = de(pasos.riesgos);
-  const ver = de(pasos.verificaciones);
-  const val = de(pasos.validaciones);
-  const tra = de(pasos.transferencias);
-  const salAprobadas = sal.filter((s) => esAprobada(s.estado)).length;
-  const revCerradas = rev.filter((r) => r.cierre === "si").length;
-  const verificados = req.filter((r) =>
-    ver.some(
-      (v) => normal(v.requisito_verificado) === normal(r.requisito) && esConforme(v.resultado)
-    )
-  ).length;
-  const riesgosAltos = rie.filter(
-    (r) =>
-      (parseInt(r.severidad, 10) || 0) * (parseInt(r.probabilidad, 10) || 0) >= NIVEL_RIESGO_ALTO
-  ).length;
-
-  const pasosEvaluados = [
-    { ok: req.length > 0, falta: "Requisitos de entrada" },
-    {
-      ok: sal.length > 0 && salAprobadas === sal.length,
-      falta: sal.length ? `Salidas aprobadas (${salAprobadas}/${sal.length})` : "Salidas de diseño",
-    },
-    {
-      ok: rev.length > 0 && revCerradas === rev.length,
-      falta: rev.length
-        ? `Revisiones cerradas (${revCerradas}/${rev.length})`
-        : "Revisión de diseño",
-    },
-    { ok: rie.length > 0, falta: "Evaluar riesgos" },
-    {
-      ok: req.length > 0 && verificados === req.length,
-      falta: req.length ? `Verificaciones (${verificados}/${req.length})` : "Verificaciones",
-    },
-    { ok: val.some((v) => esConforme(v.resultado)), falta: "Validación conforme" },
-    {
-      ok: cambiosPendientes === 0,
-      falta: `${cambiosPendientes} ${cambiosPendientes === 1 ? "cambio sin decidir" : "cambios sin decidir"}`,
-    },
-    { ok: tra.length > 0, falta: "Transferencia a producción" },
-    { ok: Boolean(expediente.numero_serie), falta: "Número de serie" },
-  ];
-  return {
-    pasos_listos: pasosEvaluados.filter((p) => p.ok).length,
-    pasos_total: pasosEvaluados.length,
-    faltan: pasosEvaluados.filter((p) => !p.ok).map((p) => p.falta),
-    riesgos_altos: riesgosAltos,
-  };
-}
-
 async function obtenerTableroDiseno(pool, { hoy = hoyEnColombia() } = {}) {
   const hoyTexto = aTextoFecha(hoy);
   const meses = ultimosMeses(hoy, MESES_HISTORIA);
@@ -123,7 +57,7 @@ async function obtenerTableroDiseno(pool, { hoy = hoyEnColombia() } = {}) {
   );
   const decididos = expedientes.filter((e) => e.estado_liberacion !== ESTADOS_EXPEDIENTE.PENDIENTE);
   const [pasos, cambiosLiberacion] = await Promise.all([
-    repo.listarPasosDeExpedientes(
+    expedientesDisenoRepositorio.listarPasos(
       pool,
       pendientes.map((e) => e.id)
     ),
@@ -135,19 +69,25 @@ async function obtenerTableroDiseno(pool, { hoy = hoyEnColombia() } = {}) {
     ),
   ]);
 
-  const cambiosPorExpediente = agruparPor(cambiosPendientes, "expediente_id");
   const filasPendientes = pendientes
-    .map((e) => ({
-      id: e.id,
-      codigo_expediente: e.codigo_expediente,
-      producto_nombre: e.producto_nombre,
-      proyecto_id: e.proyecto_id,
-      codigo_pry: e.codigo_pry,
-      responsable: e.responsable,
-      creada: e.creada,
-      dias: diasEntre(e.creada, hoyTexto),
-      ...evaluarExpediente(e, pasos, (cambiosPorExpediente.get(e.id) || []).length),
-    }))
+    .map((e) => {
+      // aquí basta el nombre corto de lo que falta; el detalle está en el expediente
+      const { pasos_listos, pasos_total, faltan, riesgos_altos } = evaluarExpediente(e, pasos);
+      return {
+        id: e.id,
+        codigo_expediente: e.codigo_expediente,
+        producto_nombre: e.producto_nombre,
+        proyecto_id: e.proyecto_id,
+        codigo_pry: e.codigo_pry,
+        responsable: e.responsable,
+        creada: e.creada,
+        dias: diasEntre(e.creada, hoyTexto),
+        pasos_listos,
+        pasos_total,
+        faltan,
+        riesgos_altos,
+      };
+    })
     .sort((a, b) => b.dias - a.dias);
 
   // Fecha de la decisión: el cambio auditado que llevó el expediente a su
@@ -391,6 +331,5 @@ module.exports = {
   obtenerTableroDiseno,
   obtenerTableroSoporte,
   obtenerTableroEntregas,
-  evaluarExpediente,
   cierreDeEntrega,
 };

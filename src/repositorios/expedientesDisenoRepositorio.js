@@ -1,5 +1,51 @@
 const { listarPaginado } = require("./consultaListado");
 
+const COLUMNAS_FILA = `e.*, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS creado,
+  p.codigo_pry AS proyecto_codigo, p.nombre_proyecto AS proyecto_nombre,
+  p.estado AS proyecto_estado, c.id AS cliente_id, c.nombre_razon_social AS cliente_nombre,
+  u.nombre AS responsable_nombre, r.nombre AS proyecto_responsable_nombre,
+  (SELECT MIN(q.id) FROM equipos q
+    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipo_id`;
+
+const DESDE = `FROM expedientes_diseno e
+  LEFT JOIN proyectos p ON p.id = e.proyecto_id
+  LEFT JOIN clientes c ON c.id = p.cliente_id
+  LEFT JOIN usuarios u ON u.id = e.responsable_diseno_id
+  LEFT JOIN usuarios r ON r.id = p.responsable_id`;
+
+// Lo registrado en cada paso, con los datos que revisa
+// dominio/liberacionExpediente.js.
+const PASOS = {
+  requisitos: ["requisitos_entrada", "requisito, fuente, criterio_aceptacion, evidencia, cumple"],
+  salidas: ["salidas_diseno", "codigo_version, fecha, estado"],
+  revisiones: ["revisiones_diseno", "fecha, hallazgos, acciones, cierre"],
+  riesgos: ["riesgos_diseno", "peligro, severidad, probabilidad, control"],
+  verificaciones: [
+    "verificaciones",
+    "requisito_verificado, metodo, criterio, resultado, evidencia",
+  ],
+  validaciones: ["validaciones", "metodo, condicion_prueba, resultado"],
+  cambios: ["cambios_diseno", "estado"],
+  transferencias: ["transferencias", "area_receptora, fecha, cumple"],
+};
+
+async function listarPasos(pool, ids) {
+  const claves = Object.keys(PASOS);
+  if (!ids.length) return Object.fromEntries(claves.map((clave) => [clave, []]));
+  const listas = await Promise.all(
+    claves.map(async (clave) => {
+      const [tabla, columnas] = PASOS[clave];
+      const [filas] = await pool.query(
+        `SELECT id, expediente_id, ${columnas} FROM ${tabla}
+         WHERE deleted_at IS NULL AND expediente_id IN (?) ORDER BY id`,
+        [ids]
+      );
+      return [clave, filas];
+    })
+  );
+  return Object.fromEntries(listas);
+}
+
 async function contarPorAnio(pool, anio) {
   const [filas] = await pool.query(
     "SELECT COUNT(*) AS total FROM expedientes_diseno WHERE codigo_expediente LIKE ?",
@@ -57,21 +103,36 @@ async function obtenerPorId(pool, id) {
 }
 
 // Página de la lista (más recientes primero) con búsqueda por texto y estado;
-// trae resueltos los nombres que la tabla muestra. Devuelve { filas, total }.
+// trae resueltos los nombres que la fila muestra. Devuelve { filas, total }.
 async function listar(pool, { limite, offset, q, estado }) {
   return listarPaginado(pool, {
-    columnas: "e.*, p.codigo_pry AS proyecto_codigo, u.nombre AS responsable_nombre",
-    desde: `FROM expedientes_diseno e
-       LEFT JOIN proyectos p ON p.id = e.proyecto_id
-       LEFT JOIN usuarios u ON u.id = e.responsable_diseno_id`,
+    columnas: COLUMNAS_FILA,
+    desde: DESDE,
     condiciones: ["e.deleted_at IS NULL"],
     q,
-    buscarEn: ["e.codigo_expediente", "e.producto_nombre", "e.numero_serie", "p.codigo_pry"],
+    buscarEn: [
+      "e.codigo_expediente",
+      "e.producto_nombre",
+      "e.modelo",
+      "e.numero_serie",
+      "p.codigo_pry",
+      "p.nombre_proyecto",
+      "c.nombre_razon_social",
+    ],
     filtros: { "e.estado_liberacion": estado },
     orden: "e.id DESC",
     limite,
     offset,
   });
+}
+
+// Un solo expediente con las columnas de la lista.
+async function obtenerFila(pool, id) {
+  const [filas] = await pool.query(
+    `SELECT ${COLUMNAS_FILA} ${DESDE} WHERE e.id = ? AND e.deleted_at IS NULL`,
+    [id]
+  );
+  return filas[0] || null;
 }
 
 async function actualizar(pool, id, datos) {
@@ -102,6 +163,8 @@ module.exports = {
   crear,
   obtenerPorId,
   listar,
+  obtenerFila,
+  listarPasos,
   actualizar,
   actualizarEstado,
   softDelete,
