@@ -27,6 +27,7 @@ const {
   ErrorAsesorNoExiste,
   ErrorCotizacionNoEditable,
   ErrorItemsVacios,
+  ErrorDatosIncompletos,
 } = require("../dominio/erroresCotizaciones");
 const { ErrorProveedorNoEncontrado, ErrorNitDuplicado } = require("../dominio/erroresProveedores");
 const {
@@ -193,6 +194,9 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorCotizacionNoEditable) {
     return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorDatosIncompletos) {
+    return res.status(409).json({ error: error.message, faltantes: error.faltantes });
   }
   if (error instanceof ErrorProveedorNoEncontrado) {
     return res.status(404).json({ error: error.message });

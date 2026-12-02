@@ -1,3 +1,5 @@
+const { resumirFaltantes } = require("./datosObligatorios");
+
 class ErrorCotizacionNoEncontrada extends Error {
   constructor() {
     super("Cotización no encontrada");
@@ -28,10 +30,19 @@ class ErrorItemsVacios extends Error {
   }
 }
 
+// No se envía al cliente mientras falten datos obligatorios.
+class ErrorDatosIncompletos extends Error {
+  constructor(faltantes) {
+    super(`No se puede enviar la cotización. Falta: ${resumirFaltantes(faltantes)}.`);
+    this.faltantes = faltantes;
+  }
+}
+
 module.exports = {
   ErrorCotizacionNoEncontrada,
   ErrorClienteNoExiste,
   ErrorAsesorNoExiste,
   ErrorCotizacionNoEditable,
   ErrorItemsVacios,
+  ErrorDatosIncompletos,
 };

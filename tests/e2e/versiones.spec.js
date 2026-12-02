@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test.describe("Bloqueo de eliminación y versiones", () => {
   test("un proyecto con documentos no se elimina: se corrige con una nueva versión y queda el historial", async ({
@@ -23,6 +24,7 @@ test.describe("Bloqueo de eliminación y versiones", () => {
       nombre_razon_social: `E2E Versiones Cliente ${sufijo}`,
       tipo_identificacion: "NIT",
       numero_identificacion: `E2E-VER-${sufijo}`,
+      ...DATOS_CLIENTE,
     });
     const { proyecto } = await crear("/proyectos", {
       cliente_id: cliente.id,

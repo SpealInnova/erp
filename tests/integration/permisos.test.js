@@ -5,6 +5,7 @@ const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { CLAVES } = require("../../src/dominio/permisos");
 const { sufijoUnico } = require("../helpers/unico");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -61,9 +62,14 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
 
     ids.cliente = (
       await q(
-        `INSERT INTO clientes (nombre_razon_social, tipo_identificacion, numero_identificacion, created_by)
-         VALUES (?, 'NIT', ?, ?)`,
-        [`Cliente Permisos ${sufijo}`, `PER-${sufijo}`, u.gerente]
+        `INSERT INTO clientes SET ?`,
+        {
+          nombre_razon_social: `Cliente Permisos ${sufijo}`,
+          tipo_identificacion: "NIT",
+          numero_identificacion: `PER-${sufijo}`,
+          created_by: u.gerente,
+          ...DATOS_CLIENTE,
+        }
       )
     ).insertId;
     const proyecto = async (codigo) =>
@@ -105,8 +111,8 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       n += 1;
       return (
         await q(
-          `INSERT INTO cotizaciones (numero_cotizacion, cliente_id, asesor_comercial_id, estado, created_by)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO cotizaciones (numero_cotizacion, cliente_id, asesor_comercial_id, estado, created_by, fecha_validez)
+           VALUES (?, ?, ?, ?, ?, '2099-12-31')`,
           [`COT-PE-${sufijo}-${n}`, ids.cliente, u.comercial, estado, u.comercial]
         )
       ).insertId;

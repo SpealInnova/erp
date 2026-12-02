@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -38,9 +39,14 @@ describirSiHayBD("Bloqueo de eliminación y versiones de documentos (integració
     const cliente = async (letra) =>
       (
         await q(
-          `INSERT INTO clientes (nombre_razon_social, tipo_identificacion, numero_identificacion, created_by)
-           VALUES (?, 'NIT', ?, ?)`,
-          [`Cliente Versiones ${letra} ${sufijo}`, `VER-${letra}-${sufijo}`, ids.usuario]
+          "INSERT INTO clientes SET ?",
+          {
+            nombre_razon_social: `Cliente Versiones ${letra} ${sufijo}`,
+            tipo_identificacion: "NIT",
+            numero_identificacion: `VER-${letra}-${sufijo}`,
+            created_by: ids.usuario,
+            ...DATOS_CLIENTE,
+          }
         )
       ).insertId;
     ids.cliente = await cliente("A");
@@ -213,6 +219,7 @@ describirSiHayBD("Bloqueo de eliminación y versiones de documentos (integració
       const creada = await post("/cotizaciones", {
         cliente_id: ids.cliente,
         asesor_comercial_id: ids.usuario,
+        fecha_validez: "2099-12-31",
         items: [{ descripcion: "Planta", cantidad: 1, valor_unitario: 5000 }],
       });
       expect(creada.status).toBe(201);

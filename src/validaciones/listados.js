@@ -19,4 +19,14 @@ function filtroEstado(ESTADOS) {
   return { estado: z.preprocess(vacioComoAusente, z.enum(Object.values(ESTADOS)).optional()) };
 }
 
-module.exports = { esquemaListado, filtroEstado };
+// Filtros de Clientes y Cotizaciones: solo los que tienen datos obligatorios
+// por completar, y los de un cliente.
+const FILTRO_FALTANTES = {
+  faltantes: z
+    .enum(["0", "1"])
+    .optional()
+    .transform((v) => v === "1"),
+};
+const FILTRO_CLIENTE = { cliente_id: z.coerce.number().int().positive().optional() };
+
+module.exports = { esquemaListado, filtroEstado, FILTRO_FALTANTES, FILTRO_CLIENTE };

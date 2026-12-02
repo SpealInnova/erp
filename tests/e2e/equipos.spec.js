@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL, USUARIO_COLEGA } = require("./fixtures");
 const { iniciarSesionComo, responderProximoDialogo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test.describe("Equipos y reportes de servicio", () => {
   test("registra un equipo histórico y le hace un reporte que queda en su proyecto", async ({
@@ -22,6 +23,7 @@ test.describe("Equipos y reportes de servicio", () => {
       nombre_razon_social: `E2E Equipos Cliente ${sufijo}`,
       tipo_identificacion: "NIT",
       numero_identificacion: `E2E-EQ-${sufijo}`,
+      ...DATOS_CLIENTE,
     });
     const { proyecto } = await crear("/proyectos", {
       cliente_id: cliente.id,

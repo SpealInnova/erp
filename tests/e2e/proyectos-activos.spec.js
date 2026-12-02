@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 // Fases por las que pasa un proyecto hasta Seguimiento (la anterior a Cerrado).
 const HASTA_SEGUIMIENTO = [
@@ -36,6 +37,7 @@ async function prepararApi(page, etiqueta) {
     nombre_razon_social: `E2E Activos ${etiqueta} Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-PA-${etiqueta}-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const nuevoProyecto = async (nombre) =>
     (

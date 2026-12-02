@@ -14,6 +14,7 @@
    Usa funciones de la aplicación (se llaman al pintar, cuando ya existen).
    ------------------------------------------------------------------ */
 (function () {
+  const { ajustarPieza, crear, seccion } = window.filasExpandibles;
   const ACTIVIDADES_VISIBLES = 8;
   // Mientras se escribe el año, el navegador avisa con 0002, 0020, 0202…
   const PRIMER_ANIO_VALIDO = "2000";
@@ -28,21 +29,8 @@
     ["urgente", "Urgente"],
   ];
 
-  function crear(etiqueta, clase, texto) {
-    const el = document.createElement(etiqueta);
-    if (clase) el.className = clase;
-    if (texto !== undefined) el.textContent = texto;
-    return el;
-  }
-
   function dia(valor) {
     return valor ? String(valor).slice(0, 10) : "";
-  }
-
-  function seccion(titulo, clase = "") {
-    const s = crear("section", `pdet-bloque ${clase}`.trim());
-    s.append(crear("h4", "", titulo));
-    return s;
   }
 
   // Resumen por etapa, actividades y documentos: lo que cambia al editar.
@@ -310,15 +298,6 @@
     const actividades = crear("div");
     const documentos = seccion("Documentos");
     documentos.append(listaDocumentos(avance.documentos));
-
-    // Las piezas de la ficha traen su propia tarjeta y márgenes.
-    function ajustarPieza(pieza) {
-      pieza.className = "pdet-bloque";
-      pieza.removeAttribute("style");
-      const titulo = pieza.querySelector("h3");
-      if (titulo) titulo.replaceWith(crear("h4", "", titulo.textContent));
-      return pieza;
-    }
 
     async function pintarAvance(d) {
       tiempo.replaceChildren(cronograma());

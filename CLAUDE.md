@@ -24,6 +24,10 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   ya cerrado sí se puede. Los selectores de los formularios piden `GET /proyectos?activos=1` (más
   `incluir=<id>` con el proyecto actual del documento). Un proyecto pasa a `cerrado` solo con todas
   sus actividades completadas; cancelar se puede con pendientes.
+- Datos obligatorios de cliente y cotización: `src/dominio/datosObligatorios.js` es la única fuente
+  (dato, cómo afecta que falte y a quién). La API los devuelve en `faltantes` (listas y detalle) y
+  el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
+  vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
 
 ## Pruebas (no negociable)
 
@@ -103,6 +107,10 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
   panel editable (`proyectosDetalle.js`). Solo hay un panel abierto a la vez porque usa los mismos
   `id` de campo que la ficha. El formulario de datos y el cambio de fase son los de la ficha
   (`formularioDatosProyecto` y `bloqueFaseProyecto`, en `proyectos.js`).
+- Clientes y Cotizaciones usan la misma fila (`clientesLista.js`, `cotizacionesLista.js`), con los
+  formularios de su ficha. Lo común a las tres listas (abrir y cerrar, una a la vez, cambios sin
+  guardar) está en `filasExpandibles.js`, y el bloque "Falta por completar", en `datosFaltantes.js`;
+  los dos cargan antes que las listas.
 - Las pestañas de un módulo (`SECCIONES_POR_MODULO` en `nucleo.js`) pueden pedir un `permiso`.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).

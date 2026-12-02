@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL, USUARIO_COLEGA } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test.describe("Usuarios y auditoría", () => {
   test("el Gerente General revisa la auditoría y la actividad de una persona", async ({ page }) => {
@@ -18,7 +19,7 @@ test.describe("Usuarios y auditoría", () => {
         nombre_razon_social: `E2E Auditoría ${sufijo}`,
         tipo_identificacion: "NIT",
         numero_identificacion: `E2E-AUD-${sufijo}`,
-        ciudad: "Bogotá",
+        ...DATOS_CLIENTE,
       },
     });
     expect(creado.status()).toBe(201);

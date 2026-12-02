@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 async function prepararApi(page, etiqueta) {
   const errores = [];
@@ -19,6 +20,7 @@ async function prepararApi(page, etiqueta) {
     nombre_razon_social: `E2E Lista ${etiqueta} Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-LP-${etiqueta}-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const nuevoProyecto = async (nombre, estado) => {
     const { proyecto } = await crear("/proyectos", {

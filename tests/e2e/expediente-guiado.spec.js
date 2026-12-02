@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test("el expediente se llena por pasos, con listas, criterio automático y lo que falta para liberar", async ({
   page,
@@ -19,6 +20,7 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
     nombre_razon_social: `E2E Expediente Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-EXP-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const { proyecto } = await crear("/proyectos", {
     cliente_id: cliente.id,

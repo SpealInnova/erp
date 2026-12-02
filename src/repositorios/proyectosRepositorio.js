@@ -74,7 +74,10 @@ const COLUMNAS_TARJETA = [
   `(${gastoRealDe("p.id")}) AS gasto_real`,
 ].join(", ");
 
-async function listar(pool, { limite, offset, q, estado, soloActivos = false, incluir }) {
+async function listar(
+  pool,
+  { limite, offset, q, estado, soloActivos = false, incluir, clienteId }
+) {
   const condiciones = ["p.deleted_at IS NULL"];
   const parametros = [];
   if (soloActivos) {
@@ -92,7 +95,7 @@ async function listar(pool, { limite, offset, q, estado, soloActivos = false, in
     parametros,
     q,
     buscarEn: ["p.codigo_pry", "p.nombre_proyecto", "c.nombre_razon_social"],
-    filtros: { "p.estado": estado },
+    filtros: { "p.estado": estado, "p.cliente_id": clienteId },
     orden: "p.id DESC",
     limite,
     offset,

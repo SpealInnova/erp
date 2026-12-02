@@ -3,6 +3,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -48,7 +49,7 @@ describirSiHayBD("Auditoría: quién cambió qué y cuándo (integración)", () 
         nombre_razon_social: razonSocial,
         tipo_identificacion: "NIT",
         numero_identificacion: `AUD-${sufijo}`,
-        ciudad: "Bogotá",
+        ...DATOS_CLIENTE,
       });
     expect(creado.status).toBe(201);
     ids.cliente = creado.body.cliente.id;

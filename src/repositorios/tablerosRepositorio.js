@@ -262,6 +262,7 @@ async function contarActividadesAbiertasPorResponsable(pool, estadosCerrados) {
 }
 
 module.exports = {
+  VALOR_ITEM_COTIZACION,
   contarProyectosPorEstado,
   listarCarteraProyectos,
   sumarComprometidoPorProyecto,

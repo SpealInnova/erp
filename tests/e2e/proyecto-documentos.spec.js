@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test.describe("Documentos del proyecto", () => {
   test("la ficha muestra los documentos de los demás módulos y enlaza a cada uno", async ({
@@ -21,6 +22,7 @@ test.describe("Documentos del proyecto", () => {
       nombre_razon_social: `E2E Docs Cliente ${sufijo}`,
       tipo_identificacion: "NIT",
       numero_identificacion: `E2E-DOCS-${sufijo}`,
+      ...DATOS_CLIENTE,
     });
     const { proyecto } = await crear("/proyectos", {
       cliente_id: cliente.id,
@@ -80,6 +82,7 @@ test.describe("Documentos del proyecto", () => {
           nombre_razon_social: `E2E Ficha Cliente ${sufijo}`,
           tipo_identificacion: "NIT",
           numero_identificacion: `E2E-FICHA-${sufijo}`,
+          ...DATOS_CLIENTE,
         },
       })
     ).json();

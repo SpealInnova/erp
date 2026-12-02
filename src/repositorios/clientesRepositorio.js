@@ -1,4 +1,23 @@
 const { listarPaginado } = require("./consultaListado");
+const { VALOR_ITEM_COTIZACION } = require("./tablerosRepositorio");
+const { CAMPOS_CLIENTE } = require("../dominio/datosObligatorios");
+
+// Al cliente "c" le falta algún dato obligatorio (nombres de campo fijos del
+// dominio, nunca un dato del usuario).
+const CLIENTE_INCOMPLETO = `(${CAMPOS_CLIENTE.map(
+  (campo) => `TRIM(COALESCE(c.${campo}, '')) = ''`
+).join(" OR ")})`;
+
+// Cifras de la fila de cada cliente de la página.
+const COLUMNAS_FILA = [
+  `(SELECT COUNT(*) FROM cotizaciones q WHERE q.cliente_id = c.id AND q.deleted_at IS NULL
+      AND q.estado IN ('borrador', 'revision', 'aprobacion', 'enviada')) AS cotizaciones_abiertas`,
+  `(SELECT COUNT(*) FROM proyectos p WHERE p.cliente_id = c.id AND p.deleted_at IS NULL
+      AND p.estado NOT IN ('cerrado', 'cancelado')) AS proyectos_activos`,
+  `(SELECT COALESCE(SUM(${VALOR_ITEM_COTIZACION}), 0) FROM cotizacion_items ci
+      JOIN cotizaciones q ON q.id = ci.cotizacion_id
+      WHERE q.cliente_id = c.id AND q.deleted_at IS NULL AND q.estado = 'aceptada') AS valor_aceptado`,
+].join(", ");
 
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
@@ -42,11 +61,11 @@ async function obtenerPorId(pool, id) {
 
 // Página de la lista (más recientes primero) con búsqueda por texto;
 // trae resueltos los nombres que la tabla muestra. Devuelve { filas, total }.
-async function listar(pool, { limite, offset, q }) {
+async function listar(pool, { limite, offset, q, conFaltantes = false }) {
   return listarPaginado(pool, {
-    columnas: "c.*",
+    columnas: `c.*, ${COLUMNAS_FILA}`,
     desde: "FROM clientes c",
-    condiciones: ["c.deleted_at IS NULL"],
+    condiciones: ["c.deleted_at IS NULL", ...(conFaltantes ? [CLIENTE_INCOMPLETO] : [])],
     q,
     buscarEn: ["c.nombre_razon_social", "c.numero_identificacion", "c.ciudad"],
     orden: "c.id DESC",
@@ -70,6 +89,7 @@ async function softDelete(pool, id) {
 }
 
 module.exports = {
+  CLIENTE_INCOMPLETO,
   crear,
   buscarPorNumeroIdentificacion,
   obtenerPorId,

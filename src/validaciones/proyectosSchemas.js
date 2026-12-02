@@ -1,5 +1,5 @@
 const { z } = require("zod");
-const { esquemaListado, filtroEstado } = require("./listados");
+const { esquemaListado, filtroEstado, FILTRO_CLIENTE } = require("./listados");
 const { ESTADOS } = require("../dominio/estadoProyecto");
 
 const crearProyectoSchema = z.object({
@@ -38,6 +38,7 @@ const cambiarEstadoSchema = z.object({
 // vuelve aunque ya no esté activo.
 const listarProyectosQuerySchema = esquemaListado({
   ...filtroEstado(ESTADOS),
+  ...FILTRO_CLIENTE,
   activos: z
     .enum(["0", "1"])
     .optional()

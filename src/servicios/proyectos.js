@@ -118,13 +118,15 @@ async function obtenerProyectoConResumen(pool, id) {
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
-async function listarProyectos(pool, { pagina, tamanoPagina, q, estado, activos, incluir }) {
+async function listarProyectos(pool, query) {
+  const { pagina, tamanoPagina, q, estado, activos, incluir, cliente_id } = query;
   return proyectosRepositorio.listar(pool, {
     ...aLimites({ pagina, tamanoPagina }),
     q,
     estado,
     soloActivos: activos,
     incluir,
+    clienteId: cliente_id,
   });
 }
 

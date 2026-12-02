@@ -111,6 +111,18 @@ module.exports = async function globalTeardown() {
       "DELETE FROM proyectos WHERE responsable_id IN (?) OR nombre_proyecto LIKE ?",
       [idsUsuarios, `${PREFIJO_DATOS_E2E}%`]
     );
+    // Cotizaciones de esos clientes (después de los proyectos, que las referencian).
+    const clientesE2E =
+      "SELECT id FROM clientes WHERE created_by IN (?) OR nombre_razon_social LIKE ?";
+    const cotizacionesE2E = `SELECT id FROM cotizaciones WHERE cliente_id IN (${clientesE2E})`;
+    await pool.query(
+      `DELETE FROM cotizacion_items WHERE cotizacion_id IN (${cotizacionesE2E})`,
+      parametrosE2E
+    );
+    await pool.query(
+      `DELETE FROM cotizaciones WHERE cliente_id IN (${clientesE2E})`,
+      parametrosE2E
+    );
     await pool.query("DELETE FROM clientes WHERE created_by IN (?) OR nombre_razon_social LIKE ?", [
       idsUsuarios,
       `${PREFIJO_DATOS_E2E}%`,

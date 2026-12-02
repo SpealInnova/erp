@@ -27,7 +27,7 @@ function crearCotizacionesControlador(pool) {
 
   async function obtener(req, res) {
     const id = Number(req.params.id);
-    const cotizacion = await cotizacionesServicio.obtenerConItems(pool, id);
+    const cotizacion = await cotizacionesServicio.obtenerConFaltantes(pool, id);
     res.status(200).json({ cotizacion });
   }
 

@@ -2,6 +2,7 @@ const fs = require("fs");
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL, USUARIO_COLEGA } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test("el listado maestro de servicios filtra y descarga el CSV", async ({ page }) => {
   const errores = [];
@@ -24,6 +25,7 @@ test("el listado maestro de servicios filtra y descarga el CSV", async ({ page }
     nombre_razon_social: `E2E Listado Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-LM-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const { proyecto } = await crear("/proyectos", {
     cliente_id: cliente.id,

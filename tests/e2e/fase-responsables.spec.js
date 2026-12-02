@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL, USUARIO_COLEGA } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test("se asignan y se quitan varios responsables de una etapa desde la ficha", async ({ page }) => {
   const errores = [];
@@ -20,6 +21,7 @@ test("se asignan y se quitan varios responsables de una etapa desde la ficha", a
     nombre_razon_social: `E2E Etapas Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-ET-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const { proyecto } = await crear("/proyectos", {
     cliente_id: cliente.id,

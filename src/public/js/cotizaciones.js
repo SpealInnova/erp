@@ -1,10 +1,11 @@
 /* global
-   alerta, api, bloqueModoVersion, boton, botonCancelar, celda, confirmarCreacion,
-   construirCampo, contenido, encabezado, estadoPill, guardarDocumento, marcarMenu,
-   montarListado, mostrarCargando, mostrarErroresValidacion, nombreClienteDe,
-   notaSinPermisoEstado, obtenerClientes, obtenerUsuarios, opcionesSegunPermiso, puede,
-   renderPanelVersiones */
-/* exported vistaCotizacionForm, vistaCotizaciones */
+   alerta, api, bloqueModoVersion, boton, botonCancelar, confirmarCreacion, construirCampo,
+   contenido, encabezado, guardarDocumento, marcarMenu, montarListado, mostrarCargando,
+   mostrarErroresValidacion, nombreClienteDe, notaSinPermisoEstado, obtenerClientes,
+   obtenerUsuarios, opcionesSegunPermiso, puede, renderPanelVersiones */
+/* exported
+   bloqueEstadoCotizacion, formularioCotizacion, tipoPillCotizacion, vistaCotizacionForm,
+   vistaCotizaciones */
 // Cotizaciones: lista, formulario e ítems.
 
 const ESTADOS_COTIZACION = [
@@ -52,52 +53,12 @@ async function vistaCotizaciones() {
     titulo: "cotizaciones",
     buscar: "Buscar por número o cliente",
     estados: ESTADOS_COTIZACION,
+    filtro: { parametro: "faltantes", texto: "Con datos por completar" },
     vacio: "Aún no hay cotizaciones registradas.",
-    pintar: tablaCotizaciones,
+    // filas que se expanden y se editan ahí mismo (cotizacionesLista.js)
+    pintar: window.filasCotizaciones,
+    puedeRecargar: window.puedeDescartarCotizacion,
   });
-}
-
-function tablaCotizaciones(cotizaciones) {
-  const tarjeta = document.createElement("div");
-  tarjeta.className = "tarjeta-ancha";
-  const tabla = document.createElement("table");
-  const thead = document.createElement("thead");
-  const filaCabecera = document.createElement("tr");
-  ["Número", "Cliente", "Asesor", "Estado", "Fecha validez", ""].forEach((texto) => {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = texto;
-    filaCabecera.append(th);
-  });
-  thead.append(filaCabecera);
-
-  const tbody = document.createElement("tbody");
-  cotizaciones.forEach((c) => {
-    const fila = document.createElement("tr");
-    [
-      c.numero_cotizacion,
-      c.cliente_nombre || "—",
-      c.asesor_nombre || "—",
-      estadoPill(textoEstadoCotizacion(c.estado), tipoPillCotizacion(c.estado)),
-      c.fecha_validez ? c.fecha_validez.substring(0, 10) : "—",
-    ].forEach((valor) => {
-      fila.append(celda(valor));
-    });
-    const accion = document.createElement("td");
-    const editar = boton(
-      "Ver / Editar",
-      () => (window.location.hash = `#/cotizaciones/${c.id}`),
-      true
-    );
-    editar.setAttribute("aria-label", `Ver cotización ${c.numero_cotizacion}`);
-    accion.append(editar);
-    fila.append(accion);
-    tbody.append(fila);
-  });
-
-  tabla.append(thead, tbody);
-  tarjeta.append(tabla);
-  return tarjeta;
 }
 
 const ETIQUETAS_ITEM_COTIZACION = {
@@ -115,6 +76,7 @@ function construirFilaItem(item, editable, onCambio, onEliminar) {
     const td = document.createElement("td");
     if (!editable) {
       td.textContent = nombre === "descripcion" ? valor : valor;
+      if (nombre === "valor_unitario") td.classList.toggle("item-en-cero", Number(valor) === 0);
       return td;
     }
     const input = document.createElement("input");
@@ -127,10 +89,16 @@ function construirFilaItem(item, editable, onCambio, onEliminar) {
       input.min = min ?? "0";
     }
     input.required = nombre === "descripcion" || nombre === "cantidad" || nombre === "valor_unitario";
+    const marcarCero = () => {
+      if (nombre !== "valor_unitario") return;
+      td.classList.toggle("item-en-cero", Number(input.value) === 0);
+    };
     input.addEventListener("input", () => {
       item[nombre] = tipo === "number" ? input.value : input.value;
+      marcarCero();
       onCambio();
     });
+    marcarCero();
     td.append(input);
     return td;
   }
@@ -162,48 +130,16 @@ function construirFilaItem(item, editable, onCambio, onEliminar) {
   return fila;
 }
 
+// Formulario de la cotización (nueva, ficha, nueva versión y fila expandida de la lista).
+// Devuelve [mensaje, form]; alGuardar() se llama cuando el servidor la guardó.
 // opciones.modoVersion: corrige la cotización como nueva versión, en cualquier estado.
-async function vistaCotizacionForm(id, opciones = {}) {
-  const modoVersion = Boolean(id && opciones.modoVersion);
-  marcarMenu("cotizaciones");
-  mostrarCargando();
-
-  const [clientes, usuarios] = await Promise.all([obtenerClientes(), obtenerUsuarios()]);
-  let cotizacion = null;
-  if (id) {
-    const r = await api("GET", `/cotizaciones/${id}`);
-    if (r.status !== 200) {
-      contenido.replaceChildren(encabezado("Cotización"), alerta("error", "No se encontró la cotización."));
-      return;
-    }
-    cotizacion = r.cuerpo.cotizacion;
-  } else if (clientes.length === 0) {
-    contenido.replaceChildren(
-      encabezado("Nueva cotización"),
-      alerta("error", "Primero crea al menos un cliente.")
-    );
-    return;
-  }
-
+function formularioCotizacion(opciones) {
+  const { cotizacion = null, modoVersion = false, clientes, usuarios, alGuardar } = opciones;
+  const id = cotizacion?.id;
   const editable = modoVersion || !id || cotizacion.estado === "borrador";
   const opcionesClientes = clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social }));
   const opcionesUsuarios = usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre }));
 
-  contenido.replaceChildren();
-  const volver = modoVersion
-    ? boton("Cancelar nueva versión", () => (window.location.hash = `#/cotizaciones/${id}`), true)
-    : boton("Volver a cotizaciones", () => (window.location.hash = "#/cotizaciones"), true);
-  contenido.append(
-    encabezado(
-      id
-        ? `${modoVersion ? "Nueva versión de la cotización" : "Cotización"} ${cotizacion.numero_cotizacion}${cotizacion.version > 1 ? ` · v${cotizacion.version}` : ""}`
-        : "Nueva cotización",
-      [volver]
-    )
-  );
-
-  const tarjeta = document.createElement("div");
-  tarjeta.className = "tarjeta-ancha";
   const mensaje = document.createElement("div");
   const form = document.createElement("form");
   form.noValidate = true;
@@ -266,13 +202,20 @@ async function vistaCotizacionForm(id, opciones = {}) {
       "Solo se puede editar una cotización en estado borrador. Para corregirla, crea una nueva versión (abajo).";
     grid.append(avisoSoloLectura);
   }
+  if (!id) {
+    const avisoEnvio = document.createElement("p");
+    avisoEnvio.className = "subtitulo";
+    avisoEnvio.textContent =
+      "Para enviarla al cliente harán falta la fecha de validez, todos los ítems con valor y los datos del cliente completos.";
+    grid.append(avisoEnvio);
+  }
 
   const subtituloItems = document.createElement("h3");
   subtituloItems.textContent = "Ítems";
   subtituloItems.style.marginTop = "24px";
 
   const tablaItems = document.createElement("table");
-  tablaItems.className = "tabla-items";
+  tablaItems.className = "tabla-items tabla-cotizacion";
   const theadItems = document.createElement("thead");
   const filaCabeceraItems = document.createElement("tr");
   ["Descripción", "Cantidad", "Valor unitario", "Descuento %", "IVA %", "Total", ""].forEach((texto) => {
@@ -306,6 +249,7 @@ async function vistaCotizacionForm(id, opciones = {}) {
         recalcularTotalGeneral,
         () => {
           items.splice(indice, 1);
+          form.dispatchEvent(new Event("change")); // cuenta como cambio sin guardar
           if (items.length === 0) {
             items.push({
               descripcion: "",
@@ -341,6 +285,7 @@ async function vistaCotizacionForm(id, opciones = {}) {
         descuento_porcentaje: "0",
         iva_porcentaje: "19",
       });
+      form.dispatchEvent(new Event("change"));
       redibujarItems();
       recalcularTotalGeneral();
     }, true);
@@ -362,8 +307,6 @@ async function vistaCotizacionForm(id, opciones = {}) {
   form.append(grid, subtituloItems, bloqueItems, totalGeneral);
   if (editable) form.append(guardar);
   if (!id) form.append(botonCancelar("#/cotizaciones"));
-  tarjeta.append(mensaje, form);
-  contenido.append(tarjeta);
 
   if (editable) {
     form.addEventListener("submit", async (evento) => {
@@ -407,12 +350,7 @@ async function vistaCotizacionForm(id, opciones = {}) {
         const r = await guardarDocumento("cotizaciones", { id, modoVersion, datos, form, mensaje });
         if (!r) return;
         if (r.status === 200 || r.status === 201) {
-          if (modoVersion) {
-            window.location.hash = `#/cotizaciones/${id}`;
-            return;
-          }
-          window.location.hash = id ? `#/cotizaciones/${id}` : "#/cotizaciones";
-          if (id) vistaCotizacionForm(id);
+          await alGuardar();
           return;
         }
         if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
@@ -431,50 +369,117 @@ async function vistaCotizacionForm(id, opciones = {}) {
     });
   }
 
-  if (modoVersion) return;
-  if (id) {
-    const bloqueEstado = document.createElement("div");
-    bloqueEstado.style.marginTop = "24px";
-    bloqueEstado.style.paddingTop = "24px";
-    bloqueEstado.style.borderTop = "1px solid var(--borde)";
+  return [mensaje, form];
+}
 
-    const subtituloEstado = document.createElement("p");
-    subtituloEstado.className = "subtitulo";
-    subtituloEstado.textContent = `Estado actual: ${textoEstadoCotizacion(cotizacion.estado)}`;
-    bloqueEstado.append(subtituloEstado);
+// Cambio de estado; alCambiar() se llama cuando el servidor lo aceptó. Lo usan
+// la ficha y la fila expandida de la lista.
+function bloqueEstadoCotizacion(cotizacion, { alCambiar }) {
+  const bloque = document.createElement("div");
+  bloque.style.marginTop = "24px";
+  bloque.style.paddingTop = "24px";
+  bloque.style.borderTop = "1px solid var(--borde)";
 
-    // En "aprobación", solo quien aprueba cotizaciones decide (enviar o devolver).
-    const opcionesEstado = opcionesSegunPermiso(
-      ESTADOS_COTIZACION,
-      cotizacion.estado,
-      () => cotizacion.estado !== "aprobacion" || puede("aprobar_cotizacion")
+  const subtitulo = document.createElement("p");
+  subtitulo.className = "subtitulo";
+  subtitulo.textContent = `Estado actual: ${textoEstadoCotizacion(cotizacion.estado)}`;
+  bloque.append(subtitulo);
+
+  // En "aprobación", solo quien aprueba cotizaciones decide (enviar o devolver).
+  const opcionesEstado = opcionesSegunPermiso(
+    ESTADOS_COTIZACION,
+    cotizacion.estado,
+    () => cotizacion.estado !== "aprobacion" || puede("aprobar_cotizacion")
+  );
+  if (opcionesEstado.length <= 1) {
+    bloque.append(
+      notaSinPermisoEstado(
+        "La decisión sobre esta cotización la toma el Gerente Comercial o el Gerente General."
+      )
     );
-    if (opcionesEstado.length > 1) {
-      const mensajeEstado = document.createElement("div");
-      const filaEstado = document.createElement("div");
-      filaEstado.className = "formulario-grid";
-      filaEstado.append(
-        construirCampo(
-          { nombre: "nuevo_estado", etiqueta: "Cambiar a", tipo: "select", opciones: opcionesEstado },
-          cotizacion.estado
-        )
-      );
-      const botonEstado = boton("Actualizar estado", async () => {
-        mensajeEstado.replaceChildren();
-        const nuevoEstado = document.getElementById("nuevo_estado").value;
-        const r = await api("PATCH", `/cotizaciones/${id}/estado`, { estado: nuevoEstado });
-        if (r.status === 200) {
-          vistaCotizacionForm(id);
-          return;
-        }
-        mensajeEstado.append(alerta("error", r.cuerpo?.error || "No se pudo cambiar el estado."));
-      });
-      bloqueEstado.append(filaEstado, botonEstado, mensajeEstado);
-    } else {
-      bloqueEstado.append(notaSinPermisoEstado("La decisión sobre esta cotización la toma el Gerente Comercial o el Gerente General."));
-    }
-
-    tarjeta.append(bloqueEstado);
-    tarjeta.append(await renderPanelVersiones("cotizaciones", id));
+    return bloque;
   }
+  const mensaje = document.createElement("div");
+  const fila = document.createElement("div");
+  fila.className = "formulario-grid";
+  fila.append(
+    construirCampo(
+      { nombre: "nuevo_estado", etiqueta: "Cambiar a", tipo: "select", opciones: opcionesEstado },
+      cotizacion.estado
+    )
+  );
+  const actualizar = boton("Actualizar estado", async () => {
+    mensaje.replaceChildren();
+    const estado = document.getElementById("nuevo_estado").value;
+    const r = await api("PATCH", `/cotizaciones/${cotizacion.id}/estado`, { estado });
+    if (r.status === 200) {
+      alCambiar();
+      return;
+    }
+    mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo cambiar el estado."));
+  });
+  bloque.append(fila, actualizar, mensaje);
+  return bloque;
+}
+
+// opciones.modoVersion: corrige la cotización como nueva versión, en cualquier estado.
+async function vistaCotizacionForm(id, opciones = {}) {
+  const modoVersion = Boolean(id && opciones.modoVersion);
+  marcarMenu("cotizaciones");
+  mostrarCargando();
+
+  const [clientes, usuarios] = await Promise.all([obtenerClientes(), obtenerUsuarios()]);
+  let cotizacion = null;
+  if (id) {
+    const r = await api("GET", `/cotizaciones/${id}`);
+    if (r.status !== 200) {
+      contenido.replaceChildren(
+        encabezado("Cotización"),
+        alerta("error", "No se encontró la cotización.")
+      );
+      return;
+    }
+    cotizacion = r.cuerpo.cotizacion;
+  } else if (clientes.length === 0) {
+    contenido.replaceChildren(
+      encabezado("Nueva cotización"),
+      alerta("error", "Primero crea al menos un cliente.")
+    );
+    return;
+  }
+
+  const volver = modoVersion
+    ? boton("Cancelar nueva versión", () => (window.location.hash = `#/cotizaciones/${id}`), true)
+    : boton("Volver a cotizaciones", () => (window.location.hash = "#/cotizaciones"), true);
+  const version = cotizacion?.version > 1 ? ` · v${cotizacion.version}` : "";
+  contenido.replaceChildren(
+    encabezado(
+      id
+        ? `${modoVersion ? "Nueva versión de la cotización" : "Cotización"} ${cotizacion.numero_cotizacion}${version}`
+        : "Nueva cotización",
+      [volver]
+    )
+  );
+
+  const tarjeta = document.createElement("div");
+  tarjeta.className = "tarjeta-ancha";
+  const [mensaje, form] = formularioCotizacion({
+    cotizacion,
+    modoVersion,
+    clientes,
+    usuarios,
+    alGuardar: () => {
+      if (id && !modoVersion) return vistaCotizacionForm(id);
+      window.location.hash = id ? `#/cotizaciones/${id}` : "#/cotizaciones";
+      return undefined;
+    },
+  });
+  tarjeta.append(mensaje, form);
+  if (id) contenido.append(window.faltantesDeCotizacion(cotizacion, form, { modoVersion }));
+  contenido.append(tarjeta);
+  if (!id || modoVersion) return;
+  tarjeta.append(
+    bloqueEstadoCotizacion(cotizacion, { alCambiar: () => vistaCotizacionForm(id) }),
+    await renderPanelVersiones("cotizaciones", id)
+  );
 }

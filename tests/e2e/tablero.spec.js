@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo, responderProximoDialogo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test.describe("Tablero gerencial y navegación por módulos", () => {
   test("se abre desde el menú (cargos directivos) y pinta indicadores y gráficas sin errores", async ({
@@ -158,6 +159,7 @@ test.describe("Tablero gerencial y navegación por módulos", () => {
       nombre_razon_social: `E2E Tablero Cliente ${sufijo}`,
       tipo_identificacion: "NIT",
       numero_identificacion: `E2E-TB-${sufijo}`,
+      ...DATOS_CLIENTE,
     });
     const { proyecto } = await crear("/proyectos", {
       cliente_id: cliente.id,

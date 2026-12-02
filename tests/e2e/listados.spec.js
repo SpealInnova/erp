@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 // Las listas ya no se quedan en los 20 más recientes: se busca, se pagina, y
 // la búsqueda y la página se conservan al volver de una ficha.
@@ -17,6 +18,7 @@ test("busca y pagina una lista, y conserva la página al volver de una ficha", a
         nombre_razon_social: `${marca} ${String(i).padStart(2, "0")}`,
         tipo_identificacion: "NIT",
         numero_identificacion: `${marca.replace(/\D/g, "")}-${i}`,
+        ...DATOS_CLIENTE,
       },
     });
     expect(r.status()).toBe(201);
@@ -26,15 +28,15 @@ test("busca y pagina una lista, y conserva la página al volver de una ficha", a
   const buscador = page.getByRole("searchbox", { name: "Buscar clientes" });
   await buscador.fill(marca);
   await expect(page.locator(".resumen-listado")).toHaveText("22 registros encontrados");
-  await expect(page.locator(".resultados-listado tbody tr")).toHaveCount(20);
+  await expect(page.locator(".resultados-listado .pcard")).toHaveCount(20);
 
   const paginador = page.getByRole("navigation", { name: "Páginas de clientes" });
   await expect(paginador).toContainText("Página 1 de 2");
   await paginador.getByRole("button", { name: "Siguiente" }).click();
   await expect(paginador).toContainText("Página 2 de 2");
-  await expect(page.locator(".resultados-listado tbody tr")).toHaveCount(2);
+  await expect(page.locator(".resultados-listado .pcard")).toHaveCount(2);
   // los más antiguos quedan en la segunda página
-  await expect(page.getByRole("cell", { name: `${marca} 01`, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${marca} 01`, exact: true })).toBeVisible();
 
   // abrir la ficha y volver conserva la búsqueda y la página
   await page.getByRole("button", { name: `Editar ${marca} 01` }).click();

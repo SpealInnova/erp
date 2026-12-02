@@ -1,11 +1,11 @@
-/* global api, pill, boton, textoEstadoProyecto, ETAPAS_PROYECTO_LINEAL, formularioSucio:writable */
+/* global api, pill, textoEstadoProyecto, ETAPAS_PROYECTO_LINEAL */
 /* ------------------------------------------------------------------
    Lista de proyectos: una fila compacta por proyecto, que se expande.
 
    La fila muestra estado, fase, avance (con la marca del avance esperado a
    hoy), plazo y presupuesto. Al expandirla se abre el panel para ver y
-   editar el proyecto (proyectosDetalle.js, se pide al abrir). Solo hay uno
-   abierto a la vez y se conserva al volver a la lista.
+   editar el proyecto (proyectosDetalle.js, se pide al abrir). Abrir y cerrar
+   las filas es común a varias listas (filasExpandibles.js).
 
    El semáforo (a tiempo / en riesgo / atrasado) se calcula aquí con los
    datos de la lista: atrasado si tiene actividades vencidas o pasó el fin
@@ -15,21 +15,19 @@
    Usa funciones de inicio.js (se llaman al pintar, cuando ya existen).
    ------------------------------------------------------------------ */
 (function () {
+  const {
+    celda,
+    crear,
+    crearLista,
+    deISO,
+    diasEntre,
+    fechaCorta,
+    hoyLocal,
+    pesosCompletos,
+    pesosCortos,
+    plural,
+  } = window.filasExpandibles;
   const UN_DIA_MS = 24 * 60 * 60 * 1000;
-  const MESES = [
-    "ene",
-    "feb",
-    "mar",
-    "abr",
-    "may",
-    "jun",
-    "jul",
-    "ago",
-    "sep",
-    "oct",
-    "nov",
-    "dic",
-  ];
   const CERRADOS = ["cerrado", "cancelado"];
   const SEMAFOROS = [
     { clave: "todos", texto: "Todos" },
@@ -38,36 +36,7 @@
     { clave: "atrasado", texto: "Atrasados" },
   ];
   let filtroSemaforo = "todos"; // se conserva al paginar o buscar
-  let abierto = null; // id del proyecto expandido; se conserva igual
-
-  function crear(etiqueta, clase, texto) {
-    const el = document.createElement(etiqueta);
-    if (clase) el.className = clase;
-    if (texto !== undefined) el.textContent = texto;
-    return el;
-  }
-
-  function hoyLocal() {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }
-
-  // Fecha de la BD tal cual (AAAA-MM-DD), sin correrla por zona horaria.
-  function deISO(valor) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor ? String(valor) : "");
-    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
-  }
-
-  function fechaCorta(d) {
-    if (!d) return "—";
-    const anio = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
-    return `${d.getDate()} ${MESES[d.getMonth()]}${anio}`;
-  }
-
-  function plural(n, uno, varios) {
-    return `${n} ${n === 1 ? uno : varios}`;
-  }
+  const listaProyectos = crearLista({ nombre: "este proyecto" });
 
   // Avance, fechas y semáforo de un proyecto con los datos de la lista.
   function estadoDe(p, hoy) {
@@ -87,7 +56,7 @@
     if (CERRADOS.includes(p.estado)) {
       semaforo = { clave: "cerrado", texto: textoEstadoProyecto(p.estado), tipo: "mute" };
     } else if (fin && fin < hoy && avance < 100) {
-      const dias = Math.round((hoy - fin) / UN_DIA_MS);
+      const dias = diasEntre(fin, hoy);
       semaforo = { clave: "atrasado", texto: `Atrasado ${dias} d`, tipo: "crit" };
     } else if (vencidas > 0) {
       semaforo = {
@@ -164,18 +133,6 @@
     return caja;
   }
 
-  // Pesos en corto para la fila ($12,5 M); el valor completo va en el título.
-  function pesosCortos(valor) {
-    if (Math.abs(valor) < 1e6) return `$${Math.round(valor).toLocaleString("es-CO")}`;
-    return `$${(valor / 1e6).toLocaleString("es-CO", { maximumFractionDigits: 1 })} M`;
-  }
-
-  function celda(clase, ...hijos) {
-    const c = crear("div", `pcard-celda ${clase}`);
-    c.append(...hijos);
-    return c;
-  }
-
   function celdaEstado(p, e) {
     const alertas = [];
     if (!CERRADOS.includes(p.estado)) {
@@ -246,7 +203,7 @@ ${cliente}`;
 
   function celdaPlazo(p, e, hoy) {
     if (!e.fin) return celda("pcard-plazo", crear("div", "pcard-nota", "Sin fecha de fin"));
-    const dias = Math.round((e.fin - hoy) / UN_DIA_MS);
+    const dias = diasEntre(hoy, e.fin);
     let nota = "";
     if (!CERRADOS.includes(p.estado)) {
       if (e.total && e.finalizadas === e.total) nota = "actividades completas";
@@ -265,17 +222,16 @@ ${cliente}`;
     const gastado = Number(p.gasto_real) || 0;
     const sinDefinir = p.presupuesto_estimado === null || p.presupuesto_estimado === undefined;
     const estimado = Number(p.presupuesto_estimado) || 0;
-    const completo = (v) => `$${Math.round(v).toLocaleString("es-CO")}`;
     const c = celda("pcard-presupuesto");
     if (sinDefinir) {
       c.append(
         crear("div", "pcard-dato", gastado ? pesosCortos(gastado) : "—"),
         crear("div", "pcard-nota", "Sin presupuesto")
       );
-      c.title = `Gastado vía OC: ${completo(gastado)}. Presupuesto sin definir.`;
+      c.title = `Gastado vía OC: ${pesosCompletos(gastado)}. Presupuesto sin definir.`;
       return c;
     }
-    c.title = `Gastado vía OC: ${completo(gastado)} de ${completo(estimado)}`;
+    c.title = `Gastado vía OC: ${pesosCompletos(gastado)} de ${pesosCompletos(estimado)}`;
     c.append(crear("div", "pcard-dato", pesosCortos(gastado)));
     if (gastado > estimado) {
       c.append(pill(`Excedido ${pesosCortos(gastado - estimado)}`, "crit"));
@@ -286,56 +242,41 @@ ${cliente}`;
     return c;
   }
 
-  // Hay datos sin guardar en el panel abierto: se pregunta antes de perderlos.
-  function puedeDescartarProyecto() {
-    if (!formularioSucio) return true;
-    const continuar = window.confirm(
-      "Tienes cambios sin guardar en este proyecto. Si continúas, se perderán. ¿Deseas continuar?"
-    );
-    if (continuar) formularioSucio = false;
-    return continuar;
-  }
-
-  // Una fila con su panel. alAbrir(item) cierra la que esté abierta y
-  // devuelve false si el usuario prefiere conservar sus cambios.
-  function crearItem(p, hoy, { recargar, alAbrir, alActualizar }) {
+  function crearItem(p, hoy, { recargar, alActualizar }) {
     const item = { p, e: estadoDe(p, hoy) };
-    const art = crear("article", "pcard");
-    const cab = crear("div", "pcard-cab");
-    const acciones = crear("div", "pcard-acciones");
-    const abrir = boton("Abrir", () => (window.location.hash = `#/proyectos/${p.id}`), true);
-    const det = crear("div", "pcard-det");
-    det.id = `pcard-det-${p.id}`;
-    det.hidden = true;
-    const chevron = crear("button", "boton-icono pcard-chev", "›");
-    chevron.type = "button";
-    chevron.setAttribute("aria-controls", det.id);
-    acciones.append(abrir, chevron);
-    cab.append(acciones);
-    art.append(cab, det);
+    const fila = listaProyectos.crearFila({
+      id: p.id,
+      alAbrir: () => (window.location.hash = `#/proyectos/${p.id}`),
+      pintarPanel: (contenido) =>
+        window.detalleProyecto(contenido, {
+          id: p.id,
+          cronograma: () => cronograma(item.p, item.e, hoy),
+          alCambiar: actualizar,
+          recargar,
+        }),
+    });
 
-    // Solo se reemplazan las celdas: el foco de los botones no se pierde.
     function pintarResumen() {
       const { p: actual, e } = item;
-      art.dataset.semaforo = e.semaforo.clave;
-      abrir.setAttribute("aria-label", `Ver proyecto ${actual.codigo_pry}`);
-      chevron.setAttribute("aria-label", `Ver detalle de ${actual.codigo_pry}`);
-      cab.querySelectorAll(":scope > .pcard-celda").forEach((c) => c.remove());
-      acciones.before(
-        celdaEstado(actual, e),
-        celdaProyecto(actual),
-        celdaFase(actual),
-        celdaAvance(e),
-        celdaPlazo(actual, e, hoy),
-        celdaPresupuesto(actual)
-      );
+      fila.pintar({
+        semaforo: e.semaforo.clave,
+        textoAbrir: `Ver proyecto ${actual.codigo_pry}`,
+        textoDetalle: `Ver detalle de ${actual.codigo_pry}`,
+        celdas: [
+          celdaEstado(actual, e),
+          celdaProyecto(actual),
+          celdaFase(actual),
+          celdaAvance(e),
+          celdaPlazo(actual, e, hoy),
+          celdaPresupuesto(actual),
+        ],
+      });
     }
 
     async function actualizar(codigo) {
       const filtro = new URLSearchParams({ q: codigo, tamanoPagina: "100" });
       const r = await api("GET", `/proyectos?${filtro}`);
-      const nuevo =
-        r.status === 200 ? r.cuerpo.proyectos.find((x) => x.id === item.p.id) : undefined;
+      const nuevo = r.status === 200 ? r.cuerpo.proyectos.find((x) => x.id === p.id) : undefined;
       if (!nuevo) return;
       item.p = nuevo;
       item.e = estadoDe(nuevo, hoy);
@@ -343,40 +284,8 @@ ${cliente}`;
       alActualizar();
     }
 
-    function mostrar(visible) {
-      abierto = visible ? item.p.id : null;
-      det.hidden = !visible;
-      art.classList.toggle("abierta", visible);
-      chevron.setAttribute("aria-expanded", String(visible));
-      det.replaceChildren();
-      if (!visible) return;
-      const contenido = crear("div", "pdet");
-      det.append(contenido);
-      window.detalleProyecto(contenido, {
-        id: item.p.id,
-        cronograma: () => cronograma(item.p, item.e, hoy),
-        alCambiar: actualizar,
-        recargar,
-      });
-    }
-
-    function alternar() {
-      if (det.hidden) {
-        if (alAbrir(item)) mostrar(true);
-      } else if (puedeDescartarProyecto()) {
-        mostrar(false);
-      }
-    }
-    chevron.addEventListener("click", alternar);
-    // toda la fila abre y cierra; no al seleccionar texto ni en sus botones
-    cab.addEventListener("click", (evento) => {
-      if (evento.target.closest("button, a") || String(window.getSelection())) return;
-      alternar();
-    });
-
-    chevron.setAttribute("aria-expanded", "false");
     pintarResumen();
-    return Object.assign(item, { art, mostrar });
+    return Object.assign(item, { art: fila.art });
   }
 
   // Pinta la página de proyectos, con el filtro de semáforo.
@@ -394,21 +303,13 @@ ${cliente}`;
     vacio.hidden = true;
 
     function recargar() {
-      formularioSucio = false; // el proyecto del panel ya no existe
-      abierto = null;
+      listaProyectos.olvidar(); // el proyecto del panel ya no existe
       recargarLista();
     }
 
-    function alAbrir(item) {
-      if (!puedeDescartarProyecto()) return false;
-      items
-        .filter((otro) => otro !== item && otro.p.id === abierto)
-        .forEach((otro) => otro.mostrar(false));
-      return true;
-    }
-
+    listaProyectos.vaciar();
     const items = proyectos.map((p) =>
-      crearItem(p, hoy, { recargar, alAbrir, alActualizar: () => aplicar() })
+      crearItem(p, hoy, { recargar, alActualizar: () => aplicar() })
     );
     lista.append(...items.map((i) => i.art));
 
@@ -420,7 +321,9 @@ ${cliente}`;
       let visibles = 0;
       items.forEach((i) => {
         const ver =
-          filtroSemaforo === "todos" || i.e.semaforo.clave === filtroSemaforo || i.p.id === abierto;
+          filtroSemaforo === "todos" ||
+          i.e.semaforo.clave === filtroSemaforo ||
+          i.p.id === listaProyectos.abierta();
         i.art.hidden = !ver;
         if (ver) visibles += 1;
       });
@@ -444,13 +347,11 @@ ${cliente}`;
     });
 
     caja.append(barra, lista, vacio);
-    // el que estaba abierto sigue abierto al volver a la lista o recargarla
-    const anterior = items.find((i) => i.p.id === abierto);
-    if (anterior) anterior.mostrar(true);
+    listaProyectos.reabrir();
     aplicar();
     return caja;
   }
 
   window.tarjetasProyectos = tarjetasProyectos;
-  window.puedeDescartarProyecto = puedeDescartarProyecto;
+  window.puedeDescartarProyecto = listaProyectos.puedeDescartar;
 })();
