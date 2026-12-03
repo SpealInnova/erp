@@ -1,6 +1,7 @@
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
+const { faltantesCliente } = require("../dominio/datosObligatorios");
 const { ErrorClienteNoEncontrado, ErrorIdentificacionDuplicada } = require("../dominio/erroresClientes");
 
 const TABLA = "clientes";
@@ -37,9 +38,25 @@ async function obtenerCliente(pool, id) {
   return cliente;
 }
 
+const conFaltantes = (cliente) => ({ ...cliente, faltantes: faltantesCliente(cliente) });
+
+// Para mostrarlo: con los datos obligatorios que le faltan (la auditoría usa
+// obtenerCliente, sin ellos).
+async function obtenerClienteConFaltantes(pool, id) {
+  return conFaltantes(await obtenerCliente(pool, id));
+}
+
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
-async function listarClientes(pool, { pagina, tamanoPagina, q, estado }) {
-  return clientesRepositorio.listar(pool, { ...aLimites({ pagina, tamanoPagina }), q, estado });
+async function listarClientes(pool, { pagina, tamanoPagina, q, faltantes }) {
+  const { filas, total } = await clientesRepositorio.listar(pool, {
+    ...aLimites({ pagina, tamanoPagina }),
+    q,
+    conFaltantes: faltantes,
+  });
+  return {
+    total,
+    filas: filas.map((c) => ({ ...conFaltantes(c), valor_aceptado: Number(c.valor_aceptado) })),
+  };
 }
 
 async function actualizarCliente(pool, id, datos, usuarioId) {
@@ -85,4 +102,11 @@ async function eliminarCliente(pool, id, usuarioId) {
   });
 }
 
-module.exports = { crearCliente, obtenerCliente, listarClientes, actualizarCliente, eliminarCliente };
+module.exports = {
+  crearCliente,
+  obtenerCliente,
+  obtenerClienteConFaltantes,
+  listarClientes,
+  actualizarCliente,
+  eliminarCliente,
+};

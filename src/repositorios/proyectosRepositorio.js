@@ -1,4 +1,6 @@
+const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
 const { listarPaginado } = require("./consultaListado");
+const { ESTADOS_INACTIVOS } = require("../dominio/estadoProyecto");
 
 async function contarPorAnio(pool, anio) {
   const [filas] = await pool.query(
@@ -32,15 +34,16 @@ async function crear(pool, datos) {
   return resultado.insertId;
 }
 
-async function obtenerGastoReal(pool, proyectoId) {
-  const [filas] = await pool.query(
-    `SELECT COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS total
+// Gasto vía OC de un proyecto: la misma regla para la ficha y para la lista.
+// "proyecto" es texto fijo del código ("?" o "p.id"), nunca un dato del usuario.
+const gastoRealDe = (proyecto) => `SELECT COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS total
      FROM orden_compra_items oci
      JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     WHERE r.proyecto_id = ? AND oc.deleted_at IS NULL AND r.deleted_at IS NULL`,
-    [proyectoId]
-  );
+     WHERE r.proyecto_id = ${proyecto} AND oc.deleted_at IS NULL AND r.deleted_at IS NULL`;
+
+async function obtenerGastoReal(pool, proyectoId) {
+  const [filas] = await pool.query(gastoRealDe("?"), [proyectoId]);
   return Number(filas[0].total);
 }
 
@@ -64,23 +67,35 @@ const COLUMNAS_TARJETA = [
   `(SELECT COUNT(*) ${DE_ACTIVIDADES}) AS actividades_total`,
   `(SELECT COUNT(*) ${DE_ACTIVIDADES} AND a.estado = 'completada') AS actividades_finalizadas`,
   `(SELECT COUNT(*) ${DE_ACTIVIDADES} AND a.estado <> 'completada' AND a.prioridad = 'urgente') AS urgentes`,
-  `(SELECT COUNT(*) ${DE_ACTIVIDADES} AND a.estado <> 'completada' AND a.fecha_fin < CURDATE()) AS vencidas`,
+  `(SELECT COUNT(*) ${DE_ACTIVIDADES} AND a.estado <> 'completada' AND a.fecha_fin < ${HOY}) AS vencidas`,
   `(SELECT a.descripcion ${ACTIVIDAD_ACTUAL}) AS actividad_actual`,
   `(SELECT a.estado ${ACTIVIDAD_ACTUAL}) AS actividad_actual_estado`,
   `(SELECT a.fecha_fin ${ACTIVIDAD_ACTUAL}) AS actividad_actual_fin`,
+  `(${gastoRealDe("p.id")}) AS gasto_real`,
 ].join(", ");
 
-async function listar(pool, { limite, offset, q, estado }) {
+async function listar(
+  pool,
+  { limite, offset, q, estado, soloActivos = false, incluir, clienteId }
+) {
+  const condiciones = ["p.deleted_at IS NULL"];
+  const parametros = [];
+  if (soloActivos) {
+    const activo = "p.estado NOT IN (?, ?)";
+    condiciones.push(incluir ? `(${activo} OR p.id = ?)` : activo);
+    parametros.push(...ESTADOS_INACTIVOS, ...(incluir ? [incluir] : []));
+  }
   return listarPaginado(pool, {
     columnas: `p.*, c.nombre_razon_social AS cliente_nombre, u.nombre AS responsable_nombre,
       ${COLUMNAS_TARJETA}`,
     desde: `FROM proyectos p
        LEFT JOIN clientes c ON c.id = p.cliente_id
        LEFT JOIN usuarios u ON u.id = p.responsable_id`,
-    condiciones: ["p.deleted_at IS NULL"],
+    condiciones,
+    parametros,
     q,
     buscarEn: ["p.codigo_pry", "p.nombre_proyecto", "c.nombre_razon_social"],
-    filtros: { "p.estado": estado },
+    filtros: { "p.estado": estado, "p.cliente_id": clienteId },
     orden: "p.id DESC",
     limite,
     offset,

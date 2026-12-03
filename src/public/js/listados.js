@@ -28,13 +28,21 @@
    *  - titulo: para los textos accesibles ("Buscar proyectos").
    *  - buscar: texto de ayuda del buscador.
    *  - estados: [{ valor, texto }] para el filtro (opcional).
+   *  - filtro: { parametro, texto }: botón de sí/no que agrega ?parametro=1 (opcional).
    *  - vacio: mensaje cuando aún no hay registros.
    *  - pintar(filas, recargar): devuelve el nodo con la tabla.
    *  - contenedor: dónde se monta (por defecto #contenido).
+   *  - puedeRecargar(): opcional; si devuelve false, no se busca, filtra ni
+   *    cambia de página (p. ej. hay datos sin guardar en la lista).
    */
   async function montarListado(opciones) {
     const contenedor = opciones.contenedor || document.getElementById("contenido");
-    const estado = estadoListados[opciones.clave] || { q: "", estado: "", pagina: 1 };
+    const estado = estadoListados[opciones.clave] || {
+      q: "",
+      estado: "",
+      filtro: false,
+      pagina: 1,
+    };
     estadoListados[opciones.clave] = estado;
 
     const barra = crear("div", { className: "controles-listado" });
@@ -59,6 +67,16 @@
       selectorEstado.value = estado.estado;
       barra.append(selectorEstado);
     }
+    let botonFiltro = null;
+    if (opciones.filtro) {
+      botonFiltro = crear("button", {
+        type: "button",
+        className: "chip",
+        textContent: opciones.filtro.texto,
+      });
+      botonFiltro.setAttribute("aria-pressed", String(estado.filtro));
+      barra.append(botonFiltro);
+    }
     const resumen = crear("span", { className: "resumen-listado" });
     resumen.setAttribute("aria-live", "polite");
     barra.append(resumen);
@@ -80,6 +98,7 @@
       });
       if (estado.q) parametros.set("q", estado.q);
       if (estado.estado) parametros.set("estado", estado.estado);
+      if (estado.filtro) parametros.set(opciones.filtro.parametro, "1");
       resultados.setAttribute("aria-busy", "true");
 
       let respuesta;
@@ -108,7 +127,7 @@
         return;
       }
 
-      const filtrando = Boolean(estado.q || estado.estado);
+      const filtrando = Boolean(estado.q || estado.estado || estado.filtro);
       resumen.textContent = `${total} ${total === 1 ? "registro" : "registros"}${filtrando ? " encontrados" : ""}`;
       if (filas.length === 0) {
         resultados.replaceChildren(
@@ -136,7 +155,10 @@
       paginador.append(anterior, texto, siguiente);
     }
 
+    const puedeRecargar = () => !opciones.puedeRecargar || opciones.puedeRecargar();
+
     function irA(pagina) {
+      if (!puedeRecargar()) return;
       estado.pagina = pagina;
       cargar();
       barra.scrollIntoView({ block: "nearest" });
@@ -148,6 +170,10 @@
       espera = setTimeout(() => {
         const q = buscador.value.trim();
         if (q === estado.q) return;
+        if (!puedeRecargar()) {
+          buscador.value = estado.q;
+          return;
+        }
         estado.q = q;
         estado.pagina = 1;
         cargar();
@@ -155,7 +181,21 @@
     });
     if (selectorEstado) {
       selectorEstado.addEventListener("change", () => {
+        if (!puedeRecargar()) {
+          selectorEstado.value = estado.estado;
+          return;
+        }
         estado.estado = selectorEstado.value;
+        estado.pagina = 1;
+        cargar();
+      });
+    }
+
+    if (botonFiltro) {
+      botonFiltro.addEventListener("click", () => {
+        if (!puedeRecargar()) return;
+        estado.filtro = !estado.filtro;
+        botonFiltro.setAttribute("aria-pressed", String(estado.filtro));
         estado.pagina = 1;
         cargar();
       });

@@ -25,7 +25,7 @@ function crearClientesControlador(pool) {
 
   async function obtener(req, res) {
     const id = Number(req.params.id);
-    const cliente = await clientesServicio.obtenerCliente(pool, id);
+    const cliente = await clientesServicio.obtenerClienteConFaltantes(pool, id);
     res.status(200).json({ cliente });
   }
 

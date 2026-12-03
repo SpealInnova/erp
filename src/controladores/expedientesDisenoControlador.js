@@ -26,7 +26,7 @@ function crearExpedientesDisenoControlador(pool) {
 
   async function obtener(req, res) {
     const id = Number(req.params.id);
-    const expediente = await expedientesDisenoServicio.obtenerExpediente(pool, id);
+    const expediente = await expedientesDisenoServicio.obtenerConFaltantes(pool, id);
     res.status(200).json({ expediente });
   }
 

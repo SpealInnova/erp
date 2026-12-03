@@ -1,20 +1,21 @@
-/* global api, boton, alerta, renderSeccionSubrecurso, subrecursosExpediente,
-          textoEstadoProyecto */
+/* global alerta, api, boton, renderSeccionSubrecurso, subrecursosExpediente, textoEstadoProyecto */
 /* ------------------------------------------------------------------
    Expediente de diseño guiado.
 
    Las 8 secciones del expediente se recorren como pasos, en el orden del
-   control de diseño, y la liberación es el último. A la izquierda, los pasos
-   con su estado; al centro, el paso elegido (con ayuda y listas
-   desplegables); a la derecha, la relación con otros módulos, qué falta para
-   liberar y qué implica liberar. Arriba, el siguiente paso.
+   control de diseño, y la liberación es el último. En la ficha: los pasos, la
+   relación con otros módulos y qué implica liberar a la izquierda; al centro,
+   el paso elegido; arriba, el siguiente paso. En el panel de la lista
+   (compacto) van los pasos arriba y el elegido debajo.
 
-   "Qué falta para liberar" es una guía: no bloquea la liberación (la decide
-   Dirección de Operaciones o Jefe de I+D+i), pero la avisa.
+   Qué falta lo decide el servidor (src/dominio/liberacionExpediente.js, llega
+   en "pasos" y "faltantes"): aquí solo se pinta.
 
-   Usa funciones de inicio.js (se llaman al montar, cuando ya existen).
+   Usa funciones de la aplicación (se llaman al montar, cuando ya existen).
    ------------------------------------------------------------------ */
 (function () {
+  const { crear, plural } = window.filasExpandibles;
+  const LIBERADOS = ["aprobado", "aprobado_con_restricciones"];
   const ORDEN = [
     "requisitos",
     "salidas",
@@ -36,237 +37,150 @@
     transferencias: "Entrega a otras áreas",
     liberacion: "Decisión final",
   };
+  const ESTADO_PASO = { ok: "Completo", en_curso: "En curso", pendiente: "Pendiente" };
 
-  function crear(etiqueta, clase, texto) {
-    const el = document.createElement(etiqueta);
-    if (clase) el.className = clase;
-    if (texto !== undefined) el.textContent = texto;
-    return el;
-  }
-
-  function normal(texto) {
-    return String(texto || "")
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .trim();
-  }
-
-  const esConforme = (v) => ["conforme", "si", "ok", "cumple"].includes(normal(v));
-  const esAprobada = (v) => ["aprobada", "aprobado"].includes(normal(v));
-
-  // Qué se cumple y qué falta para liberar, por paso.
-  function evaluar(listas, expediente) {
-    const l = (clave) => listas[clave] || [];
-    const req = l("requisitos");
-    const sal = l("salidas");
-    const rev = l("revisiones");
-    const ver = l("verificaciones");
-    const val = l("validaciones");
-    const pendientes = l("cambios").filter((c) => c.estado === "pendiente");
-    const salAprobadas = sal.filter((s) => esAprobada(s.estado)).length;
-    const revCerradas = rev.filter((r) => r.cierre === "si").length;
-    const verificados = req.filter((r) =>
-      ver.some(
-        (v) => normal(v.requisito_verificado) === normal(r.requisito) && esConforme(v.resultado)
-      )
-    ).length;
-    return {
-      requisitos: {
-        ok: req.length > 0,
-        texto: req.length
-          ? `Requisitos de entrada (${req.length})`
-          : "Registrar los requisitos de entrada",
-      },
-      salidas: {
-        ok: sal.length > 0 && salAprobadas === sal.length,
-        texto: sal.length
-          ? `${salAprobadas} de ${sal.length} salidas aprobadas`
-          : "Registrar las salidas de diseño",
-      },
-      revisiones: {
-        ok: rev.length > 0 && revCerradas === rev.length,
-        texto: rev.length
-          ? `${revCerradas} de ${rev.length} revisiones cerradas`
-          : "Hacer una revisión de diseño",
-      },
-      riesgos: {
-        ok: l("riesgos").length > 0,
-        texto: l("riesgos").length
-          ? `Riesgos evaluados (${l("riesgos").length})`
-          : "Evaluar los riesgos",
-      },
-      verificaciones: {
-        ok: req.length > 0 && verificados === req.length,
-        texto: req.length
-          ? `${verificados} de ${req.length} requisitos verificados conformes`
-          : "Verificar cada requisito",
-      },
-      validaciones: {
-        ok: val.some((v) => esConforme(v.resultado)),
-        texto: val.some((v) => esConforme(v.resultado))
-          ? "Validación conforme"
-          : "Validar el diseño con una prueba conforme",
-      },
-      cambios: {
-        ok: pendientes.length === 0,
-        texto: pendientes.length
-          ? `${pendientes.length} ${pendientes.length === 1 ? "cambio de diseño sin decidir" : "cambios de diseño sin decidir"}`
-          : "Sin cambios de diseño pendientes",
-      },
-      transferencias: {
-        ok: l("transferencias").length > 0,
-        texto: l("transferencias").length
-          ? `Transferencias registradas (${l("transferencias").length})`
-          : "Registrar la transferencia a producción",
-      },
-      serial: {
-        ok: Boolean(expediente.numero_serie),
-        texto: expediente.numero_serie
-          ? `Número de serie ${expediente.numero_serie}`
-          : "Asignar el número de serie del equipo (en los datos del expediente)",
-      },
-    };
-  }
-
+  /**
+   *  - irAlEquipo(campo): lleva a los datos del equipo (modelo, serial).
+   *  - alCambiar(expediente): cambió algo en un paso.
+   * Devuelve { raiz, actualizar(expediente), completar(faltante) }.
+   */
   async function montarExpedienteGuiado({
-    id,
     expediente,
-    editable,
     opcionesUsuarios,
-    proyecto,
     bloqueEstado,
+    irAlEquipo,
+    alCambiar,
+    compacto = false,
   }) {
+    const { id } = expediente;
     const pendiente = expediente.estado_liberacion === "pendiente";
-    const listas = {};
-    // carga inicial de todas las secciones: con eso se ven los pasos y lo que falta
-    const configs = subrecursosExpediente(opcionesUsuarios);
-    const respuestas = await Promise.all(
-      configs.map((c) => api("GET", `/expedientes-diseno/${id}/${c.ruta}`))
-    );
-    configs.forEach((c, i) => {
-      listas[c.clave] = respuestas[i].status === 200 ? respuestas[i].cuerpo[c.clave] || [] : [];
-    });
+    const liberado = LIBERADOS.includes(expediente.estado_liberacion);
+    let actual = expediente; // con lo que falta al día
+    let pasoVisible = 0;
 
-    // Requisiciones del proyecto: se consultan una vez al abrir el expediente.
+    // Requisiciones del proyecto: se consultan una vez al abrir la ficha.
     let requisicionesProyecto = null;
-    if (proyecto) {
-      const r = await api("GET", `/proyectos/${proyecto.id}/documentos`);
+    if (!compacto && expediente.proyecto_codigo) {
+      const r = await api("GET", `/proyectos/${expediente.proyecto_id}/documentos`);
       if (r.status === 200) requisicionesProyecto = r.cuerpo.documentos.requisiciones.length;
     }
 
     const raiz = crear("div", "exp-guiado-raiz");
     const siguiente = crear("section", "siguiente-paso");
     siguiente.setAttribute("aria-label", "Siguiente paso del expediente");
-    const cuerpo = crear("div", "exp-guiado");
-    const nav = crear("nav", "exp-pasos tarjeta-ancha");
+    const cuerpo = crear("div", compacto ? "exp-guiado exp-guiado--compacto" : "exp-guiado");
+    const nav = crear("nav", compacto ? "exp-pasos" : "exp-pasos tarjeta-ancha");
     nav.setAttribute("aria-label", "Pasos del expediente");
     const listaPasos = crear("ol");
     nav.append(listaPasos);
     const centro = crear("div", "exp-centro");
     const lateral = crear("div", "exp-lateral");
-    cuerpo.append(nav, centro, lateral);
-    raiz.append(siguiente, cuerpo);
-
-    const pasos = [
-      ...ORDEN.map((clave) => ({ clave, config: configs.find((c) => c.clave === clave) })),
-      { clave: "liberacion", config: { titulo: "Liberación" } },
-    ];
-    let actual = 0;
-
-    function estadoPaso(clave, eval_) {
-      if (clave === "liberacion") return pendiente ? "pendiente" : "ok";
-      const item = eval_[clave];
-      if (item.ok) return "ok";
-      return (listas[clave] || []).length ? "en_curso" : "pendiente";
+    cuerpo.append(nav, centro);
+    if (compacto) {
+      raiz.className = "exp-guiado-raiz pdet-bloque";
+      raiz.append(crear("h4", "", "Control de diseño"), cuerpo);
+    } else {
+      cuerpo.append(lateral);
+      raiz.append(siguiente, cuerpo);
     }
 
-    function pintarPasos(eval_) {
+    const configs = subrecursosExpediente(opcionesUsuarios);
+    const pasos = [
+      ...ORDEN.map((clave) => ({ clave, titulo: configs.find((c) => c.clave === clave).titulo })),
+      { clave: "liberacion", titulo: "Liberación" },
+    ];
+    const evaluado = (clave) => actual.pasos.find((p) => p.clave === clave);
+
+    function estadoPaso(clave) {
+      if (clave === "liberacion") return pendiente ? "pendiente" : "ok";
+      const paso = evaluado(clave);
+      if (paso.ok) return "ok";
+      return paso.total ? "en_curso" : "pendiente";
+    }
+
+    function pintarPasos() {
       listaPasos.replaceChildren();
       pasos.forEach((p, i) => {
-        const li = crear("li", `exp-paso exp-paso--${estadoPaso(p.clave, eval_)}`);
+        const estado = estadoPaso(p.clave);
+        const li = crear("li", `exp-paso exp-paso--${estado}`);
         const b = crear("button");
         b.type = "button";
-        if (i === actual) b.setAttribute("aria-current", "step");
-        const estado = estadoPaso(p.clave, eval_);
+        if (i === pasoVisible) b.setAttribute("aria-current", "step");
         const bola = crear("span", "exp-bola", estado === "ok" ? "✓" : String(i + 1));
         bola.setAttribute("aria-hidden", "true");
         const textos = crear("span", "exp-paso-textos");
-        textos.append(
-          crear("span", "exp-paso-nom", p.config.titulo),
-          crear("span", "exp-paso-ayuda", CORTO[p.clave])
-        );
-        const cantidad = p.clave === "liberacion" ? "" : String((listas[p.clave] || []).length);
+        textos.append(crear("span", "exp-paso-nom", p.titulo));
+        if (!compacto) textos.append(crear("span", "exp-paso-ayuda", CORTO[p.clave]));
+        const cantidad = p.clave === "liberacion" ? "" : String(evaluado(p.clave).total);
         b.append(bola, textos, crear("span", "exp-paso-n", cantidad));
-        b.setAttribute(
-          "aria-label",
-          `Paso ${i + 1}: ${p.config.titulo}. ${estado === "ok" ? "Completo" : estado === "en_curso" ? "En curso" : "Pendiente"}`
-        );
+        b.setAttribute("aria-label", `Paso ${i + 1}: ${p.titulo}. ${ESTADO_PASO[estado]}`);
         b.addEventListener("click", () => mostrarPaso(i));
         li.append(b);
         listaPasos.append(li);
       });
     }
 
-    function pintarSiguiente(eval_) {
-      siguiente.replaceChildren();
+    function irA(clave) {
+      return mostrarPaso(pasos.findIndex((p) => p.clave === clave));
+    }
+
+    // Qué sigue: { titulo, detalle, acción }.
+    function siguientePaso() {
+      const n = actual.cambios_pendientes;
+      if (liberado && n) {
+        return {
+          titulo: `Siguiente paso: decidir ${plural(n, "cambio de diseño", "cambios de diseño")}`,
+          detalle: "Lo decide Dirección de Operaciones o Jefe de I+D+i.",
+          accion: boton("Ir a Cambios de diseño", () => irA("cambios")),
+        };
+      }
+      if (!pendiente) {
+        return {
+          titulo: `Expediente ${liberado ? "liberado" : "rechazado"}: quedó de solo lectura`,
+          detalle: liberado
+            ? "Los ajustes al diseño se registran como Cambio de diseño, que debe aprobarse."
+            : "",
+        };
+      }
+      const faltante = ORDEN.find((clave) => !evaluado(clave).ok);
+      if (faltante) {
+        const { titulo, ayuda } = configs.find((c) => c.clave === faltante);
+        const dato = actual.faltantes.find((f) => f.paso === faltante);
+        return {
+          titulo: `Siguiente paso: ${dato ? dato.etiqueta : titulo}`,
+          detalle: ayuda || "",
+          accion: boton(`Ir a ${titulo}`, () => irA(faltante)),
+        };
+      }
+      const equipo = actual.faltantes.find((f) => f.paso === "equipo");
+      if (equipo) {
+        return {
+          titulo: `Siguiente paso: ${evaluado("equipo").texto.toLowerCase()}`,
+          detalle: equipo.alCompletar,
+          accion: boton("Ir a los datos del equipo", () => irAlEquipo(equipo.campo)),
+        };
+      }
+      return {
+        titulo: "Siguiente paso: liberar el diseño",
+        detalle:
+          "Lo deciden Dirección de Operaciones o Jefe de I+D+i. Todo lo del control de diseño está completo.",
+        accion: boton("Ir a Liberación", () => irA("liberacion")),
+      };
+    }
+
+    function pintarSiguiente() {
+      const { titulo, detalle, accion } = siguientePaso();
       const ico = crear("div", "sp-ico", "→");
       ico.setAttribute("aria-hidden", "true");
       const textos = crear("div", "sp-textos");
+      textos.append(crear("h3", "", titulo));
+      if (detalle) textos.append(crear("p", "", detalle));
       const acciones = crear("div", "sp-acciones");
-      if (!pendiente) {
-        textos.append(
-          crear("h3", "", "Expediente cerrado: quedó de solo lectura"),
-          crear(
-            "p",
-            "",
-            "Los ajustes al diseño se registran como Cambio de diseño, que debe aprobarse."
-          )
-        );
-      } else {
-        const faltante = ORDEN.find((clave) => !eval_[clave].ok);
-        if (faltante) {
-          const i = pasos.findIndex((p) => p.clave === faltante);
-          textos.append(
-            crear("h3", "", `Siguiente paso: ${eval_[faltante].texto}`),
-            crear("p", "", pasos[i].config.ayuda || "")
-          );
-          acciones.append(boton(`Ir a ${pasos[i].config.titulo}`, () => mostrarPaso(i)));
-        } else if (!eval_.serial.ok) {
-          textos.append(
-            crear("h3", "", "Siguiente paso: asignar el número de serie del equipo"),
-            crear(
-              "p",
-              "",
-              "Con el serial, al liberar el equipo pasa al registro y podrá tener reportes de servicio."
-            )
-          );
-          acciones.append(
-            boton("Ir al número de serie", () => {
-              const campo = document.getElementById("numero_serie");
-              if (campo) {
-                campo.scrollIntoView({ block: "center" });
-                campo.focus();
-              }
-            })
-          );
-        } else {
-          const p = crear("p");
-          p.append(
-            document.createTextNode("Lo deciden "),
-            crear("b", "", "Dirección de Operaciones o Jefe de I+D+i"),
-            document.createTextNode(". Todo lo del control de diseño está completo.")
-          );
-          textos.append(crear("h3", "", "Siguiente paso: liberar el diseño"), p);
-          acciones.append(boton("Ir a Liberación", () => mostrarPaso(pasos.length - 1)));
-        }
-      }
-      siguiente.append(ico, textos, acciones);
+      if (accion) acciones.append(accion);
+      siguiente.replaceChildren(ico, textos, acciones);
     }
 
-    function pintarLateral(eval_) {
-      lateral.replaceChildren();
-
+    function pintarLateral() {
       const rel = crear("div", "tarjeta-ancha");
       rel.append(crear("h3", "", "Relación con otros módulos"));
       const fila = (sigla, tono, titulo, detalle, enlace) => {
@@ -279,122 +193,158 @@
         d.append(textos);
         rel.append(d);
       };
-      if (proyecto) {
+      const rutaProyecto = `#/proyectos/${actual.proyecto_id}`;
+      if (actual.proyecto_codigo) {
         fila(
           "PRY",
           "pry",
-          proyecto.codigo_pry,
-          `${proyecto.nombre_proyecto} · fase ${textoEstadoProyecto(proyecto.estado)}`,
-          `#/proyectos/${proyecto.id}`
+          actual.proyecto_codigo,
+          `${actual.proyecto_nombre} · fase ${textoEstadoProyecto(actual.proyecto_estado)}`,
+          rutaProyecto
         );
       }
       fila(
         "EQ",
         "eq",
-        expediente.numero_serie
-          ? `Equipo ${expediente.numero_serie}`
-          : "Equipo sin número de serie",
-        pendiente
-          ? "Al liberar, el equipo pasa al registro y podrá tener reportes de servicio."
-          : "En el registro de equipos.",
-        !pendiente && expediente.numero_serie ? "#/equipos" : null
+        actual.equipo_id ? `Equipo ${actual.numero_serie}` : "Equipo sin número de serie",
+        actual.equipo_id
+          ? "En el registro de equipos: puede tener reportes de servicio."
+          : "Al guardar el serial entra al registro y podrá tener reportes de servicio.",
+        actual.equipo_id ? `#/equipos/${actual.equipo_id}` : null
       );
-      const pendientes = (listas.cambios || []).filter((c) => c.estado === "pendiente").length;
       fila(
         "CD",
         "cd",
-        pendientes
-          ? `${pendientes} ${pendientes === 1 ? "cambio por decidir" : "cambios por decidir"}`
+        actual.cambios_pendientes
+          ? plural(actual.cambios_pendientes, "cambio por decidir", "cambios por decidir")
           : "Cambios de diseño al día",
         "Los decide Dirección de Operaciones o Jefe de I+D+i."
       );
-      if (proyecto && requisicionesProyecto !== null) {
-        const n = requisicionesProyecto;
+      if (requisicionesProyecto !== null) {
         fila(
           "REQ",
           "req",
-          n
-            ? `${n} ${n === 1 ? "requisición" : "requisiciones"} del proyecto`
+          requisicionesProyecto
+            ? `${plural(requisicionesProyecto, "requisición", "requisiciones")} del proyecto`
             : "Sin requisiciones aún",
           "Las requisiciones de materiales salen de las salidas aprobadas.",
-          `#/proyectos/${proyecto.id}`
+          rutaProyecto
         );
       }
 
-      const falta = crear("div", "tarjeta-ancha");
-      falta.append(crear("h3", "", "Qué falta para liberar"));
-      const lista = crear("ul", "check");
-      [...ORDEN, "serial"].forEach((clave) => {
-        const li = crear("li", eval_[clave].ok ? "" : "no", eval_[clave].texto);
-        lista.append(li);
-      });
-      falta.append(lista);
-
       const consecuencias = crear("div", "consecuencias");
-      consecuencias.append(
-        crear("b", "", pendiente ? "Al liberar el diseño:" : "Al liberarse el diseño:")
-      );
+      consecuencias.append(crear("b", "", "Al liberar el diseño:"));
       const ul = crear("ul");
       [
         "El expediente queda de solo lectura: los ajustes van como Cambio de diseño.",
-        "El equipo pasa al registro con su número de serie y podrá tener reportes de servicio.",
-        "El proyecto puede continuar hacia Compras.",
+        "El equipo ya está en el registro desde que se guarda su número de serie.",
+        "El proyecto no cambia de fase: pasarlo a Compras se hace en el proyecto.",
         "Lo libera Dirección de Operaciones o Jefe de I+D+i.",
       ].forEach((texto) => ul.append(crear("li", "", texto)));
       consecuencias.append(ul);
-
-      lateral.append(rel, falta, consecuencias);
+      lateral.replaceChildren(rel, consecuencias);
     }
 
     function refrescar() {
-      const eval_ = evaluar(listas, expediente);
-      pintarPasos(eval_);
-      pintarSiguiente(eval_);
-      pintarLateral(eval_);
-      return eval_;
+      pintarPasos();
+      if (compacto) return;
+      pintarSiguiente();
+      pintarLateral();
     }
 
-    async function mostrarPaso(i) {
-      actual = i;
-      const p = pasos[i];
-      const eval_ = refrescar();
+    async function recargar() {
+      const r = await api("GET", `/expedientes-diseno/${id}`);
+      if (r.status !== 200) return;
+      actual = r.cuerpo.expediente;
+      refrescar();
+      alCambiar(actual);
+    }
+
+    function pintarLiberacion(cab) {
+      const tarjeta = crear("div", "tarjeta-ancha");
+      tarjeta.append(cab, crear("h3", "exp-centro-tit", "Liberación del diseño"));
+      const n = actual.faltantes.length;
+      if (n) {
+        tarjeta.append(
+          alerta(
+            "aviso",
+            `${n === 1 ? "Falta 1 dato" : `Faltan ${n} datos`} del control de diseño (ver "Falta por completar"): no se puede aprobar. Sí puede quedar aprobado con restricciones o rechazarse.`
+          )
+        );
+      }
+      tarjeta.append(bloqueEstado);
+      centro.replaceChildren(tarjeta);
+    }
+
+    // La verificación ofrece los requisitos registrados hasta ese momento.
+    async function requisitosDe(clave) {
+      if (clave !== "verificaciones") return [];
+      const r = await api("GET", `/expedientes-diseno/${id}/requisitos-entrada`);
+      return r.status === 200 ? r.cuerpo.requisitos : [];
+    }
+
+    // faltante (opcional): lo que se va a completar en ese paso.
+    async function mostrarPaso(i, faltante) {
+      pasoVisible = i;
+      const { clave } = pasos[i];
+      refrescar();
       const cab = crear("div", "exp-centro-cab");
       cab.append(crear("span", "muted", `Paso ${i + 1} de ${pasos.length}`));
-      if (p.clave === "liberacion") {
-        const tarjeta = crear("div", "tarjeta-ancha");
-        tarjeta.append(cab, crear("h3", "exp-centro-tit", "Liberación del diseño"));
-        const faltan = [...ORDEN, "serial"].filter((clave) => !eval_[clave].ok);
-        if (pendiente && faltan.length) {
-          tarjeta.append(
-            alerta(
-              "aviso",
-              `Faltan ${faltan.length} ${faltan.length === 1 ? "punto" : "puntos"} del control de diseño (ver "Qué falta para liberar"). Se puede liberar igual, pero conviene completarlos.`
-            )
-          );
-        }
-        tarjeta.append(bloqueEstado);
-        centro.replaceChildren(tarjeta);
+      if (clave === "liberacion") {
+        pintarLiberacion(cab);
         return;
       }
-      // Se vuelve a pintar al entrar: la verificación ofrece los requisitos
-      // registrados hasta ese momento.
-      const config = subrecursosExpediente(opcionesUsuarios, {
-        requisitos: listas.requisitos,
-      }).find((c) => c.clave === p.clave);
-      const seccion = await renderSeccionSubrecurso(id, config, editable, (lista) => {
-        listas[p.clave] = lista;
-        refrescar();
-      });
+      const requisitos = await requisitosDe(clave);
+      const config = subrecursosExpediente(opcionesUsuarios, { requisitos }).find(
+        (c) => c.clave === clave
+      );
+      let acciones = null;
+      const editable = pendiente || (liberado && clave === "cambios");
+      const seccion = await renderSeccionSubrecurso(
+        id,
+        {
+          ...config,
+          sinEliminar: !pendiente,
+          avisarCambios: true,
+          efectos: actual.efectos.filter((x) => x.paso === clave),
+          faltaEn: (registro) =>
+            actual.faltantes
+              .filter((f) => f.paso === clave && f.registros.includes(registro.id))
+              .map((f) => f.campo),
+        },
+        editable,
+        async (lista, accionesSeccion, inicial) => {
+          acciones = accionesSeccion;
+          if (!inicial) await recargar();
+        }
+      );
+      if (pasoVisible !== i) return; // ya se eligió otro
       seccion.style.marginTop = "0";
       seccion.prepend(cab);
       centro.replaceChildren(seccion);
+      if (!faltante) return;
+      if (faltante.registros.length) acciones.editar(faltante.registros[0], faltante.campo);
+      else window.datosFaltantes.enfocar(seccion.querySelector("form .campo :is(input, select)"));
     }
 
-    const primeroIncompleto = ORDEN.findIndex((clave) => !evaluar(listas, expediente)[clave].ok);
-    await mostrarPaso(
-      pendiente && primeroIncompleto >= 0 ? primeroIncompleto : pendiente ? 0 : pasos.length - 1
-    );
-    return raiz;
+    const primero = ORDEN.findIndex((clave) => !evaluado(clave).ok);
+    let inicial = pasos.length - 1;
+    if (pendiente) inicial = Math.max(primero, 0);
+    else if (liberado && expediente.cambios_pendientes) inicial = ORDEN.indexOf("cambios");
+    await mostrarPaso(inicial);
+
+    return {
+      raiz,
+      actualizar(nuevo) {
+        actual = nuevo;
+        refrescar();
+      },
+      completar: (f) =>
+        mostrarPaso(
+          pasos.findIndex((p) => p.clave === f.paso),
+          f
+        ),
+    };
   }
 
   window.montarExpedienteGuiado = montarExpedienteGuiado;

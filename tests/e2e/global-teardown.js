@@ -26,6 +26,10 @@ module.exports = async function globalTeardown() {
     ]);
     await pool.query("DELETE FROM transiciones_estado WHERE usuario_id IN (?)", [idsUsuarios]);
     await pool.query("DELETE FROM proyecto_equipo WHERE usuario_id IN (?)", [idsUsuarios]);
+    await pool.query(
+      "DELETE FROM proyecto_fase_responsables WHERE usuario_id IN (?) OR created_by IN (?)",
+      [idsUsuarios, idsUsuarios]
+    );
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [idsUsuarios]);
     await pool.query("DELETE FROM documento_versiones WHERE reemplazada_por IN (?)", [idsUsuarios]);
     // Compras creadas por las pruebas (p. ej. la aprobación de OC del tablero):
@@ -106,6 +110,18 @@ module.exports = async function globalTeardown() {
     await pool.query(
       "DELETE FROM proyectos WHERE responsable_id IN (?) OR nombre_proyecto LIKE ?",
       [idsUsuarios, `${PREFIJO_DATOS_E2E}%`]
+    );
+    // Cotizaciones de esos clientes (después de los proyectos, que las referencian).
+    const clientesE2E =
+      "SELECT id FROM clientes WHERE created_by IN (?) OR nombre_razon_social LIKE ?";
+    const cotizacionesE2E = `SELECT id FROM cotizaciones WHERE cliente_id IN (${clientesE2E})`;
+    await pool.query(
+      `DELETE FROM cotizacion_items WHERE cotizacion_id IN (${cotizacionesE2E})`,
+      parametrosE2E
+    );
+    await pool.query(
+      `DELETE FROM cotizaciones WHERE cliente_id IN (${clientesE2E})`,
+      parametrosE2E
     );
     await pool.query("DELETE FROM clientes WHERE created_by IN (?) OR nombre_razon_social LIKE ?", [
       idsUsuarios,

@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -123,6 +124,88 @@ describirSiHayBD("CRUD de Cotizaciones (integración contra BD real)", () => {
       .set(autorizacion())
       .send({ fecha_validez: "2026-12-31" });
     expect(respuesta.status).toBe(409);
+  });
+
+  test("no pasa a Enviada mientras falten datos obligatorios, y dice cuáles", async () => {
+    const [aprobador] = await pool.query(
+      "INSERT INTO usuarios (nombre, correo, password_hash, rol, cargo, activo) VALUES ('Aprueba', ?, 'x', 'tester', 'Gerente Comercial', 1)",
+      [`aprueba-${correoUsuario}`]
+    );
+    const tokenAprueba = jwt.sign(
+      { id: aprobador.insertId, correo: `aprueba-${correoUsuario}`, rol: "tester" },
+      process.env.JWT_SECRET,
+      { expiresIn: "1h" }
+    );
+    const creada = await request(app)
+      .post("/cotizaciones")
+      .set(autorizacion())
+      .send({
+        cliente_id: clienteId,
+        asesor_comercial_id: usuarioId,
+        items: [
+          { descripcion: "Equipo", cantidad: 1, valor_unitario: 1000 },
+          { descripcion: "Visita", cantidad: 1, valor_unitario: 0 },
+          { descripcion: "Cortesía", cantidad: 1, valor_unitario: 500, descuento_porcentaje: 100 },
+        ],
+      });
+    const { id, numero_cotizacion: numero } = creada.body.cotizacion;
+    const cambiar = (estado, quien = tokenAprueba) =>
+      request(app)
+        .patch(`/cotizaciones/${id}/estado`)
+        .set({ Authorization: `Bearer ${quien}` })
+        .send({ estado });
+    const enLista = async (filtros) => {
+      const r = await request(app)
+        .get("/cotizaciones")
+        .query({ q: numero, ...filtros })
+        .set(autorizacion());
+      expect(r.status).toBe(200);
+      return r.body.cotizaciones[0];
+    };
+    const esperados = ["fecha_validez", "items", ...Object.keys(DATOS_CLIENTE)];
+
+    // los pasos previos no se bloquean
+    expect((await cambiar("revision")).status).toBe(200);
+    expect((await cambiar("aprobacion")).status).toBe(200);
+
+    // el permiso se valida antes: quien no aprueba no llega a ver los faltantes
+    expect((await cambiar("enviada", token)).status).toBe(403);
+    const bloqueada = await cambiar("enviada");
+    expect(bloqueada.status).toBe(409);
+    expect(bloqueada.body.faltantes.map((f) => f.campo)).toEqual(esperados);
+    expect(bloqueada.body.error).toContain("Fecha de validez, 1 ítem en $0; del cliente: País");
+    bloqueada.body.faltantes.forEach((f) => expect(f.efecto && f.afecta.length).toBeTruthy());
+
+    const detalle = await request(app).get(`/cotizaciones/${id}`).set(autorizacion());
+    expect(detalle.body.cotizacion.estado).toBe("aprobacion");
+    expect(detalle.body.cotizacion.faltantes.map((f) => f.campo)).toEqual(esperados);
+    const fila = await enLista({ faltantes: "1" });
+    expect(fila).toMatchObject({ id, items_total: 3, items_en_cero: 1 });
+    expect(fila.valor).toBeCloseTo(1190, 2);
+    expect(fila).not.toHaveProperty("cliente");
+
+    // se completa: cliente en su ficha; validez e ítems, devuelta a borrador
+    await pool.query("UPDATE clientes SET ? WHERE id = ?", [DATOS_CLIENTE, clienteId]);
+    expect((await cambiar("borrador")).status).toBe(200);
+    const corregida = await request(app)
+      .put(`/cotizaciones/${id}`)
+      .set(autorizacion())
+      .send({
+        fecha_validez: "2099-12-31",
+        items: [
+          { descripcion: "Equipo", cantidad: 1, valor_unitario: 1000 },
+          { descripcion: "Cortesía", cantidad: 1, valor_unitario: 500, descuento_porcentaje: 100 },
+        ],
+      });
+    expect(corregida.status).toBe(200);
+    expect(await enLista({ faltantes: "1" })).toBeUndefined();
+    expect((await enLista({})).faltantes).toEqual([]);
+    for (const estado of ["revision", "aprobacion", "enviada"]) {
+      expect((await cambiar(estado)).status).toBe(200);
+    }
+
+    await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [aprobador.insertId]);
+    await pool.query("DELETE FROM usuarios WHERE id = ?", [aprobador.insertId]);
   });
 
   test("elimina (soft-delete) la cotización", async () => {

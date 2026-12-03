@@ -1,3 +1,10 @@
+const { DATOS_CLIENTE } = require("../helpers/cliente");
+
+// En el formulario de cliente: los datos obligatorios además de nombre e identificación.
+async function llenarDatosCliente(page) {
+  for (const [campo, valor] of Object.entries(DATOS_CLIENTE)) await page.fill(`#${campo}`, valor);
+}
+
 async function iniciarSesionComo(page, usuario, password) {
   await page.goto("/login");
   await page.fill("#correo", usuario.correo);
@@ -22,4 +29,4 @@ function responderProximoDialogo(page, aceptar) {
   });
 }
 
-module.exports = { iniciarSesionComo, responderProximoDialogo };
+module.exports = { iniciarSesionComo, llenarDatosCliente, responderProximoDialogo };

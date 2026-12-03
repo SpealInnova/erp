@@ -1,3 +1,5 @@
+const { resumirFaltantes } = require("./liberacionExpediente");
+
 class ErrorExpedienteNoEncontrado extends Error {
   constructor() {
     super("Expediente de diseño no encontrado");
@@ -28,10 +30,21 @@ class ErrorNumeroSerieDuplicado extends Error {
   }
 }
 
+// No se aprueba mientras falte algo (sí con restricciones).
+class ErrorExpedienteIncompleto extends Error {
+  constructor(faltantes) {
+    super(
+      `No se puede aprobar el expediente; con faltantes solo puede quedar aprobado con restricciones o rechazado. Falta: ${resumirFaltantes(faltantes)}.`
+    );
+    this.faltantes = faltantes;
+  }
+}
+
 module.exports = {
   ErrorExpedienteNoEncontrado,
   ErrorProyectoNoExiste,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorNumeroSerieDuplicado,
+  ErrorExpedienteIncompleto,
 };

@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
-const { iniciarSesionComo } = require("./helpers");
+const { iniciarSesionComo, llenarDatosCliente } = require("./helpers");
 
 // Proyecto nuevo en Planeación (sus actividades vienen de la plantilla).
 async function proyectoEnPlaneacion(page) {
@@ -12,6 +12,7 @@ async function proyectoEnPlaneacion(page) {
   await page.fill("#nombre_razon_social", nombreCliente);
   await page.selectOption("#tipo_identificacion", "NIT");
   await page.fill("#numero_identificacion", `E2E-FICHA-${sufijo}`);
+  await llenarDatosCliente(page);
   page.once("dialog", (d) => d.accept());
   await page.click('button:has-text("Crear cliente")');
   await page.waitForURL("**/inicio#/clientes");
@@ -30,14 +31,14 @@ test("tarjetas, estados y prioridad desde el Gantt, siguiente paso, etapas y lí
 }) => {
   const { nombreProyecto } = await proyectoEnPlaneacion(page);
 
-  // Lista en tarjetas: semáforo, fase y detalle desplegable
+  // Lista: semáforo, fase y panel desplegable
   const tarjeta = page.locator(".pcard", { hasText: nombreProyecto });
   await expect(tarjeta).toBeVisible();
   await expect(tarjeta).toContainText("Prospecto");
   await expect(page.getByRole("group", { name: "Filtrar por plazo" })).toBeVisible();
   const codigo = (await tarjeta.locator(".pcard-cod").textContent()).trim();
   await tarjeta.getByRole("button", { name: `Ver detalle de ${codigo}` }).click();
-  await expect(tarjeta.locator(".pcard-det")).toContainText("Lo próximo");
+  await expect(tarjeta.locator(".pcard-det")).toContainText("Actividades pendientes");
 
   // A Planeación: se crean las actividades
   await tarjeta.getByRole("button", { name: `Ver proyecto ${codigo}` }).click();

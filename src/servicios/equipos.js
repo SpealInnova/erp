@@ -36,7 +36,9 @@ async function obtenerEquipo(pool, id) {
   return { ...equipo, historial_reportes: reportes };
 }
 
-async function validarClienteYProyecto(pool, clienteId, proyectoId) {
+// exigirActivo: el equipo queda en un proyecto nuevo para él (al registrarlo o
+// al cambiarlo de proyecto); editar otros datos de uno ya cerrado sí se puede.
+async function validarClienteYProyecto(pool, clienteId, proyectoId, { exigirActivo = true } = {}) {
   const cliente = await clientesRepositorio.obtenerPorId(pool, clienteId);
   if (!cliente) {
     throw new ErrorClienteNoExiste();
@@ -45,6 +47,7 @@ async function validarClienteYProyecto(pool, clienteId, proyectoId) {
   if (!proyecto) {
     throw new ErrorProyectoNoExiste();
   }
+  if (exigirActivo) coherencia.exigirProyectoActivo(proyecto);
   await coherencia.exigirClienteDelProyecto(pool, proyecto, clienteId);
 }
 
@@ -90,7 +93,8 @@ async function actualizarEquipoHistorico(pool, id, datos, usuarioId) {
     await validarClienteYProyecto(
       pool,
       datos.cliente_id || anterior.cliente_id,
-      datos.proyecto_id || anterior.proyecto_id
+      datos.proyecto_id || anterior.proyecto_id,
+      { exigirActivo: coherencia.cambiaDeProyecto(datos, anterior) }
     );
   }
   if (datos.numero_serie && datos.numero_serie !== anterior.numero_serie) {

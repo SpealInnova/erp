@@ -1,7 +1,7 @@
 /* global
    PAGINA_SELECTORES, alerta, api, bloqueModoVersion, boton, botonCancelar, celda,
    confirmarCreacion, construirCampo, contenido, encabezado, estadoPill, guardarDocumento,
-   marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion, obtenerClientes,
+   marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion, obtenerClientes,
    obtenerProyectos, renderPanelVersiones, renderSeccionEvidencias */
 /* exported vistaActaCierreForm, vistaActaEntregaForm, vistaActasCierre, vistaActasEntrega */
 // Actas de cierre a satisfacción y actas de entrega de equipos.
@@ -86,11 +86,6 @@ async function vistaActaCierreForm(id, opciones = {}) {
   marcarMenu("actas-cierre");
   mostrarCargando();
 
-  const [proyectos, clientes, actasEntrega] = await Promise.all([
-    obtenerProyectos(),
-    obtenerClientes(),
-    obtenerActasEntrega(),
-  ]);
   let acta = null;
   if (id) {
     const r = await api("GET", `/actas-cierre-satisfaccion/${id}`);
@@ -99,15 +94,25 @@ async function vistaActaCierreForm(id, opciones = {}) {
       return;
     }
     acta = r.cuerpo.acta;
-  } else if (proyectos.length === 0 || clientes.length === 0) {
+  }
+  // proyectos activos y, al editar, el del acta aunque ya esté cerrado
+  const [proyectos, clientes, actasEntrega] = await Promise.all([
+    obtenerProyectos(acta?.proyecto_id),
+    obtenerClientes(),
+    obtenerActasEntrega(),
+  ]);
+  if (!acta && (proyectos.length === 0 || clientes.length === 0)) {
     contenido.replaceChildren(
       encabezado("Nueva acta"),
-      alerta("error", "Primero crea al menos un proyecto y un cliente.")
+      alerta("error", proyectos.length === 0 ? "No hay proyectos activos: primero crea un proyecto." : "Primero crea al menos un cliente.")
     );
     return;
   }
 
-  const opcionesProyectos = proyectos.map((p) => ({ valor: String(p.id), texto: p.nombre_proyecto }));
+  const opcionesProyectos = proyectos.map((p) => ({
+    valor: String(p.id),
+    texto: p.nombre_proyecto + marcaProyectoInactivo(p),
+  }));
   const opcionesClientes = clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social }));
   const nombreClienteActaEntrega = (clienteId) =>
     clientes.find((c) => c.id === clienteId)?.nombre_razon_social || "—";
@@ -399,7 +404,6 @@ async function vistaActaEntregaForm(id, opciones = {}) {
   marcarMenu("actas-entrega");
   mostrarCargando();
 
-  const [proyectos, clientes] = await Promise.all([obtenerProyectos(), obtenerClientes()]);
   let acta = null;
   if (id) {
     const r = await api("GET", `/actas-entrega-equipos/${id}`);
@@ -408,15 +412,24 @@ async function vistaActaEntregaForm(id, opciones = {}) {
       return;
     }
     acta = r.cuerpo.acta;
-  } else if (proyectos.length === 0 || clientes.length === 0) {
+  }
+  // proyectos activos y, al editar, el del acta aunque ya esté cerrado
+  const [proyectos, clientes] = await Promise.all([
+    obtenerProyectos(acta?.proyecto_id),
+    obtenerClientes(),
+  ]);
+  if (!acta && (proyectos.length === 0 || clientes.length === 0)) {
     contenido.replaceChildren(
       encabezado("Nueva acta"),
-      alerta("error", "Primero crea al menos un proyecto y un cliente.")
+      alerta("error", proyectos.length === 0 ? "No hay proyectos activos: primero crea un proyecto." : "Primero crea al menos un cliente.")
     );
     return;
   }
 
-  const opcionesProyectos = proyectos.map((p) => ({ valor: String(p.id), texto: p.nombre_proyecto }));
+  const opcionesProyectos = proyectos.map((p) => ({
+    valor: String(p.id),
+    texto: p.nombre_proyecto + marcaProyectoInactivo(p),
+  }));
   const opcionesClientes = clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social }));
 
   const camposCabecera = [

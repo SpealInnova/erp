@@ -30,6 +30,14 @@ const TRANSICIONES_PERMITIDAS = {
   [ESTADOS.CANCELADO]: [],
 };
 
+// Un proyecto cerrado o cancelado ya no está activo: no se le ligan documentos
+// nuevos (reportes, actas, requisiciones, expedientes, equipos, tareas).
+const ESTADOS_INACTIVOS = [ESTADOS.CERRADO, ESTADOS.CANCELADO];
+
+function esActivo(estado) {
+  return !ESTADOS_INACTIVOS.includes(estado);
+}
+
 function puedeTransicionar(estadoActual, estadoDestino) {
   const permitidos = TRANSICIONES_PERMITIDAS[estadoActual];
   if (!permitidos) {
@@ -45,4 +53,28 @@ function transicionar(estadoActual, estadoDestino) {
   return estadoDestino;
 }
 
-module.exports = { ESTADOS, puedeTransicionar, transicionar, ErrorTransicionInvalida };
+// Nombre de cada fase para mensajes y avisos (el mismo de la interfaz).
+const TEXTO_ESTADO = {
+  [ESTADOS.PROSPECTO]: "Prospecto",
+  [ESTADOS.PLANEACION]: "Planeación",
+  [ESTADOS.DISENO]: "Diseño",
+  [ESTADOS.COMPRAS]: "Compras",
+  [ESTADOS.PRODUCCION]: "Producción",
+  [ESTADOS.CALIDAD_FAT]: "Calidad / FAT",
+  [ESTADOS.LOGISTICA]: "Logística",
+  [ESTADOS.INSTALACION]: "Instalación",
+  [ESTADOS.SAT]: "SAT",
+  [ESTADOS.SEGUIMIENTO]: "Seguimiento",
+  [ESTADOS.CERRADO]: "Cerrado",
+  [ESTADOS.CANCELADO]: "Cancelado",
+};
+
+module.exports = {
+  ESTADOS,
+  ESTADOS_INACTIVOS,
+  TEXTO_ESTADO,
+  esActivo,
+  puedeTransicionar,
+  transicionar,
+  ErrorTransicionInvalida,
+};

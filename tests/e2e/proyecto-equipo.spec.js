@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
-const { iniciarSesionComo } = require("./helpers");
+const { iniciarSesionComo, llenarDatosCliente } = require("./helpers");
 
 test.describe("Flujo crítico: proyecto, fase, actividades y línea de tiempo", () => {
   test("crea un proyecto, avanza de fase, completa una actividad y ve su evolución", async ({
@@ -17,6 +17,7 @@ test.describe("Flujo crítico: proyecto, fase, actividades y línea de tiempo", 
     await page.fill("#nombre_razon_social", nombreCliente);
     await page.selectOption("#tipo_identificacion", "NIT");
     await page.fill("#numero_identificacion", `E2E-${sufijo}`);
+    await llenarDatosCliente(page);
     page.once("dialog", (dialog) => dialog.accept());
     await page.click('button:has-text("Crear cliente")');
     await page.waitForURL("**/inicio#/clientes");

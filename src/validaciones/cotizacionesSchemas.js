@@ -1,5 +1,5 @@
 const { z } = require("zod");
-const { esquemaListado, filtroEstado } = require("./listados");
+const { esquemaListado, filtroEstado, FILTRO_FALTANTES, FILTRO_CLIENTE } = require("./listados");
 const { ESTADOS } = require("../dominio/estadoCotizacion");
 
 const itemSchema = z.object({
@@ -27,7 +27,11 @@ const cambiarEstadoSchema = z.object({
   estado: z.nativeEnum(ESTADOS),
 });
 
-const listarCotizacionesQuerySchema = esquemaListado(filtroEstado(ESTADOS));
+const listarCotizacionesQuerySchema = esquemaListado({
+  ...filtroEstado(ESTADOS),
+  ...FILTRO_FALTANTES,
+  ...FILTRO_CLIENTE,
+});
 
 module.exports = {
   crearCotizacionSchema,

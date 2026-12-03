@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo, responderProximoDialogo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test.describe("Tablero gerencial y navegación por módulos", () => {
   test("se abre desde el menú (cargos directivos) y pinta indicadores y gráficas sin errores", async ({
@@ -107,7 +108,8 @@ test.describe("Tablero gerencial y navegación por módulos", () => {
     const pestanas = page.locator("#subtabs");
     const modulos = [
       { modulo: "diseno", titulo: "Diseño I+D+i", kpis: 4, pestanas: 2, tabla: "#ds-pendientes" },
-      { modulo: "soporte", titulo: "Soporte técnico", kpis: 5, pestanas: 3, tabla: "#st-ultimos" },
+      // Resumen, Reportes de servicio, Equipos y Listado maestro
+      { modulo: "soporte", titulo: "Soporte técnico", kpis: 5, pestanas: 4, tabla: "#st-ultimos" },
       {
         modulo: "entregas",
         titulo: "Entregas y cierre",
@@ -157,6 +159,7 @@ test.describe("Tablero gerencial y navegación por módulos", () => {
       nombre_razon_social: `E2E Tablero Cliente ${sufijo}`,
       tipo_identificacion: "NIT",
       numero_identificacion: `E2E-TB-${sufijo}`,
+      ...DATOS_CLIENTE,
     });
     const { proyecto } = await crear("/proyectos", {
       cliente_id: cliente.id,

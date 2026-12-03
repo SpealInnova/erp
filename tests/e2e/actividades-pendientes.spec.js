@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL, USUARIO_COLEGA } = require("./fixtures");
-const { iniciarSesionComo } = require("./helpers");
+const { iniciarSesionComo, llenarDatosCliente } = require("./helpers");
 
 // Esta prueba sí deja que la ventana se abra sola (la configuración general
 // la apaga para que no tape botones en las demás).
@@ -31,6 +31,7 @@ test("una actividad por vencer aparece en la ventana y en la campana, y lleva a 
   await page.fill("#nombre_razon_social", nombreCliente);
   await page.selectOption("#tipo_identificacion", "NIT");
   await page.fill("#numero_identificacion", `E2E-PEND-${sufijo}`);
+  await llenarDatosCliente(page);
   page.once("dialog", (dialog) => dialog.accept());
   await page.click('button:has-text("Crear cliente")');
   await page.waitForURL("**/inicio#/clientes");

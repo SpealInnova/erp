@@ -146,7 +146,7 @@
             titulo: "Crear el expediente de diseño",
             quien: QUIEN.diseno,
             implica:
-              "En el expediente se registran requisitos, verificaciones y validación. Al liberarlo, el equipo pasa al registro y el proyecto puede ir a Compras.",
+              "En el expediente se registran requisitos, verificaciones y validación. Al guardar el número de serie, el equipo entra al registro.",
             acciones: [["Crear expediente", irA(`#/expedientes-diseno/nuevo?proyecto=${id}`)]],
           };
         }
@@ -156,7 +156,7 @@
             titulo: `Completar y liberar ${pendiente.codigo_expediente}`,
             quien: QUIEN.aprobar_diseno,
             implica:
-              "Liberado, el expediente queda de solo lectura y el equipo pasa al registro con su serial.",
+              "Liberado, el expediente queda de solo lectura: los ajustes van como cambio de diseño.",
             acciones: [["Ir al expediente", irA(`#/expedientes-diseno/${pendiente.id}`)]],
           };
         }
@@ -206,7 +206,8 @@
           return {
             titulo: "Elaborar el acta de cierre a satisfacción",
             quien: "el responsable del proyecto",
-            implica: "Con el acta de cierre el proyecto puede pasar a Cerrado.",
+            implica:
+              "Con el acta de cierre y todas las actividades completadas, el proyecto puede pasar a Cerrado.",
             acciones: [["Crear acta de cierre", irA(`#/actas-cierre/nuevo?proyecto=${id}`)]],
           };
         }
@@ -260,6 +261,20 @@
         )} (de ${deFase.length}).${siguiente ? ` Al finalizarlas, el proyecto puede pasar a ${siguiente.texto}.` : ""}`,
         acciones: [["Ir a la actividad", irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`)]],
       };
+    }
+    // Cerrar exige todas las actividades del proyecto completadas, no solo las
+    // de la fase actual (el servidor lo valida).
+    if (siguiente?.valor === "cerrado") {
+      const pendientes = datos.actividades.filter((a) => a.estado !== "completada");
+      if (pendientes.length > 0) {
+        const a = pendientes[0];
+        return {
+          titulo: "Completar las actividades pendientes antes de cerrar",
+          quien: "los responsables de cada actividad",
+          implica: `Quedan ${plural(pendientes.length, "actividad", "actividades")} sin completar en otras fases (la primera, en ${textoEstadoProyecto(a.fase)}). Complétalas o quita las que no apliquen; después el proyecto puede pasar a Cerrado.`,
+          acciones: [["Ir a la actividad", irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`)]],
+        };
+      }
     }
     if (siguiente) {
       return {
@@ -619,6 +634,14 @@
           e.estado === "completada" ? "good" : e.estado === "en_curso" ? "info" : "mute"
         )
       );
+      const responsables = e.responsables || [];
+      const quienes = crear(
+        "p",
+        "etapa-responsables",
+        responsables.length
+          ? `${responsables.length === 1 ? "Responsable" : "Responsables"}: ${responsables.map((r) => r.nombre).join(", ")}`
+          : "Sin responsables de etapa asignados (se asignan en la pestaña Actividades)."
+      );
       const metricas = crear("div", "metricas");
       metricas.append(
         metrica("Plan", e.plan_dias ? plural(e.plan_dias, "día", "días") : "—"),
@@ -631,7 +654,7 @@
       (grupos.get(e.fase) || []).forEach((ev) =>
         lista.append(itemEvento(ev, datos.resumen.transiciones))
       );
-      principal.append(cab, metricas, sub);
+      principal.append(cab, quienes, metricas, sub);
       principal.append(
         lista.childElementCount
           ? lista

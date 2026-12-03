@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL, USUARIO_COLEGA } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 // El colega es técnico: ve la OC pendiente pero no puede aprobarla, cambiarle
 // el estado ni crear versiones. El servidor también se lo impide (403).
@@ -28,6 +29,7 @@ test("un cargo sin permisos ve los documentos pero no sus acciones restringidas"
     nombre_razon_social: `E2E Permisos Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-PE-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const { proyecto } = await crear("/proyectos", {
     cliente_id: cliente.id,

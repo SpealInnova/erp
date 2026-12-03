@@ -2,6 +2,7 @@ const tareasRepositorio = require("../repositorios/tareasRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const { exigirProyectoActivo, cambiaDeProyecto } = require("./coherenciaProyecto");
 const auditoria = require("./auditoria");
 const notificacionesServicio = require("./notificaciones");
 const transiciones = require("./transiciones");
@@ -21,7 +22,9 @@ function enlaceTarea(id) {
   return `#/tareas/${id}`;
 }
 
-async function validarEnlaces(pool, datos) {
+// anterior: la tarea que se edita; el proyecto debe estar activo solo si es
+// nuevo para la tarea.
+async function validarEnlaces(pool, datos, anterior = null) {
   if (datos.responsable_id) {
     const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
     if (!responsable || !responsable.activo) throw new ErrorResponsableInvalido();
@@ -29,8 +32,10 @@ async function validarEnlaces(pool, datos) {
   if (datos.cliente_id && !(await clientesRepositorio.obtenerPorId(pool, datos.cliente_id))) {
     throw new ErrorClienteNoEncontrado();
   }
-  if (datos.proyecto_id && !(await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id))) {
-    throw new ErrorProyectoNoEncontrado();
+  if (datos.proyecto_id) {
+    const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
+    if (!proyecto) throw new ErrorProyectoNoEncontrado();
+    if (!anterior || cambiaDeProyecto(datos, anterior)) exigirProyectoActivo(proyecto);
   }
 }
 
@@ -92,7 +97,7 @@ function exigirParticipante(tarea, usuarioId) {
 async function actualizarTarea(pool, id, datos, usuarioId) {
   const anterior = await obtenerTarea(pool, id);
   exigirParticipante(anterior, usuarioId);
-  await validarEnlaces(pool, datos);
+  await validarEnlaces(pool, datos, anterior);
 
   const cambios = { ...datos, updated_by: usuarioId };
   const cambiaEstado = Boolean(datos.estado) && datos.estado !== anterior.estado;

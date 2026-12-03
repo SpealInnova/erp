@@ -1,13 +1,14 @@
+const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
 // Consultas del tablero general: lo de cada usuario, de todos sus proyectos.
 
 // Proyectos en los que participa: es su responsable, tiene actividades
-// asignadas o está en el equipo. Con su avance.
+// asignadas, está en el equipo o es responsable de alguna etapa. Con su avance.
 async function proyectosDeUsuario(pool, usuarioId) {
   const [filas] = await pool.query(
     `SELECT p.id, p.codigo_pry, p.nombre_proyecto, p.estado,
             COUNT(a.id) AS actividades_total,
             COALESCE(SUM(a.estado = 'completada'), 0) AS actividades_finalizadas,
-            COALESCE(SUM(a.estado <> 'completada' AND a.fecha_fin < CURDATE()), 0) AS vencidas,
+            COALESCE(SUM(a.estado <> 'completada' AND a.fecha_fin < ${HOY}), 0) AS vencidas,
             MAX(a.fecha_fin) AS plan_fin
        FROM proyectos p
        LEFT JOIN proyecto_actividades a ON a.proyecto_id = p.id AND a.deleted_at IS NULL
@@ -16,11 +17,13 @@ async function proyectosDeUsuario(pool, usuarioId) {
              OR EXISTS (SELECT 1 FROM proyecto_actividades x
                          WHERE x.proyecto_id = p.id AND x.deleted_at IS NULL AND x.responsable_id = ?)
              OR EXISTS (SELECT 1 FROM proyecto_equipo e
-                         WHERE e.proyecto_id = p.id AND e.usuario_id = ? AND e.deleted_at IS NULL))
+                         WHERE e.proyecto_id = p.id AND e.usuario_id = ? AND e.deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM proyecto_fase_responsables r
+                         WHERE r.proyecto_id = p.id AND r.usuario_id = ? AND r.deleted_at IS NULL))
       GROUP BY p.id
       ORDER BY vencidas DESC, MAX(a.fecha_fin) IS NULL, MAX(a.fecha_fin), p.id DESC
       LIMIT 8`,
-    [usuarioId, usuarioId, usuarioId]
+    [usuarioId, usuarioId, usuarioId, usuarioId]
   );
   return filas;
 }
@@ -35,11 +38,11 @@ async function cumplimientoDelMes(pool, usuarioId) {
        FROM (
          SELECT completada_en, fecha_fin FROM proyecto_actividades
           WHERE deleted_at IS NULL AND estado = 'completada' AND completada_por = ?
-            AND completada_en >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+            AND completada_en >= DATE_FORMAT(${HOY}, '%Y-%m-01')
          UNION ALL
          SELECT completada_en, fecha_fin FROM tareas
           WHERE deleted_at IS NULL AND estado = 'completada' AND responsable_id = ?
-            AND completada_en >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+            AND completada_en >= DATE_FORMAT(${HOY}, '%Y-%m-01')
        ) x`,
     [usuarioId, usuarioId]
   );
@@ -56,7 +59,7 @@ async function finalizadasDeLaSemana(pool, usuarioId) {
        SELECT completada_en FROM tareas
         WHERE deleted_at IS NULL AND estado = 'completada' AND responsable_id = ?
      ) x
-     WHERE completada_en >= CURDATE() - INTERVAL WEEKDAY(CURDATE()) DAY
+     WHERE completada_en >= ${HOY} - INTERVAL WEEKDAY(${HOY}) DAY
      GROUP BY DATE(completada_en)`,
     [usuarioId, usuarioId]
   );

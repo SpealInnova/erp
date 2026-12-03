@@ -1,11 +1,26 @@
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const { ErrorEnlaceInconsistente } = require("../dominio/erroresEnlaces");
+const { esActivo, TEXTO_ESTADO } = require("../dominio/estadoProyecto");
 
 // Reglas que mantienen conectados los documentos con su proyecto: reportes de
 // servicio y actas deben quedar a nombre del cliente del proyecto, sus equipos
 // deben ser del mismo proyecto y un acta de cierre solo puede cerrar un acta
 // de entrega de ese proyecto.
+
+// Los documentos nuevos (o los que cambian de proyecto) solo se ligan a un
+// proyecto activo: ni cerrado ni cancelado.
+function exigirProyectoActivo(proyecto) {
+  if (esActivo(proyecto.estado)) return;
+  throw new ErrorEnlaceInconsistente(
+    `El proyecto ${proyecto.codigo_pry} está ${TEXTO_ESTADO[proyecto.estado].toLowerCase()}: elige un proyecto activo.`
+  );
+}
+
+// ¿El documento queda en otro proyecto? (datos.proyecto_id puede venir igual).
+function cambiaDeProyecto(datos, anterior) {
+  return Boolean(datos.proyecto_id) && Number(datos.proyecto_id) !== Number(anterior.proyecto_id);
+}
 
 async function codigoDeProyecto(pool, proyectoId) {
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, proyectoId);
@@ -51,6 +66,8 @@ async function exigirActaEntregaDelProyecto(pool, actaEntrega, proyecto) {
 }
 
 module.exports = {
+  exigirProyectoActivo,
+  cambiaDeProyecto,
   exigirClienteDelProyecto,
   exigirEquipoDelProyecto,
   exigirEquipoDelCliente,

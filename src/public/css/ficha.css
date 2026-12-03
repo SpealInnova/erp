@@ -415,6 +415,12 @@ html[data-contraste="alto"] .ventana-actividades {
   margin-bottom: 12px;
 }
 
+.etapa-responsables {
+  margin: -4px 0 12px;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
 .etapa-det-cab h3 {
   margin: 0;
 }
@@ -663,6 +669,43 @@ html[data-contraste="alto"] .ventana-actividades {
   padding: 8px;
 }
 
+/* En el panel de la lista: los pasos en una fila y el elegido debajo. */
+.exp-guiado--compacto {
+  grid-template-areas:
+    "pasos"
+    "centro";
+  grid-template-rows: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 0;
+}
+
+.exp-guiado--compacto .exp-pasos {
+  padding: 0;
+}
+
+.exp-guiado--compacto .exp-pasos ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.exp-guiado--compacto .exp-paso button,
+.exp-guiado--compacto .exp-paso button[aria-current="step"] {
+  grid-template-columns: 22px auto auto;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+}
+
+.exp-guiado--compacto .exp-paso-nom {
+  font-size: 0.8125rem;
+}
+
+.exp-guiado--compacto .tarjeta-ancha {
+  padding: 0;
+  box-shadow: none;
+}
+
 .exp-pasos ol {
   margin: 0;
   padding: 0;
@@ -752,6 +795,22 @@ html[data-contraste="alto"] .ventana-actividades {
   font-size: 1.125rem;
 }
 
+.exp-guiado td.celda-falta {
+  font-weight: 600;
+  color: #9a520f;
+  background: var(--warn-tint);
+}
+
+/* Editar y Eliminar (o Guardar y Cancelar) en una línea */
+td.celda-acciones {
+  white-space: nowrap;
+  text-align: right;
+}
+
+td.celda-acciones .boton + .boton {
+  margin-left: 6px;
+}
+
 .ayuda-seccion {
   margin: -8px 0 14px;
 }
@@ -827,39 +886,6 @@ html[data-contraste="alto"] .ventana-actividades {
 .rel-sigla--req {
   color: var(--accent-ink);
   background: var(--accent-tint);
-}
-
-.check {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.check li {
-  display: flex;
-  gap: 8px;
-  padding: 5px 0;
-  font-size: 0.875rem;
-}
-
-.check li::before {
-  content: "✓";
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  font-size: 0.6875rem;
-  font-weight: 800;
-  color: var(--good);
-  background: var(--good-tint);
-  border-radius: 50%;
-}
-
-.check li.no::before {
-  content: "!";
-  color: var(--warn);
-  background: var(--warn-tint);
 }
 
 .consecuencias {

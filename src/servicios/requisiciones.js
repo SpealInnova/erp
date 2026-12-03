@@ -1,6 +1,7 @@
 const requisicionesRepositorio = require("../repositorios/requisicionesRepositorio");
 const requisicionItemsRepositorio = require("../repositorios/requisicionItemsRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const { exigirProyectoActivo } = require("./coherenciaProyecto");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { transicionar, ESTADOS } = require("../dominio/estadoRequisicion");
@@ -31,6 +32,7 @@ async function crearRequisicion(pool, datos, usuarioId) {
   if (!proyecto) {
     throw new ErrorProyectoNoExiste();
   }
+  exigirProyectoActivo(proyecto);
   const existente = await requisicionesRepositorio.buscarPorNumero(pool, datos.numero_requisicion);
   if (existente) {
     throw new ErrorNumeroRequisicionDuplicado();

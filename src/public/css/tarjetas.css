@@ -165,33 +165,93 @@
   color: var(--ink-mute);
 }
 
-/* ---------- Tarjetas de proyecto ---------- */
-.proyectos-tarjetas > .chips {
+/* ---------- Filas que se expanden (Proyectos, Clientes y Cotizaciones) ---------- */
+.pcards-barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 12px;
+}
+
+.pcards-leyenda {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.pcards-leyenda::before {
+  width: 2px;
+  height: 14px;
+  content: "";
+  background: var(--ink);
 }
 
 .pcards {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 .pcard {
   overflow: hidden;
   background: var(--surface);
-  border-radius: var(--r-lg);
-  box-shadow: var(--relieve);
+  border-left: 4px solid var(--good);
+  border-radius: var(--r-md);
+  box-shadow: var(--relieve-suave);
+}
+
+.pcard[data-semaforo="en_riesgo"] {
+  border-left-color: var(--warn);
+}
+
+.pcard[data-semaforo="atrasado"] {
+  border-left-color: var(--crit);
+}
+
+.pcard[data-semaforo="cerrado"] {
+  border-left-color: var(--ink-mute);
 }
 
 .pcard[hidden] {
   display: none;
 }
 
+.pcard.abierta {
+  box-shadow: var(--relieve);
+}
+
 .pcard-cab {
   display: grid;
-  grid-template-columns: minmax(220px, 1.1fr) minmax(260px, 2fr) 56px auto;
-  gap: 18px;
+  grid-template-columns:
+    108px minmax(150px, 1.8fr) minmax(124px, 0.9fr) minmax(128px, 1.1fr)
+    114px 96px auto;
+  gap: 14px;
   align-items: center;
-  padding: 16px 20px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.pcard-cab:hover {
+  background: var(--surface-2);
+}
+
+.pcard-celda {
+  min-width: 0;
+}
+
+.pcard-dato {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pcard-nota {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--ink-soft);
 }
 
 .pcard-cod {
@@ -202,20 +262,46 @@
 }
 
 .pcard-nom {
-  margin: 1px 0 0;
-  font-size: 1rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+.pcard-nom,
+.pcard-cli {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcard.abierta .pcard-nom,
+.pcard.abierta .pcard-cli {
+  white-space: normal;
 }
 
 .pcard-cli {
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
-.pcard-estados {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.pcard-fase .crono-fases,
+.pcard-barra {
   margin-top: 6px;
+}
+
+.pcard-barra {
+  position: relative;
+  overflow: visible;
+}
+
+/* avance que debería llevar hoy según el plan */
+.pcard-esperado {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
 }
 
 .pcard-acciones {
@@ -226,8 +312,8 @@
 
 .pcard-acciones .boton-secundario {
   margin-top: 0;
-  padding: 7px 14px;
-  font-size: 0.875rem;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
 }
 
 .pcard-chev {
@@ -315,30 +401,444 @@
   color: var(--ink);
 }
 
+/* Clientes, Cotizaciones y Expedientes: sus columnas */
+.pcards--clientes .pcard-cab {
+  grid-template-columns: 148px minmax(150px, 1.6fr) minmax(120px, 1fr) 92px 104px 84px auto;
+}
+
+.pcards--cotizaciones .pcard-cab {
+  grid-template-columns: 148px minmax(150px, 1.6fr) minmax(130px, 1fr) 110px 128px auto;
+}
+
+.pcards--expedientes .pcard-cab {
+  grid-template-columns: 148px minmax(160px, 1.6fr) minmax(120px, 1fr) 136px 128px auto;
+}
+
+.pcard-recorta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcard.abierta .pcard-contacto .pcard-recorta {
+  white-space: normal;
+}
+
+/* un dato obligatorio que falta: siempre con texto, no solo color */
+.pcard-falta {
+  font-weight: 600;
+  color: #9a520f;
+}
+
+/* Panel expandido (proyectosDetalle.js, clientesLista.js, cotizacionesLista.js) */
 .pcard-det {
-  padding: 16px 20px 18px;
+  padding: 14px 16px 16px;
   background: var(--surface-2);
   border-top: 1px solid var(--borde-suave);
 }
 
-.pcard-det-columnas {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
-  gap: 18px;
-}
-
-.pcard-det h4 {
-  margin: 0 0 8px;
+.pcard-det h4,
+.pdet h4 {
+  margin: 0 0 10px;
   font-size: 0.75rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--ink-mute);
+  color: var(--ink-soft);
+}
+
+.pdet,
+.pdet-col {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+
+.pdet-paso:empty {
+  display: none;
+}
+
+.pdet-paso .siguiente-paso {
+  margin-bottom: 0;
+}
+
+.pdet-bloque {
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--borde-suave);
+  border-radius: var(--r-md);
+}
+
+.pdet-evolucion {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+}
+
+.pdet-evolucion > h4 {
+  grid-column: 1 / -1;
+}
+
+.pdet-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.pdet-bloque .formulario-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 14px;
+}
+
+.pdet-bloque .campo {
+  margin-bottom: 12px;
+}
+
+.pdet-bloque .campo label {
+  margin-bottom: 4px;
+}
+
+.pdet-bloque .campo input,
+.pdet-bloque .campo select {
+  padding: 8px 10px;
+  font-size: 0.875rem;
+}
+
+.pdet-bloque .campo select {
+  padding-right: 30px;
+}
+
+.pdet-bloque .boton,
+.pdet-bloque .boton-secundario {
+  margin-top: 0;
+}
+
+.pdet-bloque .alerta {
+  margin: 12px 0 0;
+}
+
+.pdet-datos > div > .alerta {
+  margin: 0 0 12px;
+}
+
+.pdet-acts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Datos obligatorios que faltan (datosFaltantes.js) */
+.pdet-mitades {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.pdet-faltan:empty,
+.faltantes[hidden] {
+  display: none;
+}
+
+.faltantes {
+  padding: 14px 16px;
+  background: var(--warn-tint);
+  border: 1px solid #f0cda6;
+  border-left: 4px solid var(--warn);
+  border-radius: var(--r-md);
+}
+
+.faltantes + .tarjeta-ancha {
+  margin-top: 14px;
+}
+
+.faltantes h4 {
+  margin: 0 0 2px;
+  font-size: 0.8125rem;
+  color: #9a520f;
+}
+
+.faltantes-aviso {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.faltantes-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.faltantes-grupo h5 {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+
+.faltantes .boton-secundario {
+  width: auto;
+  margin: 0;
+  padding: 5px 12px;
+  font-size: 0.8125rem;
+}
+
+.faltantes-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.faltantes-tabla th,
+.faltantes-tabla td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: middle;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-top: 1px solid #f0cda6;
+}
+
+.faltantes-tabla thead th,
+.faltantes-tabla thead td {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  border-top: none;
+}
+
+.faltantes-tabla .faltantes-dato {
+  width: 170px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.faltantes-tabla .faltantes-quien {
+  width: 30%;
+}
+
+.faltantes-tabla .faltantes-accion {
+  width: 1%;
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.faltantes-ayuda {
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+
+/* grupos que se abren y se cierran */
+.faltantes-plegable {
+  margin-top: 6px;
+  border-top: 1px solid #f0cda6;
+}
+
+.faltantes-plegable summary {
+  padding: 7px 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.faltantes-plegable summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* qué cambia en el ERP al completar el campo */
+.campo-efecto {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.campo-falta input,
+.campo-falta select,
+.tarjeta-ancha .tabla-items td.item-en-cero input {
+  background: var(--warn-tint);
+  border-color: var(--warn);
+}
+
+.campo-falta label,
+.campo-falta-nota {
+  color: #9a520f;
+}
+
+.campo-falta-nota {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* ítems de la cotización dentro del panel: si no caben, se desplazan */
+.pdet .pdet-bloque .tarjeta-ancha {
+  background: none;
+  border-radius: 0;
+}
+
+.tabla-items.tabla-cotizacion {
+  min-width: 780px;
+}
+
+.pdet .tabla-items th,
+.pdet .tabla-items td {
+  padding: 8px 8px 8px 0;
+}
+
+.tabla-cotizacion th:nth-child(2),
+.tabla-cotizacion th:nth-child(4),
+.tabla-cotizacion th:nth-child(5) {
+  width: 11%;
+}
+
+.tabla-items.tabla-cotizacion th:first-child {
+  width: 25%;
+}
+
+.tabla-cotizacion th:nth-child(3) {
+  width: 17%;
+}
+
+.tabla-cotizacion th:nth-child(7) {
+  width: 92px;
+}
+
+.pdet .tabla-items input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 0.875rem;
+}
+
+.pdet .tabla-items .boton-secundario {
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+}
+
+.pdet-datos h3 {
+  font-size: 0.9375rem;
+}
+
+td.item-en-cero {
+  font-weight: 600;
+  color: #9a520f;
+}
+
+/* una actividad por línea; los nombres de los campos, solo en la primera */
+.pdet-act {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 620px);
+  gap: 4px 14px;
+  align-items: end;
+  padding: 7px 0;
+  border-top: 1px solid var(--borde-suave);
+}
+
+.pdet-act:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.pdet-act:not(:first-child) .pdet-act-campo > span {
+  display: none;
+}
+
+.pdet-act.finalizada .pdet-act-cab > a {
+  text-decoration: line-through;
+}
+
+.pdet-act-cab {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-content: center;
+  align-items: baseline;
+  min-height: 34px;
+  font-size: 0.875rem;
+}
+
+.pdet-act-cab > a {
+  font-weight: 600;
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
+.pdet-act-cab > a:hover,
+.pdet-ver-todas:hover {
+  text-decoration: underline;
+}
+
+.pdet-act-msj {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #14724d;
+}
+
+.pdet-act-msj.error {
+  color: var(--crit);
+}
+
+.pdet-act-campos {
+  display: grid;
+  grid-template-columns: 106px 92px minmax(0, 1fr) 128px 128px;
+  gap: 8px;
+}
+
+.pdet-act-campo > span {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.6875rem;
+  color: var(--ink-soft);
+}
+
+.pdet-act-campo select,
+.pdet-act-campo input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1.5px solid var(--borde);
+  border-radius: var(--r-sm);
+}
+
+.pdet-act-campo select:focus,
+.pdet-act-campo input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+
+.pdet-ver-todas {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--accent-ink);
+  text-decoration: none;
 }
 
 .pcard-det-pie {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
-  margin-top: 12px;
 }
 
 .pcard-det-pie .boton-secundario {
@@ -387,18 +887,156 @@
   text-decoration: underline;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
   .pcard-cab {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto;
+    gap: 8px 14px;
   }
 
-  .pcard-cab .crono {
+  .pcard-estado {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .pcard-datos {
+    grid-row: 1;
+    grid-column: 2 / 5;
+  }
+
+  .pcard-acciones {
+    grid-row: 1;
+    grid-column: 5;
+  }
+
+  .pcard-presupuesto {
+    grid-column: 4 / -1;
+  }
+
+  .pcards--clientes .pcard-cab,
+  .pcards--cotizaciones .pcard-cab,
+  .pcards--expedientes .pcard-cab {
+    grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto;
+  }
+
+  .pcards--clientes .pcard-contacto,
+  .pcards--cotizaciones .pcard-flujo,
+  .pcards--expedientes .pcard-flujo {
+    grid-column: 1 / 3;
+  }
+
+  .pcards--cotizaciones .pcard-validez,
+  .pcards--expedientes .pcard-equipo {
+    grid-column: 4 / -1;
+  }
+
+  .pdet-columnas,
+  .pdet-evolucion,
+  .pdet-act {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pdet-columnas {
+    gap: 12px;
+  }
+
+  .pdet-act:not(:first-child) .pdet-act-campo > span {
+    display: block;
+  }
+
+  .pdet-act-cab {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .pcard-cab {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+  }
+
+  .pcard-estado,
+  .pcard-acciones {
+    grid-row: 1;
+    grid-column: auto;
+  }
+
+  .pcard-acciones {
+    justify-content: flex-end;
+  }
+
+  .pcard-datos {
+    grid-row: 2;
     grid-column: 1 / -1;
-    order: 3;
   }
 
-  .pcard-det-columnas {
-    grid-template-columns: 1fr;
+  .pcard-presupuesto {
+    grid-column: auto;
+  }
+
+  .pcards--clientes .pcard-cab,
+  .pcards--cotizaciones .pcard-cab,
+  .pcards--expedientes .pcard-cab {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pcards--clientes .pcard-contacto,
+  .pcards--cotizaciones .pcard-flujo,
+  .pcards--cotizaciones .pcard-validez,
+  .pcards--expedientes .pcard-equipo {
+    grid-column: auto;
+  }
+
+  .pcards--expedientes .pcard-flujo {
+    grid-column: 1 / -1;
+  }
+
+  .pdet-mitades {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* cada dato que falta, en bloque */
+  .faltantes-tabla thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .faltantes-tabla tbody tr {
+    display: block;
+    padding: 8px 0;
+    border-top: 1px solid #f0cda6;
+  }
+
+  .faltantes-tabla tbody th,
+  .faltantes-tabla tbody td {
+    display: block;
+    width: auto;
+    padding: 2px 0;
+    border: none;
+  }
+
+  .faltantes-tabla .faltantes-quien {
+    width: auto;
+  }
+
+  .faltantes-tabla .faltantes-quien::before {
+    font-weight: 600;
+    content: "Afecta a: ";
+  }
+
+  .faltantes-tabla .faltantes-accion {
+    width: auto;
+    text-align: left;
+  }
+
+  .pdet-act-campos {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pdet-act-campo:nth-child(3) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -1063,4 +1701,15 @@ a.tarea-titulo:hover,
   color: var(--accent-ink);
   font-size: 0.82rem;
   margin-top: 4px;
+}
+
+/* Listado maestro de servicios (FO-ST-006): número, fecha y serial en una línea */
+.tabla-listado-maestro {
+  width: 100%;
+}
+
+.tabla-listado-maestro td:nth-child(1),
+.tabla-listado-maestro td:nth-child(2),
+.lm-serie {
+  white-space: nowrap;
 }

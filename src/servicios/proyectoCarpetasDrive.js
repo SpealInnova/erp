@@ -2,13 +2,25 @@ const archivosDrive = require("./archivosDrive");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const requisicionesRepositorio = require("../repositorios/requisicionesRepositorio");
 const proyectoDriveCarpetasRepositorio = require("../repositorios/proyectoDriveCarpetasRepositorio");
+const { ErrorEnlaceInconsistente } = require("../dominio/erroresEnlaces");
+
+// Un documento antiguo puede apuntar a un proyecto (o requisición) que ya se
+// eliminó: sin proyecto no hay carpeta de Drive donde guardar la evidencia.
+function exigirProyecto(proyecto) {
+  if (proyecto) return proyecto;
+  throw new ErrorEnlaceInconsistente(
+    "El proyecto de este documento ya no existe. Edítalo, elige un proyecto activo y vuelve a subir la evidencia."
+  );
+}
 
 async function resolverProyectoYFase(pool, tabla, registro) {
   if (tabla === "proyectos") {
     return { proyectoId: registro.id, fase: registro.estado, proyecto: registro };
   }
   if (tabla === "proyecto_actividades") {
-    const proyecto = await proyectosRepositorio.obtenerPorId(pool, registro.proyecto_id);
+    const proyecto = exigirProyecto(
+      await proyectosRepositorio.obtenerPorId(pool, registro.proyecto_id)
+    );
     return { proyectoId: registro.proyecto_id, fase: registro.fase, proyecto };
   }
   // Requisiciones, reportes de servicio y actas llevan su proyecto: la
@@ -21,13 +33,17 @@ async function resolverProyectoYFase(pool, tabla, registro) {
       "actas_cierre_satisfaccion",
     ].includes(tabla)
   ) {
-    const proyecto = await proyectosRepositorio.obtenerPorId(pool, registro.proyecto_id);
+    const proyecto = exigirProyecto(
+      await proyectosRepositorio.obtenerPorId(pool, registro.proyecto_id)
+    );
     return { proyectoId: registro.proyecto_id, fase: proyecto.estado, proyecto };
   }
   if (tabla === "ordenes_compra") {
     const requisicion = await requisicionesRepositorio.obtenerPorId(pool, registro.requisicion_id);
-    const proyecto = await proyectosRepositorio.obtenerPorId(pool, requisicion.proyecto_id);
-    return { proyectoId: requisicion.proyecto_id, fase: proyecto.estado, proyecto };
+    const proyecto = exigirProyecto(
+      requisicion && (await proyectosRepositorio.obtenerPorId(pool, requisicion.proyecto_id))
+    );
+    return { proyectoId: proyecto.id, fase: proyecto.estado, proyecto };
   }
   throw new Error(`Tabla no soportada para carpetas de Drive: ${tabla}`);
 }

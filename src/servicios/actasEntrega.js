@@ -74,6 +74,7 @@ async function crearActaEntrega(pool, datos, usuarioId) {
   if (!proyecto) {
     throw new ErrorProyectoNoExiste();
   }
+  coherencia.exigirProyectoActivo(proyecto);
   const cliente = await clientesRepositorio.obtenerPorId(pool, datos.cliente_id);
   if (!cliente) {
     throw new ErrorClienteNoExiste();
@@ -140,13 +141,13 @@ async function actualizarActaEntrega(pool, id, datos, usuarioId) {
     if (!proyecto) {
       throw new ErrorProyectoNoExiste();
     }
+    const cambiaProyecto = coherencia.cambiaDeProyecto(datos, anterior);
+    if (cambiaProyecto) coherencia.exigirProyectoActivo(proyecto);
     await coherencia.exigirClienteDelProyecto(
       pool,
       proyecto,
       datos.cliente_id || anterior.cliente_id
     );
-    const cambiaProyecto =
-      Boolean(datos.proyecto_id) && Number(datos.proyecto_id) !== Number(anterior.proyecto_id);
     // si cambia el proyecto, los equipos ya registrados también deben ser suyos
     if (items || cambiaProyecto) {
       itemsEnlazados = await enlazarExpedientes(pool, items || anterior.items, proyecto);

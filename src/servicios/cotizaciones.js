@@ -10,12 +10,14 @@ const { exigirPermiso } = require("./autorizacion");
 const { ErrorEliminacionBloqueada } = require("../dominio/erroresVersiones");
 const { formatearCodigoCot } = require("../dominio/codigoCotizacion");
 const { transicionar, ESTADOS } = require("../dominio/estadoCotizacion");
+const { faltantesCotizacion } = require("../dominio/datosObligatorios");
 const {
   ErrorCotizacionNoEncontrada,
   ErrorClienteNoExiste,
   ErrorAsesorNoExiste,
   ErrorCotizacionNoEditable,
   ErrorItemsVacios,
+  ErrorDatosIncompletos,
 } = require("../dominio/erroresCotizaciones");
 
 const TABLA = "cotizaciones";
@@ -86,9 +88,48 @@ async function crearCotizacion(pool, datos, usuarioId) {
   return cotizacion;
 }
 
+// "estado": el que se evalúa (al enviar, el destino).
+function faltantesDe(fila, estado = fila.estado) {
+  return faltantesCotizacion({
+    estado,
+    fechaValidez: fila.fecha_validez,
+    itemsEnCero: Number(fila.items_en_cero),
+    cliente: fila.cliente,
+  });
+}
+
+function conFaltantes(fila) {
+  const datos = { ...fila, faltantes: faltantesDe(fila) };
+  delete datos.cliente; // solo servía para el cálculo
+  return datos;
+}
+
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
-async function listarCotizaciones(pool, { pagina, tamanoPagina, q, estado }) {
-  return cotizacionesRepositorio.listar(pool, { ...aLimites({ pagina, tamanoPagina }), q, estado });
+async function listarCotizaciones(pool, query) {
+  const { pagina, tamanoPagina, q, estado, faltantes, cliente_id } = query;
+  const { filas, total } = await cotizacionesRepositorio.listar(pool, {
+    ...aLimites({ pagina, tamanoPagina }),
+    q,
+    estado,
+    clienteId: cliente_id,
+    conFaltantes: faltantes,
+  });
+  return { filas: filas.map(conFaltantes), total };
+}
+
+// Para mostrarla: con lo que le falta y los proyectos que la usan. La auditoría
+// y las versiones usan obtenerConItems, sin estos datos calculados.
+async function obtenerConFaltantes(pool, id) {
+  const cotizacion = await obtenerConItems(pool, id);
+  const fila = await cotizacionesRepositorio.obtenerFila(pool, id);
+  const proyectos = await cotizacionesRepositorio.listarProyectosQueLaUsan(pool, id);
+  return {
+    ...cotizacion,
+    cliente_nombre: fila.cliente_nombre,
+    asesor_nombre: fila.asesor_nombre,
+    faltantes: faltantesDe(fila),
+    proyectos,
+  };
 }
 
 // opciones.comoVersion: una nueva versión corrige la cotización en cualquier
@@ -139,6 +180,13 @@ async function cambiarEstadoCotizacion(pool, id, estadoDestino, usuarioId) {
   // es decidir sobre ella.
   if (anterior.estado === ESTADOS.APROBACION) {
     await exigirPermiso(pool, usuarioId, "aprobar_cotizacion");
+  }
+  if (estadoDestino === ESTADOS.ENVIADA) {
+    const fila = await cotizacionesRepositorio.obtenerFila(pool, id);
+    const faltantes = faltantesDe(fila, estadoDestino);
+    if (faltantes.length > 0) {
+      throw new ErrorDatosIncompletos(faltantes);
+    }
   }
 
   await cotizacionesRepositorio.actualizarEstado(pool, id, estadoDestino);
@@ -198,6 +246,7 @@ module.exports = {
   crearCotizacion,
   crearVersionCotizacion,
   obtenerConItems,
+  obtenerConFaltantes,
   listarCotizaciones,
   actualizarCotizacion,
   cambiarEstadoCotizacion,

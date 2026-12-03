@@ -15,6 +15,26 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
 - Flujos de aprobación como máquina de estados explícita.
   Ejemplo de referencia: `src/dominio/estadoProyecto.js`.
 - Validación de entrada con Zod en cada endpoint. Nunca confiar en el frontend.
+- "Hoy" es el día de Colombia, no el del servidor (staging y producción corren en UTC). En SQL se
+  usa `HOY_COLOMBIA_SQL` y en JavaScript `hoyEnColombia()`, los dos de
+  `src/dominio/fechaColombia.js`. Nunca `CURDATE()` ni `new Date()` para saber qué día es.
+- Proyecto activo = ni `cerrado` ni `cancelado` (`esActivo` en `src/dominio/estadoProyecto.js`).
+  Los documentos nuevos, o los que cambian de proyecto, solo se ligan a un proyecto activo
+  (`exigirProyectoActivo` en `src/servicios/coherenciaProyecto.js`); editar los demás datos de uno
+  ya cerrado sí se puede. Los selectores de los formularios piden `GET /proyectos?activos=1` (más
+  `incluir=<id>` con el proyecto actual del documento). Un proyecto pasa a `cerrado` solo con todas
+  sus actividades completadas; cancelar se puede con pendientes.
+- Datos obligatorios de cliente y cotización: `src/dominio/datosObligatorios.js` es la única fuente
+  (dato, cómo afecta que falte y a quién). La API los devuelve en `faltantes` (listas y detalle) y
+  el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
+  vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
+- Liberación del expediente de diseño: `src/dominio/liberacionExpediente.js` es la única fuente (los
+  9 puntos, los datos de cada registro, cómo afecta que falten, qué hace el ERP al completarlos y a
+  quién afecta). La usan el bloqueo, la lista, la ficha y el Resumen de Diseño; la API la devuelve
+  en `pasos` y `faltantes`. Con faltantes solo se bloquea `aprobado` (409,
+  `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
+  expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
+  solo lectura. Modelo y serial ya guardados no se vacían.
 
 ## Pruebas (no negociable)
 
@@ -90,11 +110,25 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
 - El código que corre al cargar un script (fuera de funciones) no puede usar nombres de un
   script que carga después: da ReferenceError. Si hace falta, se envuelve en una función o se
   espera a `DOMContentLoaded`.
+- Lista de Proyectos: una fila compacta por proyecto (`proyectosTarjetas.js`) que se expande en un
+  panel editable (`proyectosDetalle.js`). Solo hay un panel abierto a la vez porque usa los mismos
+  `id` de campo que la ficha. El formulario de datos y el cambio de fase son los de la ficha
+  (`formularioDatosProyecto` y `bloqueFaseProyecto`, en `proyectos.js`).
+- Clientes, Cotizaciones y Expedientes de diseño usan la misma fila (`clientesLista.js`,
+  `cotizacionesLista.js`, `expedientesLista.js`), con los formularios de su ficha. El panel del
+  expediente usa el expediente guiado (`expedienteGuiado.js`) en versión compacta. Lo común a las tres listas (abrir y cerrar, una a la vez, cambios sin
+  guardar) está en `filasExpandibles.js`, y el bloque "Falta por completar", en `datosFaltantes.js`;
+  los dos cargan antes que las listas.
 - Las pestañas de un módulo (`SECCIONES_POR_MODULO` en `nucleo.js`) pueden pedir un `permiso`.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
+- Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con
+  sesión, igual que editar el proyecto). Reciben los avisos de las actividades sin responsable de su
+  etapa, además del responsable del proyecto. Esas actividades les aparecen en "Actividades
+  pendientes", el proyecto les aparece en su inicio, y reciben un aviso cuando el proyecto entra a su
+  etapa. Se muestran en la pestaña Actividades de la ficha y en Resumen por etapa.
 
 ## Pendientes conocidos (no asumir que ya existen)
 

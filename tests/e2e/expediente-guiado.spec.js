@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
+const { DATOS_CLIENTE } = require("../helpers/cliente");
 
 test("el expediente se llena por pasos, con listas, criterio automático y lo que falta para liberar", async ({
   page,
@@ -19,6 +20,7 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
     nombre_razon_social: `E2E Expediente Cliente ${sufijo}`,
     tipo_identificacion: "NIT",
     numero_identificacion: `E2E-EXP-${sufijo}`,
+    ...DATOS_CLIENTE,
   });
   const { proyecto } = await crear("/proyectos", {
     cliente_id: cliente.id,
@@ -38,24 +40,35 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   await expect(siguiente).toContainText("Registrar los requisitos de entrada");
   await expect(page.locator(".exp-lateral")).toContainText(`${proyecto.codigo_pry}`);
 
-  // Paso 1: requisito con fuente de una lista
+  // Paso 1: requisito con fuente de una lista; lo que le falta se marca en la tabla
   await page.fill("#requisitos-entrada__requisito", "Caudal 5 L/s");
   await page.selectOption("#requisitos-entrada__fuente", "cliente");
   await page.fill("#requisitos-entrada__criterio_aceptacion", "Caudal ≥ 5 L/s por 30 min");
   await page.click('button:has-text("Agregar requisito")');
-  await expect(page.locator(".exp-lateral .check")).toContainText("Requisitos de entrada (1)");
-  await expect(page.locator(".tabla-items")).toContainText("Cliente");
+  const centro = page.locator(".exp-centro");
+  await expect(centro.locator(".tabla-items")).toContainText("Cliente");
+  await expect(centro.locator("td.celda-falta")).toHaveCount(2); // evidencia y cumple
+  const faltan = page.getByRole("region", { name: "Falta por completar" });
+  await expect(faltan).toContainText("Evidencia (requisito)");
 
   // Paso de verificación: el requisito se elige y su criterio se trae solo
   await pasos.getByRole("button", { name: /Paso 5: Verificaciones/ }).click();
   await expect(page.locator("#verificaciones__criterio")).toHaveValue("Caudal ≥ 5 L/s por 30 min");
   await page.selectOption("#verificaciones__metodo", "ensayo");
   await page.selectOption("#verificaciones__resultado", "conforme");
+  await page.fill("#verificaciones__evidencia", "Registro de ensayo 1");
   await page.click('button:has-text("Agregar verificación")');
-  await expect(page.locator(".exp-lateral .check")).toContainText(
-    "1 de 1 requisitos verificados conformes"
-  );
-  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(3); // requisitos, verificación, cambios
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(2); // verificación y cambios
+
+  // "Completar" abre el requisito en edición, en el dato que falta
+  await faltan.getByRole("button", { name: "Completar Evidencia (requisito)" }).click();
+  const evidencia = centro.locator("tbody input[name=evidencia]");
+  await expect(evidencia).toBeFocused();
+  await evidencia.fill("Acta del cliente");
+  await centro.locator("tbody select[name=cumple]").selectOption("si");
+  await centro.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(faltan).not.toContainText("(requisito)");
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(3); // y requisitos
 
   // Riesgo con nivel calculado
   await pasos.getByRole("button", { name: /Paso 4: Riesgos/ }).click();
@@ -63,11 +76,11 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   await page.selectOption("#riesgos-diseno__severidad", "4");
   await page.selectOption("#riesgos-diseno__probabilidad", "3");
   await page.click('button:has-text("Agregar riesgo")');
-  await expect(page.locator(".tabla-items")).toContainText("12 · Alto");
+  await expect(centro.locator(".tabla-items")).toContainText("12 · Alto");
 
-  // Liberación: avisa lo que falta, sin bloquear
+  // Liberación: con faltantes no se aprueba, pero sí se puede decidir otra cosa
   await pasos.getByRole("button", { name: /Paso 9: Liberación/ }).click();
-  await expect(page.locator(".exp-centro")).toContainText("Se puede liberar igual");
+  await expect(centro).toContainText("no se puede aprobar");
   await expect(page.locator("#nuevo_estado")).toBeVisible();
 
   await page.screenshot({ path: "test-results/expediente-guiado.png", fullPage: true });

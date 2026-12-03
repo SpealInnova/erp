@@ -12,10 +12,12 @@ const proyectoDocumentosRepositorio = require("../repositorios/proyectoDocumento
 const { ErrorEliminacionBloqueada } = require("../dominio/erroresVersiones");
 const proyectoActividadesServicio = require("./proyectoActividades");
 const notificacionesServicio = require("./notificaciones");
+const faseResponsables = require("./proyectoFaseResponsables");
 const transiciones = require("./transiciones");
 const archivosDrive = require("./archivosDrive");
 const { formatearCodigoPry } = require("../dominio/codigoProyecto");
-const { transicionar, ESTADOS } = require("../dominio/estadoProyecto");
+const { transicionar, ESTADOS, TEXTO_ESTADO } = require("../dominio/estadoProyecto");
+const proyectoActividadesRepositorio = require("../repositorios/proyectoActividadesRepositorio");
 const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
 const {
   ErrorProyectoNoEncontrado,
@@ -24,6 +26,7 @@ const {
   ErrorCotizacionInvalida,
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
+  ErrorActividadesPendientes,
 } = require("../dominio/erroresProyectos");
 
 const TABLA = "proyectos";
@@ -115,8 +118,16 @@ async function obtenerProyectoConResumen(pool, id) {
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
-async function listarProyectos(pool, { pagina, tamanoPagina, q, estado }) {
-  return proyectosRepositorio.listar(pool, { ...aLimites({ pagina, tamanoPagina }), q, estado });
+async function listarProyectos(pool, query) {
+  const { pagina, tamanoPagina, q, estado, activos, incluir, cliente_id } = query;
+  return proyectosRepositorio.listar(pool, {
+    ...aLimites({ pagina, tamanoPagina }),
+    q,
+    estado,
+    soloActivos: activos,
+    incluir,
+    clienteId: cliente_id,
+  });
 }
 
 async function actualizarProyecto(pool, id, datos, usuarioId) {
@@ -160,11 +171,33 @@ async function actualizarProyecto(pool, id, datos, usuarioId) {
   return actualizado;
 }
 
+// Cerrar exige todas las actividades completadas; las que no aplican se
+// quitan del Gantt. Cancelar sí se puede con pendientes.
+async function exigirActividadesCompletas(pool, proyecto) {
+  const pendientes = await proyectoActividadesRepositorio.contarSinCompletarPorFase(
+    pool,
+    proyecto.id
+  );
+  const total = Object.values(pendientes).reduce((suma, n) => suma + n, 0);
+  if (total === 0) return;
+  const detalle = Object.values(ESTADOS)
+    .filter((fase) => pendientes[fase])
+    .map((fase) => `${TEXTO_ESTADO[fase]} ${pendientes[fase]}`)
+    .join(", ");
+  throw new ErrorActividadesPendientes(
+    `No se puede cerrar ${proyecto.codigo_pry}: ${total === 1 ? "falta 1 actividad" : `faltan ${total} actividades`} por completar (${detalle}). Complétalas o quita las que no apliquen.`,
+    pendientes
+  );
+}
+
 async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observacion) {
   const anterior = await obtenerProyecto(pool, id);
   transicionar(anterior.estado, estadoDestino);
   if (estadoDestino === ESTADOS.CANCELADO) {
     await exigirPermiso(pool, usuarioId, "cancelar_proyecto");
+  }
+  if (estadoDestino === ESTADOS.CERRADO) {
+    await exigirActividadesCompletas(pool, anterior);
   }
 
   await proyectosRepositorio.actualizarEstado(pool, id, estadoDestino);
@@ -196,6 +229,10 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
     mensaje: `El proyecto ${actualizado.codigo_pry} cambió de fase a "${estadoDestino}".`,
     enlace: `#/proyectos/${id}`,
     enviarCorreo: true,
+  });
+  // y a los responsables de la etapa a la que entra (menos al del proyecto)
+  await faseResponsables.avisarEntradaAEtapa(pool, actualizado, estadoDestino, {
+    excepto: [actualizado.responsable_id],
   });
 
   return actualizado;

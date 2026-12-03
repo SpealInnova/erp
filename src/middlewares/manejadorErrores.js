@@ -17,6 +17,7 @@ const {
   ErrorCotizacionInvalida,
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
+  ErrorActividadesPendientes,
 } = require("../dominio/erroresProyectos");
 const { ErrorTransicionInvalida } = require("../dominio/erroresEstado");
 const { ErrorActividadNoEncontrada } = require("../dominio/erroresProyectoActividades");
@@ -26,6 +27,7 @@ const {
   ErrorAsesorNoExiste,
   ErrorCotizacionNoEditable,
   ErrorItemsVacios,
+  ErrorDatosIncompletos,
 } = require("../dominio/erroresCotizaciones");
 const { ErrorProveedorNoEncontrado, ErrorNitDuplicado } = require("../dominio/erroresProveedores");
 const {
@@ -48,6 +50,7 @@ const {
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorNumeroSerieDuplicado,
+  ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
@@ -62,6 +65,7 @@ const {
   ErrorEquipoNoExiste,
   ErrorClienteNoExiste: ErrorClienteNoExisteReporte,
   ErrorProyectoNoExiste: ErrorProyectoNoExisteReporte,
+  ErrorTecnicoInvalido,
 } = require("../dominio/erroresReportesServicioTecnico");
 const { ErrorParametroNoEncontrado } = require("../dominio/erroresParametrosMedidos");
 const {
@@ -82,6 +86,11 @@ const {
   ErrorMiembroNoEncontrado,
   ErrorUsuarioInvalido,
 } = require("../dominio/erroresProyectoEquipo");
+const {
+  ErrorResponsableYaAsignado,
+  ErrorResponsableEtapaNoEncontrado,
+  ErrorResponsableEtapaInvalido,
+} = require("../dominio/erroresFaseResponsables");
 const {
   ErrorActaEntregaNoEncontrada,
   ErrorProyectoNoExiste: ErrorProyectoNoExisteActaEntrega,
@@ -146,6 +155,9 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorCodigoPryDuplicado) {
     return res.status(409).json({ error: error.message });
   }
+  if (error instanceof ErrorActividadesPendientes) {
+    return res.status(409).json({ error: error.message, pendientes: error.pendientes });
+  }
   if (error instanceof ErrorPasswordInvalida) {
     // 403, no 401: el 401 en el frontend fuerza cierre de sesión global y aquí
     // el usuario sigue autenticado, solo falló la confirmación de contraseña.
@@ -183,6 +195,9 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorCotizacionNoEditable) {
     return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorDatosIncompletos) {
+    return res.status(409).json({ error: error.message, faltantes: error.faltantes });
   }
   if (error instanceof ErrorProveedorNoEncontrado) {
     return res.status(404).json({ error: error.message });
@@ -230,6 +245,9 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorNumeroSerieDuplicado) {
     return res.status(409).json({ error: error.message });
   }
+  if (error instanceof ErrorExpedienteIncompleto) {
+    return res.status(409).json({ error: error.message, faltantes: error.faltantes });
+  }
   if (error instanceof ErrorRequisitoNoEncontrado || error instanceof ErrorSalidaNoEncontrada) {
     return res.status(404).json({ error: error.message });
   }
@@ -253,7 +271,8 @@ function manejadorErrores(error, req, res, next) {
   if (
     error instanceof ErrorEquipoNoExiste ||
     error instanceof ErrorClienteNoExisteReporte ||
-    error instanceof ErrorProyectoNoExisteReporte
+    error instanceof ErrorProyectoNoExisteReporte ||
+    error instanceof ErrorTecnicoInvalido
   ) {
     return res.status(400).json({ error: error.message });
   }
@@ -319,6 +338,15 @@ function manejadorErrores(error, req, res, next) {
     return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorUsuarioInvalido) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorResponsableEtapaNoEncontrado) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorResponsableYaAsignado) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorResponsableEtapaInvalido) {
     return res.status(400).json({ error: error.message });
   }
 
