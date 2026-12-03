@@ -58,9 +58,9 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
 - `develop` → sin sitio publicado. erp-dev.soluctiasas.com y su BD se eliminaron el 2026-11-13
   para liberar espacio en la cuenta de soluctiasas.com (también aloja producción). Se prueba en
   local (Docker + Jest + Playwright) y en CI; la revisión visual se hace en `staging`.
-- `staging` → erp-test.speal-pad.com (pruebas — app en la cuenta de Hostinger de speal-pad.com,
-  BD sigue en la cuenta de soluctiasas.com, conexión remota con la IP del sitio en la whitelist
-  de Remote MySQL)
+- `staging` → erp-test.speal-pad.com (pruebas — app y BD en la cuenta de Hostinger de
+  speal-pad.com, `DB_HOST=localhost`; desde 2026-12-03, antes la BD estaba en la cuenta de
+  soluctiasas.com). Las variables de entorno se configuran en la plataforma: la app no lee `.env`.
 - `main` → erp.soluctiasas.com (producción)
 
 Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción entre entornos es

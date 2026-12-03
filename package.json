@@ -14,7 +14,11 @@
     "format": "prettier --write .",
     "autorizar-gmail": "node scripts/autorizar-gmail.js",
     "revisar:staging": "node scripts/revisar-sitio.js https://erp-test.speal-pad.com",
-    "revisar:produccion": "node scripts/revisar-sitio.js https://erp.soluctiasas.com"
+    "revisar:produccion": "node scripts/revisar-sitio.js https://erp.soluctiasas.com",
+    "auditar": "node scripts/auditar-desconexiones.js",
+    "escenario": "node scripts/escenario-evaluacion.js",
+    "volumen": "node scripts/carga-volumen.js",
+    "rendimiento": "node scripts/medir-rendimiento.js"
   },
   "engines": {
     "node": ">=18"

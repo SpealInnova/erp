@@ -454,4 +454,4 @@ function resumirFaltantes(faltantes) {
   return [...porPaso].map(([titulo, n]) => `${titulo} (${n})`).join(", ");
 }
 
-module.exports = { evaluarExpediente, resumirFaltantes, EFECTOS_AL_COMPLETAR };
+module.exports = { evaluarExpediente, resumirFaltantes, EFECTOS_AL_COMPLETAR, normal, esConforme };

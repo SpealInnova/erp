@@ -1,0 +1,466 @@
+const { crearPool } = require("../../src/config/db");
+const { auditar } = require("../../scripts/auditar-desconexiones");
+const { conectar, esSoloLectura } = require("../../scripts/desconexiones/lectura");
+const { sufijoUnico } = require("../helpers/unico");
+
+// El auditor (Fase 0): cada desconexión armada a propósito aparece en su indicador, y un
+// proyecto con todo en regla no aparece en ninguno.
+describe("auditor de desconexiones", () => {
+  const s = sufijoUnico();
+  const creados = []; // [tabla, id] para borrar al final, en orden inverso
+  const dias = (n) => new Date(Date.now() + n * 864e5);
+  let pool;
+  let medicion;
+
+  async function insertar(tabla, fila) {
+    const [r] = await pool.query(`INSERT INTO ${tabla} SET ?`, fila);
+    creados.push([tabla, r.insertId]);
+    return r.insertId;
+  }
+  const leer = async (sql, parametros) => {
+    if (!esSoloLectura(sql)) throw new Error(`no es de lectura: ${sql}`);
+    const [filas] = await pool.query(sql, parametros);
+    return filas;
+  };
+  const indicador = (id) =>
+    medicion.desconexiones.flatMap((d) => d.indicadores).find((i) => i.id === id);
+
+  // Códigos de cada caso
+  const C = {
+    pryS: `PRY-S-${s}`,
+    cotS: `COT-S-${s}`,
+    reqS: `REQ-S-${s}`,
+    ocS: `OC-S-${s}`,
+    expS: `EXP-S-${s}`,
+    actaS: `ACE-S-${s}`,
+    cierreS: `ACS-S-${s}`,
+    snS: `SN-S-${s}`,
+    pryF1: `PRY-F1-${s}`,
+    pryF2: `PRY-F2-${s}`,
+    cotF2: `COT-F2-${s}`,
+    cotSuelta: `COT-SU-${s}`,
+    expF2: `EXP-F2-${s}`,
+    reqF2: `REQ-F2-${s}`,
+    ocF2a: `OC-F2A-${s}`,
+    ocF2b: `OC-F2B-${s}`,
+    pryF3: `PRY-F3-${s}`,
+    reqF3: `REQ-F3-${s}`,
+    snF3: `SN-F3-${s}`,
+    actaF3: `ACE-F3-${s}`,
+    cierreF3: `ACS-F3-${s}`,
+    rstF3: `RST-F3-${s}`,
+    pryF4: `PRY-F4-${s}`,
+    expF4: `EXP-F4-${s}`,
+    reqF4: `REQ-F4-${s}`,
+    ocF4: `OC-F4-${s}`,
+    pryF5: `PRY-F5-${s}`,
+    reqF5: `REQ-F5-${s}`,
+    pryF6: `PRY-F6-${s}`,
+  };
+
+  beforeAll(async () => {
+    pool = crearPool();
+    const usuario = await insertar("usuarios", {
+      nombre: "Auditoría Prueba",
+      correo: `auditoria-${s}@speal.test`,
+      password_hash: "x",
+      rol: "admin",
+    });
+    const cliente = await insertar("clientes", {
+      nombre_razon_social: `Cliente auditoría ${s}`,
+      tipo_identificacion: "NIT",
+      numero_identificacion: `AUD-${s}`,
+    });
+    const proveedor = await insertar("proveedores", {
+      nit_cc: `PROV-${s}`,
+      razon_social: `Proveedor auditoría ${s}`,
+      tipo_persona: "juridica",
+      origen: "nacional",
+      clasificacion: "productos",
+    });
+    const proyecto = (codigo, datos = {}) =>
+      insertar("proyectos", {
+        codigo_pry: codigo,
+        cliente_id: cliente,
+        nombre_proyecto: codigo,
+        responsable_id: usuario,
+        ...datos,
+      });
+    const cotizacion = async (numero, estado, item) => {
+      const id = await insertar("cotizaciones", {
+        numero_cotizacion: numero,
+        cliente_id: cliente,
+        asesor_comercial_id: usuario,
+        estado,
+      });
+      await insertar("cotizacion_items", {
+        cotizacion_id: id,
+        descripcion: item,
+        cantidad: 1,
+        valor_unitario: 10000,
+        descuento_porcentaje: 0,
+        iva_porcentaje: 19,
+      });
+      return id;
+    };
+    const requisicion = async (numero, proyectoId, datos = {}, items = []) => {
+      const id = await insertar("requisiciones", {
+        numero_requisicion: numero,
+        proyecto_id: proyectoId,
+        solicitante_id: usuario,
+        procedencia: "nacional",
+        ...datos,
+      });
+      for (const descripcion of items) {
+        await insertar("requisicion_items", {
+          requisicion_id: id,
+          descripcion,
+          cantidad: 1,
+          unidad: "und",
+        });
+      }
+      return id;
+    };
+    const orden = async (numero, requisicionId, estado, descripcion, precio) => {
+      const id = await insertar("ordenes_compra", {
+        numero_oc: numero,
+        requisicion_id: requisicionId,
+        proveedor_id: proveedor,
+        estado,
+      });
+      await insertar("orden_compra_items", {
+        orden_compra_id: id,
+        descripcion,
+        cantidad: 1,
+        precio_unitario: precio,
+      });
+      return id;
+    };
+    const expediente = (codigo, proyectoId, datos = {}) =>
+      insertar("expedientes_diseno", {
+        codigo_expediente: codigo,
+        proyecto_id: proyectoId,
+        producto_nombre: "Planta PSA",
+        responsable_diseno_id: usuario,
+        ...datos,
+      });
+    const liberadoEl = (expedienteId, fecha) =>
+      insertar("auditoria", {
+        tabla: "expedientes_diseno",
+        registro_id: expedienteId,
+        accion: "actualizar",
+        usuario_id: usuario,
+        datos_nuevos: JSON.stringify({ estado_liberacion: "aprobado" }),
+        creado_en: fecha,
+      });
+    const acta = (numero, proyectoId) =>
+      insertar("actas_entrega_equipos", {
+        numero_acta: numero,
+        proyecto_id: proyectoId,
+        cliente_id: cliente,
+        objeto: "Entrega",
+        entregante_id: usuario,
+        receptor_nombre: "Receptor",
+        fecha_elaboracion: dias(0),
+      });
+    const cierre = (numero, proyectoId, actaId) =>
+      insertar("actas_cierre_satisfaccion", {
+        numero_acta: numero,
+        proyecto_id: proyectoId,
+        cliente_id: cliente,
+        acta_entrega_id: actaId,
+        tipo_entrega: "venta",
+        tipo_documento_referencia: "orden_compra",
+        objeto: "Cierre",
+        responsable_entrega_id: usuario,
+        receptor_cliente_nombre: "Receptor",
+        fecha_elaboracion: dias(0),
+      });
+
+    // S: todo en regla, en Seguimiento
+    const cotS = await cotizacion(C.cotS, "aceptada", "Planta PSA 30 Nm3/h");
+    const pryS = await proyecto(C.pryS, {
+      cotizacion_id: cotS,
+      presupuesto_estimado: 10000,
+      estado: "seguimiento",
+    });
+    const expS = await expediente(C.expS, pryS, {
+      modelo: `M-${s}`,
+      numero_serie: C.snS,
+      estado_liberacion: "aprobado",
+    });
+    await liberadoEl(expS, dias(-2));
+    await insertar("requisitos_entrada", { expediente_id: expS, requisito: "Caudal mínimo" });
+    await insertar("verificaciones", {
+      expediente_id: expS,
+      requisito_verificado: "caudal minimo",
+    });
+    await insertar("validaciones", {
+      expediente_id: expS,
+      aspecto_validado: "Uso",
+      resultado: "Conforme",
+    });
+    await insertar("transferencias", {
+      expediente_id: expS,
+      elemento_transferido: "Planos",
+      area_receptora: `Área única ${s}`,
+      responsable_id: usuario,
+    });
+    const reqS = await requisicion(
+      C.reqS,
+      pryS,
+      { created_at: dias(-1), estado: "convertida_oc" },
+      ["Válvula de alivio"]
+    );
+    await orden(C.ocS, reqS, "aprobada_pte_pago", "Válvula de alivio", 5000);
+    await insertar("equipos", {
+      numero_serie: C.snS,
+      cliente_id: cliente,
+      proyecto_id: pryS,
+      expediente_id: expS,
+      descripcion: "Planta PSA",
+      origen: "expediente",
+    });
+    const actaS = await acta(C.actaS, pryS);
+    await insertar("acta_entrega_items", {
+      acta_id: actaS,
+      descripcion_equipo: "Planta PSA 30",
+      cantidad: 1,
+      numero_serie: C.snS,
+      expediente_id: expS,
+      cumple: "si",
+    });
+    await cierre(C.cierreS, pryS, actaS);
+    await insertar("proyecto_actividades", {
+      proyecto_id: pryS,
+      fase: "diseno",
+      categoria: "Requisición",
+      descripcion: "Crear requisición de materiales",
+      estado: "completada",
+    });
+
+    // F1: en Seguimiento sin ningún documento
+    const pryF1 = await proyecto(C.pryF1, { estado: "seguimiento" });
+    await insertar("proyecto_actividades", {
+      proyecto_id: pryF1,
+      fase: "diseno",
+      categoria: "Requisición",
+      descripcion: "Crear requisición de materiales",
+      estado: "completada",
+    });
+    await insertar("proyecto_actividades", {
+      proyecto_id: pryF1,
+      fase: "seguimiento",
+      categoria: "Cliente",
+      descripcion: "Cerrar seguimiento con cliente",
+      estado: "pendiente",
+    });
+
+    // F2: diseño repetido, compras sin liberar y que no coinciden, costos, nombres
+    await cotizacion(C.cotSuelta, "aceptada", "Planta PSA");
+    const cotF2 = await cotizacion(C.cotF2, "aceptada", "Servicio de ingeniería");
+    const pryF2 = await proyecto(C.pryF2, {
+      cotizacion_id: cotF2,
+      presupuesto_estimado: 5000,
+      estado: "planeacion",
+    });
+    const expF2 = await expediente(C.expF2, pryF2, { modelo: `m-${s} ` });
+    await insertar("requisitos_entrada", { expediente_id: expF2, requisito: "Presión de salida" });
+    await insertar("verificaciones", { expediente_id: expF2, requisito_verificado: "Caudal" });
+    for (const area of ["Compras", "compras ", ""]) {
+      await insertar("transferencias", {
+        expediente_id: expF2,
+        elemento_transferido: "BOM",
+        area_receptora: area,
+        responsable_id: usuario,
+      });
+    }
+    const reqF2 = await requisicion(C.reqF2, pryF2, {}, ["Válvula de bola"]);
+    await orden(C.ocF2a, reqF2, "pte_aprobar", "Válvula esfera", 6000);
+    await orden(C.ocF2b, reqF2, "aprobada_pte_pago", "Válvula de bola", 100);
+    await insertar("cambios_diseno", {
+      expediente_id: expF2,
+      numero: 1,
+      estado: "aprobado",
+      aprobado_en: dias(1),
+    });
+    await insertar("proyecto_actividades", {
+      proyecto_id: pryF2,
+      fase: "diseno",
+      categoria: "Requisición",
+      descripcion: "Crear requisición de materiales",
+      estado: "pendiente",
+    });
+
+    // F3: equipo sin expediente, entrega con seriales malos, reporte en otro proyecto
+    const pryF3 = await proyecto(C.pryF3, { estado: "planeacion" });
+    await requisicion(C.reqF3, pryF3, { estado: "convertida_oc" });
+    await insertar("equipos", {
+      numero_serie: C.snF3,
+      cliente_id: cliente,
+      proyecto_id: pryF3,
+      descripcion: "Equipo histórico",
+      origen: "historico",
+    });
+    const actaF3 = await acta(C.actaF3, pryF3);
+    for (const numero_serie of [`SN-NO-EXISTE-${s}`, ""]) {
+      await insertar("acta_entrega_items", {
+        acta_id: actaF3,
+        descripcion_equipo: "Accesorio",
+        cantidad: 1,
+        numero_serie,
+        cumple: "si",
+      });
+    }
+    await cierre(C.cierreF3, pryF3, null);
+    await insertar("reportes_servicio_tecnico", {
+      numero_reporte: C.rstF3,
+      equipo_numero_serie: C.snF3,
+      cliente_id: cliente,
+      proyecto_id: pryS,
+      tipo_servicio: "asistencia",
+      tecnico_responsable_id: usuario,
+    });
+    await insertar("proyecto_equipo", {
+      proyecto_id: pryF3,
+      usuario_id: usuario,
+      rol_en_proyecto: "Apoyo",
+    });
+    C.tarea = `TAREA-${await insertar("tareas", {
+      titulo: "Suelta",
+      responsable_id: usuario,
+      created_by: usuario,
+    })}`;
+
+    // F4: requisición antes de liberar; liberado sin serial; gasto sin presupuesto
+    const pryF4 = await proyecto(C.pryF4, { estado: "planeacion" });
+    const expF4 = await expediente(C.expF4, pryF4, { estado_liberacion: "aprobado" });
+    await liberadoEl(expF4, dias(-1));
+    const reqF4 = await requisicion(C.reqF4, pryF4, { created_at: dias(-3) }, ["Tamiz"]);
+    await orden(C.ocF4, reqF4, "paga", "Tamiz", 700);
+
+    // F5: requisición viva de un proyecto eliminado; F6: proyecto de un cliente eliminado
+    const pryF5 = await proyecto(C.pryF5, { estado: "planeacion" });
+    await requisicion(C.reqF5, pryF5);
+    await pool.query("UPDATE proyectos SET deleted_at = NOW() WHERE id = ?", [pryF5]);
+    const clienteBorrado = await insertar("clientes", {
+      nombre_razon_social: `Cliente borrado ${s}`,
+      tipo_identificacion: "NIT",
+      numero_identificacion: `AUD-B-${s}`,
+      deleted_at: new Date(),
+    });
+    await insertar("proyectos", {
+      codigo_pry: C.pryF6,
+      cliente_id: clienteBorrado,
+      nombre_proyecto: C.pryF6,
+      responsable_id: usuario,
+    });
+
+    medicion = await auditar(leer);
+  });
+
+  afterAll(async () => {
+    for (const [tabla, id] of creados.reverse()) {
+      await pool.query(`DELETE FROM ${tabla} WHERE id = ?`, [id]);
+    }
+    await pool.end();
+  });
+
+  test.each([
+    ["D1.a", "cotSuelta"],
+    ["D1.b", "pryF1"],
+    ["D1.c", "pryF1"],
+    ["D1.d", "pryF2"],
+    ["D2.a", "expF2"],
+    ["D3.a", "reqF2"],
+    ["D3.b", "reqF4"],
+    ["D4.a", "ocF2a"],
+    ["D4.b", "reqF3"],
+    ["D4.c", "reqF2"],
+    ["D5.a", "pryF2"],
+    ["D5.b", "pryF2"],
+    ["D5.c", "pryF4"],
+    ["D6.a", "expF2"],
+    ["D6.b", "snF3"],
+    ["D6.c", "expF4"],
+    ["D7.a", "expF2"],
+    ["D8.a", "expF2"],
+    ["D9.a", "expF2"],
+    ["D9.b", "expF2"],
+    ["D10.a", "actaF3"],
+    ["D10.b", "actaF3"],
+    ["D10.c", "cierreF3"],
+    ["D11.a", "rstF3"],
+    ["D12.a", "pryF1"],
+    ["D12.b", "pryF1"],
+    ["D12.c", "pryF1"],
+    ["D12.d", "pryF1"],
+    ["D12.e", "pryF1"],
+    ["D12.f", "pryF1"],
+    ["D12.g", "pryF1"],
+    ["D14.a", "pryF3"],
+    ["D14.b", "tarea"],
+    ["D14.c", "pryF1"],
+    ["D15.a", "reqF5"],
+    ["D15.b", "pryF6"],
+  ])("%s detecta el caso armado (%s)", (id, caso) => {
+    expect(indicador(id).casos).toContain(C[caso]);
+  });
+
+  test("actividades: completada sin documento y documento sin marcar", () => {
+    expect(indicador("D13.a").casos).toContain(`${C.pryF1} · Crear requisición de materiales`);
+    expect(indicador("D13.b").casos).toContain(`${C.pryF2} · Crear requisición de materiales`);
+  });
+
+  test("el proyecto en regla no aparece en ningún indicador", () => {
+    const delSano = Object.entries(C)
+      .filter(([k]) => k.endsWith("S"))
+      .map(([, v]) => v);
+    medicion.desconexiones
+      .flatMap((d) => d.indicadores)
+      .filter((i) => !i.estructural)
+      .forEach((i) => {
+        const encontrados = i.casos.filter((c) => delSano.some((x) => String(c).startsWith(x)));
+        expect({ id: i.id, encontrados }).toEqual({ id: i.id, encontrados: [] });
+      });
+  });
+
+  test("los indicadores estructurales cuentan todo y no suman casos", () => {
+    const d4 = medicion.desconexiones.find((d) => d.clave === "D4");
+    expect(indicador("D4.d").estructural).toBe(true);
+    expect(d4.casos).toBe(
+      d4.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
+    );
+    expect(medicion.registros.proyectos).toBeGreaterThan(0);
+  });
+});
+
+describe("el auditor solo lee", () => {
+  test.each([
+    ["SELECT 1", true],
+    ["  -- comentario\nselect id, updated_at, created_at FROM proyectos", true],
+    ["WITH x AS (SELECT 1) SELECT * FROM x", true],
+    ["SELECT 1;", true],
+    ["SELECT 1; DELETE FROM proyectos", false],
+    ["DELETE FROM proyectos", false],
+    ["UPDATE proyectos SET estado = 'x'", false],
+    ["INSERT INTO proyectos SET ?", false],
+    ["SELECT * FROM proyectos FOR UPDATE", true],
+    ["DROP TABLE proyectos", false],
+  ])("%s → %s", (sql, esperado) => {
+    expect(esSoloLectura(sql)).toBe(esperado);
+  });
+
+  test("la sesión local es de solo lectura: la base rechaza escribir", async () => {
+    const conexion = await conectar("local");
+    try {
+      await expect(conexion.leer("UPDATE proyectos SET estado = estado")).rejects.toThrow(
+        "solo ejecuta una sentencia SELECT"
+      );
+      const [fila] = await conexion.leer("SELECT @@session.transaction_read_only AS solo");
+      expect(Number(fila.solo)).toBe(1);
+    } finally {
+      await conexion.cerrar();
+    }
+  });
+});

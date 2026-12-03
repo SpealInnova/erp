@@ -126,6 +126,7 @@ module.exports = {
   crear,
   obtenerPorId,
   obtenerGastoReal,
+  gastoRealDe,
   listar,
   actualizar,
   actualizarEstado,
