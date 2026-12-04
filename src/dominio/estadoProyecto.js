@@ -53,6 +53,39 @@ function transicionar(estadoActual, estadoDestino) {
   return estadoDestino;
 }
 
+// Fases de trabajo en orden (sin las salidas cerrado y cancelado).
+const FASES_EN_ORDEN = [
+  ESTADOS.PROSPECTO,
+  ESTADOS.PLANEACION,
+  ESTADOS.DISENO,
+  ESTADOS.COMPRAS,
+  ESTADOS.PRODUCCION,
+  ESTADOS.CALIDAD_FAT,
+  ESTADOS.LOGISTICA,
+  ESTADOS.INSTALACION,
+  ESTADOS.SAT,
+  ESTADOS.SEGUIMIENTO,
+];
+
+// Devolver el proyecto a una fase anterior (con motivo, p. ej. una FAT fallida
+// vuelve a Producción). No desde cerrado ni cancelado.
+function puedeRetroceder(estadoActual, estadoDestino) {
+  const actual = FASES_EN_ORDEN.indexOf(estadoActual);
+  const destino = FASES_EN_ORDEN.indexOf(estadoDestino);
+  return actual > 0 && destino >= 0 && destino < actual;
+}
+
+function fasesAnteriores(estadoActual) {
+  const actual = FASES_EN_ORDEN.indexOf(estadoActual);
+  return actual > 0 ? FASES_EN_ORDEN.slice(0, actual) : [];
+}
+
+// La fase siguiente del flujo (null en seguimiento, cerrado y cancelado).
+function faseSiguiente(estadoActual) {
+  const actual = FASES_EN_ORDEN.indexOf(estadoActual);
+  return actual >= 0 && actual < FASES_EN_ORDEN.length - 1 ? FASES_EN_ORDEN[actual + 1] : null;
+}
+
 // Nombre de cada fase para mensajes y avisos (el mismo de la interfaz).
 const TEXTO_ESTADO = {
   [ESTADOS.PROSPECTO]: "Prospecto",
@@ -73,8 +106,12 @@ module.exports = {
   ESTADOS,
   ESTADOS_INACTIVOS,
   TEXTO_ESTADO,
+  FASES_EN_ORDEN,
   esActivo,
   puedeTransicionar,
   transicionar,
+  puedeRetroceder,
+  fasesAnteriores,
+  faseSiguiente,
   ErrorTransicionInvalida,
 };

@@ -1,5 +1,4 @@
 const repo = require("../repositorios/tiemposRepositorio");
-const transicionesRepositorio = require("../repositorios/transicionesRepositorio");
 const { segundosEnCurso } = require("./transiciones");
 const { ESTADOS } = require("../dominio/estadoProyecto");
 const { ESTADOS_TRABAJO } = require("../dominio/trabajo");
@@ -139,9 +138,9 @@ function resumirFases(tramos, planes, desde) {
 /* ---------- Actividades y tareas ---------- */
 
 // Medidas de un trabajo (actividad o tarea) a partir de sus fechas y de sus
-// transiciones de estado.
-function medir(item, transiciones, ahora) {
-  const hoy = hoyEnColombia(ahora);
+// transiciones de estado. `hoy` se pasa calculado: con miles de actividades,
+// calcularlo en cada una costaba más que todas las consultas del tablero.
+function medir(item, transiciones, ahora, hoy = hoyEnColombia(ahora)) {
   const finalizada = item.estado === ESTADOS_TRABAJO.COMPLETADA && Boolean(item.completada_en);
   const plan =
     item.fecha_inicio && item.fecha_fin ? diasEntre(item.fecha_inicio, item.fecha_fin) + 1 : null;
@@ -199,24 +198,16 @@ function porRegistro(transiciones) {
 
 async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new Date() } = {}) {
   const desde = desdePeriodo(periodo, ahora);
-  const [transProyectos, planes, actividades, tareas] = await Promise.all([
-    repo.transicionesDeProyectos(pool),
-    repo.planPorFase(pool),
-    repo.actividades(pool, desde),
-    repo.tareasFinalizadas(pool, desde),
-  ]);
-  const [transActividades, transTareas] = await Promise.all([
-    transicionesRepositorio.listarPorRegistros(
-      pool,
-      "actividad",
-      actividades.map((a) => a.id)
-    ),
-    transicionesRepositorio.listarPorRegistros(
-      pool,
-      "tarea",
-      tareas.map((t) => t.id)
-    ),
-  ]);
+  const hoy = hoyEnColombia(ahora);
+  const [transProyectos, planes, actividades, tareas, transActividades, transTareas] =
+    await Promise.all([
+      repo.transicionesDeProyectos(pool),
+      repo.planPorFase(pool),
+      repo.actividades(pool, desde),
+      repo.tareasFinalizadas(pool, desde),
+      repo.transicionesDeActividades(pool, desde),
+      repo.transicionesDeTareas(pool, desde),
+    ]);
 
   // Fases
   const mapaPlanes = new Map(
@@ -228,7 +219,7 @@ async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new
   const transPorActividad = porRegistro(transActividades);
   const medidas = actividades.map((a) => ({
     ...a,
-    ...medir(a, transPorActividad.get(a.id) || [], ahora),
+    ...medir(a, transPorActividad.get(a.id) || [], ahora, hoy),
   }));
   const categorias = [...agrupar(medidas, "categoria")]
     .map(([categoria, lista]) => ({ categoria, ...indicadores(lista) }))
@@ -260,7 +251,9 @@ async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new
   // Tareas fuera de proyectos
   const transPorTarea = porRegistro(transTareas);
   const resumenTareas = indicadores(
-    tareas.map((t) => medir({ ...t, estado: "completada" }, transPorTarea.get(t.id) || [], ahora))
+    tareas.map((t) =>
+      medir({ ...t, estado: "completada" }, transPorTarea.get(t.id) || [], ahora, hoy)
+    )
   );
 
   const general = indicadores(medidas);

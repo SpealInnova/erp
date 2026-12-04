@@ -17,6 +17,7 @@ const {
   ErrorOrdenCompraNoEditable,
   ErrorItemsVacios,
 } = require("../dominio/erroresOrdenesCompra");
+const proyectoActividades = require("./proyectoActividades");
 
 const TABLA = "ordenes_compra";
 const MAX_INTENTOS_CODIGO = 3;
@@ -81,6 +82,11 @@ async function crearOrdenCompra(pool, datos, usuarioId) {
     datosAnteriores: null,
     datosNuevos: orden,
   });
+
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  if (requisicion.proyecto_id) {
+    await proyectoActividades.sincronizarConDocumentos(pool, requisicion.proyecto_id, usuarioId);
+  }
 
   return orden;
 }

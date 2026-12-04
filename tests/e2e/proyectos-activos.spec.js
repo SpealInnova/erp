@@ -2,6 +2,8 @@ const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
+const { documentosHasta } = require("../helpers/fase");
+const { crearPool } = require("../../src/config/db");
 
 // Fases por las que pasa un proyecto hasta Seguimiento (la anterior a Cerrado).
 const HASTA_SEGUIMIENTO = [
@@ -67,7 +69,14 @@ test("los formularios no ofrecen proyectos cancelados", async ({ page }) => {
 test("un proyecto con actividades sin completar no se puede cerrar", async ({ page }) => {
   const { errores, nuevoProyecto, cambiarFase } = await prepararApi(page, "Cierre");
   const proyecto = await nuevoProyecto("Cierre");
-  // cada fase siembra sus actividades de plantilla, pendientes
+  // Cada fase exige su documento (src/dominio/requisitosDeFase.js): se crean los mínimos.
+  const pool = crearPool();
+  try {
+    await documentosHasta(pool, proyecto.id, "seguimiento");
+  } finally {
+    await pool.end();
+  }
+  // cada fase siembra sus actividades de plantilla; solo las ligadas a un documento se marcan solas
   for (const fase of HASTA_SEGUIMIENTO) await cambiarFase(proyecto.id, fase);
 
   await page.goto(`/inicio#/proyectos/${proyecto.id}`);

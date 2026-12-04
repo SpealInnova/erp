@@ -12,6 +12,7 @@ const {
   ErrorItemsVacios,
   ErrorNumeroRequisicionDuplicado,
 } = require("../dominio/erroresRequisiciones");
+const proyectoActividades = require("./proyectoActividades");
 
 const TABLA = "requisiciones";
 
@@ -57,6 +58,11 @@ async function crearRequisicion(pool, datos, usuarioId) {
     datosAnteriores: null,
     datosNuevos: requisicion,
   });
+
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  if (requisicion.proyecto_id) {
+    await proyectoActividades.sincronizarConDocumentos(pool, requisicion.proyecto_id, usuarioId);
+  }
 
   return requisicion;
 }

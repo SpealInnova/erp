@@ -59,6 +59,19 @@ module.exports = async function globalTeardown() {
       `DELETE FROM requisiciones WHERE proyecto_id IN (${proyectosE2E})`,
       parametrosE2E
     );
+    // Actas de entrega y de cierre de las pruebas (las crea tests/helpers/fase.js para
+    // poder avanzar de fase), con sus ítems.
+    for (const [items, acta] of [
+      ["acta_items_verificados", "actas_cierre_satisfaccion"],
+      ["acta_entrega_items", "actas_entrega_equipos"],
+    ]) {
+      await pool.query(
+        `DELETE FROM ${items} WHERE acta_id IN (
+           SELECT id FROM ${acta} WHERE proyecto_id IN (${proyectosE2E}))`,
+        parametrosE2E
+      );
+      await pool.query(`DELETE FROM ${acta} WHERE proyecto_id IN (${proyectosE2E})`, parametrosE2E);
+    }
     // Equipos y reportes de servicio de las pruebas (dependen de proyectos y
     // clientes); primero los parámetros medidos de esos reportes.
     await pool.query(

@@ -1,4 +1,4 @@
-/* global api, alerta, boton, pill, contenidoEvidencias */
+/* global api, alerta, boton, pill, contenidoEvidencias, notaActividadConDocumento */
 /* ------------------------------------------------------------------
    Diagrama de Gantt de las actividades de una fase del proyecto.
 
@@ -606,27 +606,30 @@
 
       // Iniciar / Pausar / Finalizar desde el resumen: cada cambio queda en
       // las transiciones y alimenta los tiempos de los procesos.
+      // Las ligadas a un documento se marcan solas: en su lugar va la nota con el documento.
       const acciones = crear("div", "gantt-popup-acciones");
-      (ACCIONES_ESTADO[actividad.estado] || ACCIONES_ESTADO.pendiente).forEach(
-        ([texto, destino]) => {
-          const b = crear("button", "boton boton-secundario boton-pequeno", texto);
-          b.type = "button";
-          b.addEventListener("click", async () => {
-            b.disabled = true;
-            const r = await api("PUT", `/proyectos/${proyectoId}/actividades/${actividad.id}`, {
-              estado: destino,
-            });
-            if (r.status !== 200) {
-              b.disabled = false;
-              mostrarError(r.cuerpo?.error || "No se pudo cambiar el estado de la actividad.");
-              return;
-            }
-            cerrarPopup();
-            await alCambiar();
+      if (actividad.documento) acciones.append(notaActividadConDocumento(actividad.documento));
+      (actividad.documento
+        ? []
+        : ACCIONES_ESTADO[actividad.estado] || ACCIONES_ESTADO.pendiente
+      ).forEach(([texto, destino]) => {
+        const b = crear("button", "boton boton-secundario boton-pequeno", texto);
+        b.type = "button";
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          const r = await api("PUT", `/proyectos/${proyectoId}/actividades/${actividad.id}`, {
+            estado: destino,
           });
-          acciones.append(b);
-        }
-      );
+          if (r.status !== 200) {
+            b.disabled = false;
+            mostrarError(r.cuerpo?.error || "No se pudo cambiar el estado de la actividad.");
+            return;
+          }
+          cerrarPopup();
+          await alCambiar();
+        });
+        acciones.append(b);
+      });
 
       caja.append(cabecera, titulo, datos, acciones);
       if (tarea.provisional) {
@@ -783,7 +786,14 @@
         guardar,
         boton("Cancelar", () => cerrarDialogo(), true)
       );
-      form.append(rejilla, acciones);
+      // Las ligadas a un documento se marcan solas: ni su estado ni su nombre se cambian a mano.
+      if (actividad.documento) {
+        estado.disabled = true;
+        descripcion.readOnly = true;
+        form.append(rejilla, notaActividadConDocumento(actividad.documento), acciones);
+      } else {
+        form.append(rejilla, acciones);
+      }
 
       let modificado = false;
       form.addEventListener("input", () => (modificado = true));

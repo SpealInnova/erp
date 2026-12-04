@@ -254,7 +254,7 @@
       return {
         titulo: `${a.estado === "en_curso" ? "Terminar" : "Avanzar"}: ${a.descripcion}`,
         quien: responsable ? responsable.texto : null,
-        implica: `${
+        implica: `${a.documento ? `Se marca sola con: ${a.documento.texto}. ` : ""}${
           responsable ? "" : "Aún no tiene responsable: asígnalo con el engranaje de la actividad. "
         }Quedan ${plural(abiertas.length, "actividad", "actividades")} por finalizar en ${textoEstadoProyecto(
           proyecto.estado

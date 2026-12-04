@@ -18,6 +18,7 @@ const {
   ErrorNumeroSerieDuplicado,
   ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
+const proyectoActividades = require("./proyectoActividades");
 
 const TABLA = "expedientes_diseno";
 const MAX_INTENTOS_CODIGO = 3;
@@ -202,6 +203,11 @@ async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizado,
   });
+
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  if (actualizado.proyecto_id) {
+    await proyectoActividades.sincronizarConDocumentos(pool, actualizado.proyecto_id, usuarioId);
+  }
 
   return actualizado;
 }

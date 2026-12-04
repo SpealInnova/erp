@@ -7,6 +7,7 @@ const {
   ErrorExpedienteNoEditable,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorValidacionNoEncontrada } = require("../dominio/erroresValidaciones");
+const proyectoActividades = require("./proyectoActividades");
 
 const TABLA = "validaciones";
 
@@ -43,6 +44,11 @@ async function crearValidacion(pool, expedienteId, datos, usuarioId) {
     datosNuevos: validacion,
   });
 
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  if (expediente.proyecto_id) {
+    await proyectoActividades.sincronizarConDocumentos(pool, expediente.proyecto_id, usuarioId);
+  }
+
   return validacion;
 }
 
@@ -75,6 +81,11 @@ async function actualizarValidacion(pool, id, datos, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizada,
   });
+
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  if (expediente.proyecto_id) {
+    await proyectoActividades.sincronizarConDocumentos(pool, expediente.proyecto_id, usuarioId);
+  }
 
   return actualizada;
 }

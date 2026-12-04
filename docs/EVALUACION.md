@@ -39,8 +39,9 @@ vacía en cada corrida). Llevan conteos y códigos
 
 - **Remote MySQL en hPanel:** déjalo restringido a tu IP y quítalo al terminar la medición.
 - **Dónde están las reglas:** en `scripts/desconexiones/consultas.js`. Reutiliza las del código
-  (`normal` y `esConforme` de la liberación, las fases de `estadoProyecto` y el gasto real de
-  `proyectosRepositorio`) en vez de repetirlas.
+  (`normal` y `esConforme` de la liberación, las fases de `estadoProyecto`, el gasto real de
+  `proyectosRepositorio` y, para D12 y D13, `src/dominio/requisitosDeFase.js`) en vez de
+  repetirlas.
 - **Salida:** una tabla en consola y el archivo `linea-base-<entorno>-<fecha>.json` (en local lleva también el nombre de la base).
 
 ### Escenario, volumen y rendimiento
@@ -91,11 +92,38 @@ cuentan todos los registros y no suman al total de casos.
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
+## Fase 1: fases y actividades atadas a documentos (D12 y D13)
+
+- **La regla vive en `src/dominio/requisitosDeFase.js`** (una sola fuente; la usan el servidor, la
+  pantalla y el auditor):
+  - pasar a Diseño exige cotización aceptada; a Compras, expediente liberado; a Producción, OC
+    aprobada; a Calidad / FAT, equipo; a Logística, validación conforme; a Instalación, acta de
+    entrega; a Seguimiento, acta de cierre. Si falta, la API responde 409 con `faltantes`;
+  - las 7 actividades de la plantilla ligadas a un documento se marcan solas al existir el
+    documento (`documento_tipo` y `documento_id`, migración 064) y no se completan, reabren ni
+    renombran a mano;
+  - devolver a una fase anterior exige motivo y lo hacen solo el responsable del proyecto y el
+    Gerente General (o el rol admin). Al volver a avanzar se exige otra vez el documento.
+- **Los proyectos que ya existen no se corrigen hacia atrás:** sus casos se tratan en la Fase 5.
+- **Medición (2026-12-04, `erp_eval` recreada, escenario + 50 proyectos):**
+  - el escenario avanza cada fase después de crear su documento, sigue encontrando sus 6
+    desconexiones provocadas y reporta "Actividades ligadas a un documento marcadas solas: 7 de 7";
+  - D12 = 0 y D13 = 0, igual que en la línea base de `erp_eval` (allí el escenario ya creaba todos
+    los documentos antes de auditar). Total sin cambio: 407 casos. Lo que cambia es que hoy no se
+    puede llegar a un caso nuevo de D12 o D13 por la API.
+- **Rendimiento:** `/tableros/tiempos` calculaba el día de Colombia una vez por actividad (unas
+  9.000 en `erp_eval`); ahora una vez por petición, y las transiciones salen con un JOIN en vez de
+  un `IN` con miles de ids. El servicio pasó de 133 ms a 53 ms (p50, medido directo).
+  `/actividades/pendientes` sigue lento por volumen: se propone paginar "Mis actividades".
+
 ## Pruebas
 
 - `tests/integration/auditoriaDesconexiones.test.js`:
   - arma en `erp_test` un caso de cada indicador y verifica que el auditor lo encuentre;
   - comprueba que un proyecto en regla no aparezca en ninguno;
   - comprueba que la sesión sea de solo lectura.
+- `tests/unit/requisitosDeFase.test.js` y `tests/integration/faseProyecto.test.js`: la regla de
+  la Fase 1 (bloqueo con 409, actividades que se marcan solas, devolución con motivo y permiso).
+  Las demás pruebas que avanzan fases crean los documentos mínimos con `tests/helpers/fase.js`.
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

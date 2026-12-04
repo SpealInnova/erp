@@ -23,16 +23,18 @@ function diasEntre(desde, hasta) {
   return Math.round((soloFecha(hasta) - soloFecha(desde)) / UN_DIA_MS);
 }
 
-// Entrada y salida de cada fase según las transiciones del proyecto.
+// Entrada y salida de cada fase según las transiciones del proyecto. Si el
+// proyecto volvió a una fase (devolución con motivo), va de la primera entrada
+// a la última salida (abierta si está en ella).
 function periodosDeFase(transicionesProyecto) {
   const periodos = {};
   transicionesProyecto.forEach((t, i) => {
+    const siguiente = transicionesProyecto[i + 1];
+    const salida = siguiente ? siguiente.created_at : null;
     if (!periodos[t.estado_nuevo]) {
-      const siguiente = transicionesProyecto[i + 1];
-      periodos[t.estado_nuevo] = {
-        entrada: t.created_at,
-        salida: siguiente ? siguiente.created_at : null,
-      };
+      periodos[t.estado_nuevo] = { entrada: t.created_at, salida };
+    } else {
+      periodos[t.estado_nuevo].salida = salida;
     }
   });
   return periodos;

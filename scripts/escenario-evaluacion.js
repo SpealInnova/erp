@@ -15,7 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const entorno = require("./evaluacion/entorno");
-const { ACTIVIDAD_DOCUMENTO } = require("./desconexiones/consultas");
+const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 
 // Lo que hoy no se puede registrar en el ERP (se anota, no se inventa un atajo).
 const NO_SOPORTADO = [
@@ -383,7 +383,6 @@ async function recorrer(api, s, evidencia) {
     )
   ).principal;
   codigos.reporte = reporte.numero_reporte;
-  await fase("seguimiento");
   const cierre = (
     await api.post(
       "/actas-cierre-satisfaccion",
@@ -404,18 +403,16 @@ async function recorrer(api, s, evidencia) {
     )
   ).principal;
   codigos.actaCierre = cierre.numero_acta;
+  // Seguimiento exige el acta de cierre (src/dominio/requisitosDeFase.js).
+  await fase("seguimiento");
 
-  // 7. Marcar a mano las actividades cuyo documento ya existe (doble registro)
+  // 7. Las actividades ligadas a un documento se marcan solas (Fase 1): solo se cuentan.
   const vigentes = (await api.get(`/proyectos/${proyecto.id}/actividades`)).datos.actividades;
-  for (const a of vigentes.filter((x) =>
-    ACTIVIDAD_DOCUMENTO.some((r) => r.actividad === x.descripcion)
-  )) {
-    await api.put(
-      `/proyectos/${proyecto.id}/actividades/${a.id}`,
-      { estado: "completada" },
-      "Actividades: marcar completadas"
-    );
-  }
+  const ligadas = vigentes.filter((a) => actividadConDocumento(a));
+  codigos.actividadesSolas = {
+    ligadas: ligadas.length,
+    completadas: ligadas.filter((a) => a.estado === "completada").length,
+  };
 
   codigos.seriales = [SERIAL_PLANTA, SERIAL_ANALIZADOR];
   return { codigos, producto: PRODUCTO, seriales: [SERIAL_PLANTA, SERIAL_ANALIZADOR] };
@@ -583,6 +580,10 @@ async function principal() {
   console.log("\nOtras desconexiones del proyecto:");
   if (!otras.length) console.log("  (ninguna)");
   otras.forEach((o) => console.log(`  ${o.id.padEnd(6)} ${o.texto}: ${o.casos.join(", ")}`));
+  const solas = c.actividadesSolas;
+  console.log(
+    `\nActividades ligadas a un documento marcadas solas: ${solas.completadas} de ${solas.ligadas}`
+  );
   if (c.evidencia) console.log(`\nEvidencia en el Drive local: ${c.evidencia}`);
 
   fs.mkdirSync(entorno.CARPETA, { recursive: true });

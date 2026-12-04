@@ -10,6 +10,12 @@
 const { ESTADOS: FASES, TEXTO_ESTADO } = require("../../src/dominio/estadoProyecto");
 const { normal, esConforme } = require("../../src/dominio/liberacionExpediente");
 const { gastoRealDe } = require("../../src/repositorios/proyectosRepositorio");
+const {
+  REQUISITOS_DE_FASE,
+  ACTIVIDADES_CON_DOCUMENTO,
+  DOCUMENTOS,
+  actividadConDocumento,
+} = require("../../src/dominio/requisitosDeFase");
 
 const LIBERADOS = ["aprobado", "aprobado_con_restricciones"];
 const OC_APROBADAS = ["aprobada_pte_pago", "paga", "contabilizada"];
@@ -70,69 +76,23 @@ async function hechosDeProyectos(leer, contexto) {
   const conValidacion = new Set(
     validaciones.filter((v) => esConforme(v.resultado)).map((v) => v.proyecto_id)
   );
+  // Mismas claves que documentosDelProyecto (src/dominio/requisitosDeFase.js).
   contexto.hechos = filas.map((f) => ({
-    ...f,
-    liberado: Boolean(f.liberado),
+    id: f.id,
+    codigo: f.codigo,
+    estado: f.estado,
+    cotizacion_aceptada: f.cotizacion === "aceptada",
+    expediente_liberado: Boolean(f.liberado),
+    requisicion: Number(f.requisiciones) > 0,
+    orden_compra: Number(f.ordenes) > 0,
     oc_aprobada: Boolean(f.oc_aprobada),
     equipo: Boolean(f.equipo),
+    validacion_conforme: conValidacion.has(f.id),
     acta_entrega: Boolean(f.acta_entrega),
     acta_cierre: Boolean(f.acta_cierre),
-    requisiciones: Number(f.requisiciones),
-    ordenes: Number(f.ordenes),
-    validacion: conValidacion.has(f.id),
   }));
   return contexto.hechos;
 }
-
-// Lo que exige cada fase (propuesta de la Fase 1): fase mínima y documento.
-const DOCUMENTO_POR_FASE = [
-  {
-    fase: FASES.DISENO,
-    documento: "cotización aceptada",
-    tiene: (p) => p.cotizacion === "aceptada",
-  },
-  { fase: FASES.COMPRAS, documento: "expediente liberado", tiene: (p) => p.liberado },
-  { fase: FASES.PRODUCCION, documento: "orden de compra aprobada", tiene: (p) => p.oc_aprobada },
-  { fase: FASES.CALIDAD_FAT, documento: "equipo con serial", tiene: (p) => p.equipo },
-  { fase: FASES.LOGISTICA, documento: "validación conforme", tiene: (p) => p.validacion },
-  { fase: FASES.INSTALACION, documento: "acta de entrega", tiene: (p) => p.acta_entrega },
-  { fase: FASES.SEGUIMIENTO, documento: "acta de cierre", tiene: (p) => p.acta_cierre },
-];
-
-// Actividades de la plantilla que corresponden a un documento.
-const ACTIVIDAD_DOCUMENTO = [
-  {
-    actividad: "Revisar cotización / OC / contrato",
-    documento: "cotización aceptada",
-    tiene: (p) => p.cotizacion === "aceptada",
-  },
-  {
-    actividad: "Liberar información para compras",
-    documento: "expediente liberado",
-    tiene: (p) => p.liberado,
-  },
-  {
-    actividad: "Crear requisición de materiales",
-    documento: "requisición",
-    tiene: (p) => p.requisiciones > 0,
-  },
-  {
-    actividad: "Generar orden de compra",
-    documento: "orden de compra",
-    tiene: (p) => p.ordenes > 0,
-  },
-  { actividad: "Aprobar prueba FAT", documento: "validación conforme", tiene: (p) => p.validacion },
-  {
-    actividad: "Firmar acta de instalación",
-    documento: "acta de entrega",
-    tiene: (p) => p.acta_entrega,
-  },
-  {
-    actividad: "Aplicar encuesta de satisfacción",
-    documento: "acta de cierre",
-    tiene: (p) => p.acta_cierre,
-  },
-];
 
 const DESCONEXIONES = [
   {
@@ -576,11 +536,11 @@ const DESCONEXIONES = [
     titulo: "Fase del proyecto sin el documento que la respalda",
     async medir(leer, contexto) {
       const proyectos = await hechosDeProyectos(leer, contexto);
-      return DOCUMENTO_POR_FASE.map(({ fase, documento, tiene }) => {
+      return REQUISITOS_DE_FASE.map(({ fase, clave }) => {
         const enFase = proyectos.filter((p) => enFaseDesde(p.estado, fase));
         return {
-          texto: `En ${TEXTO_ESTADO[fase]} o después sin ${documento}`,
-          casos: codigos(enFase.filter((p) => !tiene(p))),
+          texto: `En ${TEXTO_ESTADO[fase]} o después sin ${DOCUMENTOS[clave].texto}`,
+          casos: codigos(enFase.filter((p) => !p[clave])),
           total: enFase.length,
         };
       });
@@ -593,19 +553,19 @@ const DESCONEXIONES = [
       const proyectos = await hechosDeProyectos(leer, contexto);
       const porId = new Map(proyectos.map((p) => [p.id, p]));
       const actividades = await leer(
-        `SELECT proyecto_id, descripcion, estado FROM proyecto_actividades
+        `SELECT proyecto_id, fase, origen, descripcion, estado FROM proyecto_actividades
          WHERE deleted_at IS NULL AND descripcion IN (?)`,
-        [ACTIVIDAD_DOCUMENTO.map((a) => a.actividad)]
+        [ACTIVIDADES_CON_DOCUMENTO.map((a) => a.descripcion)]
       );
       const sinDocumento = [];
       const sinMarcar = [];
       actividades.forEach((a) => {
         const p = porId.get(a.proyecto_id);
-        const regla = ACTIVIDAD_DOCUMENTO.find((r) => r.actividad === a.descripcion);
+        const regla = actividadConDocumento(a);
         if (!p || !regla) return;
         const completada = a.estado === "completada";
-        if (completada && !regla.tiene(p)) sinDocumento.push(`${p.codigo} · ${a.descripcion}`);
-        if (!completada && regla.tiene(p)) sinMarcar.push(`${p.codigo} · ${a.descripcion}`);
+        if (completada && !p[regla.clave]) sinDocumento.push(`${p.codigo} · ${a.descripcion}`);
+        if (!completada && p[regla.clave]) sinMarcar.push(`${p.codigo} · ${a.descripcion}`);
       });
       const recibir = await leer(
         `SELECT p.codigo_pry AS codigo FROM proyecto_actividades a
@@ -726,4 +686,4 @@ async function contarRegistros(leer) {
   return conteos;
 }
 
-module.exports = { DESCONEXIONES, contarRegistros, DOCUMENTO_POR_FASE, ACTIVIDAD_DOCUMENTO };
+module.exports = { DESCONEXIONES, contarRegistros };

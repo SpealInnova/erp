@@ -104,3 +104,41 @@ test("tarjetas, estados y prioridad desde el Gantt, siguiente paso, etapas y lí
 
   await page.screenshot({ path: "test-results/ficha-proyecto.png", fullPage: true });
 });
+
+// Cada fase exige su documento (src/dominio/requisitosDeFase.js) y devolver exige motivo.
+test("pasar a Diseño exige la cotización aceptada; devolver exige motivo", async ({ page }) => {
+  const { nombreProyecto } = await proyectoEnPlaneacion(page);
+  const tarjeta = page.locator(".pcard", { hasText: nombreProyecto });
+  const codigo = (await tarjeta.locator(".pcard-cod").textContent()).trim();
+  await tarjeta.getByRole("button", { name: `Ver proyecto ${codigo}` }).click();
+  const bloque = page.locator(".ficha-fase");
+  const actualizar = bloque.getByRole("button", { name: "Actualizar fase" });
+
+  // Planeación no exige documento
+  await page.selectOption("#nueva_fase", "planeacion");
+  await actualizar.click();
+  await expect(page.locator("details[open] .gantt")).toBeVisible();
+
+  // Diseño sin cotización aceptada: lo avisa antes y el servidor no lo deja
+  await expect(page.locator('#nueva_fase option[value="diseno"]')).toHaveText(
+    "Diseño (falta su documento)"
+  );
+  const faltan = bloque.locator('[aria-label="Falta por completar"]');
+  await expect(faltan).toContainText("Para pasar a Diseño");
+  await expect(faltan.locator("a.btn-mini")).toHaveAttribute("href", /#\/proyectos\/\d+/);
+  await page.selectOption("#nueva_fase", "diseno");
+  await actualizar.click();
+  await expect(bloque.locator(".alerta")).toContainText(`No se puede pasar ${codigo} a Diseño`);
+
+  // Devolver a Prospecto: sin motivo no se deja; con motivo sí, y queda en la línea de tiempo
+  const motivo = "El cliente pidió replantear el alcance";
+  await page.selectOption("#nueva_fase", "prospecto");
+  await actualizar.click();
+  await expect(bloque.locator(".alerta")).toContainText("escribe el motivo");
+  await page.fill("#observacion_fase", motivo);
+  await actualizar.click();
+  await expect(page.locator('#nueva_fase option[value="planeacion"]')).toHaveText("Planeación");
+  await expect(page.locator("#nueva_fase")).toHaveValue("prospecto");
+  await page.getByRole("tab", { name: "Línea de tiempo" }).click();
+  await expect(page.getByRole("tabpanel", { name: "Línea de tiempo" })).toContainText(motivo);
+});

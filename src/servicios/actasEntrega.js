@@ -17,6 +17,7 @@ const {
   ErrorClienteNoExiste,
   ErrorItemsVacios,
 } = require("../dominio/erroresActasEntrega");
+const proyectoActividades = require("./proyectoActividades");
 
 const TABLA = "actas_entrega_equipos";
 const MAX_INTENTOS_CODIGO = 3;
@@ -107,6 +108,9 @@ async function crearActaEntrega(pool, datos, usuarioId) {
     datosAnteriores: null,
     datosNuevos: acta,
   });
+
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  await proyectoActividades.sincronizarConDocumentos(pool, proyecto.id, usuarioId);
 
   return acta;
 }

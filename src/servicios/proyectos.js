@@ -16,7 +16,17 @@ const faseResponsables = require("./proyectoFaseResponsables");
 const transiciones = require("./transiciones");
 const archivosDrive = require("./archivosDrive");
 const { formatearCodigoPry } = require("../dominio/codigoProyecto");
-const { transicionar, ESTADOS, TEXTO_ESTADO } = require("../dominio/estadoProyecto");
+const {
+  transicionar,
+  puedeRetroceder,
+  fasesAnteriores,
+  faseSiguiente,
+  ESTADOS,
+  TEXTO_ESTADO,
+} = require("../dominio/estadoProyecto");
+const { faltantesParaPasar, requisitoDeFase } = require("../dominio/requisitosDeFase");
+const { esSuperusuario } = require("../dominio/permisos");
+const { ErrorSinPermiso } = require("../dominio/erroresPermisos");
 const proyectoActividadesRepositorio = require("../repositorios/proyectoActividadesRepositorio");
 const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
 const {
@@ -27,6 +37,8 @@ const {
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
   ErrorActividadesPendientes,
+  ErrorFaseSinDocumento,
+  ErrorRetrocesoSinMotivo,
 } = require("../dominio/erroresProyectos");
 
 const TABLA = "proyectos";
@@ -167,6 +179,10 @@ async function actualizarProyecto(pool, id, datos, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizado,
   });
+  // Ligar la cotización aceptada completa "Revisar cotización / OC / contrato".
+  if (datos.cotizacion_id) {
+    await proyectoActividadesServicio.sincronizarConDocumentos(pool, id, usuarioId);
+  }
 
   return actualizado;
 }
@@ -190,14 +206,53 @@ async function exigirActividadesCompletas(pool, proyecto) {
   );
 }
 
+// Pasar a una fase exige su documento (dominio/requisitosDeFase.js). Solo el de
+// la fase a la que se pasa: los proyectos que ya avanzaron no se bloquean.
+async function exigirDocumentoDeFase(pool, proyecto, destino) {
+  if (!requisitoDeFase(destino)) return;
+  const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(pool, proyecto.id);
+  const faltantes = faltantesParaPasar(destino, hechos, proyecto.id);
+  if (faltantes.length === 0) return;
+  const lista = faltantes.map((f) => f.etiqueta.toLowerCase()).join(", ");
+  throw new ErrorFaseSinDocumento(
+    `No se puede pasar ${proyecto.codigo_pry} a ${TEXTO_ESTADO[destino]}: falta ${lista}.`,
+    faltantes
+  );
+}
+
+// Devolver a una fase anterior: el responsable del proyecto y el Gerente General
+// (o el rol admin), decisión del usuario del 2026-12-03.
+async function puedeDevolver(pool, proyecto, usuarioId) {
+  if (Number(proyecto.responsable_id) === Number(usuarioId)) return true;
+  const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
+  return Boolean(usuario && usuario.activo && esSuperusuario(usuario));
+}
+
+async function exigirDevolucion(pool, proyecto, observacion, usuarioId) {
+  if (!observacion || !observacion.trim()) {
+    throw new ErrorRetrocesoSinMotivo();
+  }
+  if (!(await puedeDevolver(pool, proyecto, usuarioId))) {
+    throw new ErrorSinPermiso(
+      "Devolver el proyecto a una fase anterior solo lo pueden hacer su responsable y el Gerente General."
+    );
+  }
+}
+
 async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observacion) {
   const anterior = await obtenerProyecto(pool, id);
-  transicionar(anterior.estado, estadoDestino);
-  if (estadoDestino === ESTADOS.CANCELADO) {
-    await exigirPermiso(pool, usuarioId, "cancelar_proyecto");
-  }
-  if (estadoDestino === ESTADOS.CERRADO) {
-    await exigirActividadesCompletas(pool, anterior);
+  const devolucion = puedeRetroceder(anterior.estado, estadoDestino);
+  if (devolucion) {
+    await exigirDevolucion(pool, anterior, observacion, usuarioId);
+  } else {
+    transicionar(anterior.estado, estadoDestino);
+    if (estadoDestino === ESTADOS.CANCELADO) {
+      await exigirPermiso(pool, usuarioId, "cancelar_proyecto");
+    }
+    if (estadoDestino === ESTADOS.CERRADO) {
+      await exigirActividadesCompletas(pool, anterior);
+    }
+    await exigirDocumentoDeFase(pool, anterior, estadoDestino);
   }
 
   await proyectosRepositorio.actualizarEstado(pool, id, estadoDestino);
@@ -222,11 +277,15 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
   });
 
   await proyectoActividadesServicio.generarActividadesParaFase(pool, id, estadoDestino, usuarioId);
+  // Las actividades de la fase cuyo documento ya existe quedan completadas.
+  await proyectoActividadesServicio.sincronizarConDocumentos(pool, id, usuarioId);
 
   await notificacionesServicio.notificar(pool, {
     usuarioId: actualizado.responsable_id,
     tipo: "proyecto_cambio_fase",
-    mensaje: `El proyecto ${actualizado.codigo_pry} cambió de fase a "${estadoDestino}".`,
+    mensaje: devolucion
+      ? `El proyecto ${actualizado.codigo_pry} volvió a la fase "${TEXTO_ESTADO[estadoDestino]}": ${observacion.trim()}`
+      : `El proyecto ${actualizado.codigo_pry} cambió de fase a "${estadoDestino}".`,
     enlace: `#/proyectos/${id}`,
     enviarCorreo: true,
   });
@@ -236,6 +295,27 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
   });
 
   return actualizado;
+}
+
+// Lo que la pantalla necesita para cambiar de fase: la siguiente, lo que le
+// falta, las anteriores a las que se puede devolver y si el usuario puede.
+async function obtenerFaseProyecto(pool, id, usuarioId) {
+  const proyecto = await obtenerProyecto(pool, id);
+  const siguiente = faseSiguiente(proyecto.estado);
+  let faltantes = [];
+  if (siguiente && requisitoDeFase(siguiente)) {
+    const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(pool, id);
+    faltantes = faltantesParaPasar(siguiente, hechos, id);
+  }
+  const anteriores = fasesAnteriores(proyecto.estado);
+  const puede = anteriores.length > 0 && (await puedeDevolver(pool, proyecto, usuarioId));
+  return {
+    actual: proyecto.estado,
+    siguiente,
+    faltantes,
+    anteriores: puede ? anteriores : [],
+    puede_retroceder: puede,
+  };
 }
 
 const NOMBRES_DOCUMENTOS = {
@@ -307,5 +387,6 @@ module.exports = {
   listarProyectos,
   actualizarProyecto,
   cambiarEstadoProyecto,
+  obtenerFaseProyecto,
   eliminarProyecto,
 };

@@ -44,6 +44,23 @@ async function actividades(pool, desde) {
   return filas;
 }
 
+// Transiciones de esas mismas actividades, con el mismo filtro en un JOIN (antes iba un
+// IN con miles de ids). Mismas columnas y orden que transicionesRepositorio.listarPorRegistros.
+async function transicionesDeActividades(pool, desde) {
+  const [filas] = await pool.query(
+    `SELECT t.registro_id, t.estado_anterior, t.estado_nuevo, t.usuario_id, t.created_at
+       FROM transiciones_estado t
+       JOIN proyecto_actividades a ON a.id = t.registro_id AND a.deleted_at IS NULL
+       JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
+      WHERE t.entidad = 'actividad'
+        AND ((a.estado = 'completada' AND a.completada_en >= ?)
+             OR (a.estado <> 'completada' AND p.estado NOT IN ('cerrado', 'cancelado')))
+      ORDER BY t.registro_id, t.created_at, t.id`,
+    [desde || SIN_LIMITE]
+  );
+  return filas;
+}
+
 // Tareas (fuera de proyectos) finalizadas en el periodo.
 async function tareasFinalizadas(pool, desde) {
   const [filas] = await pool.query(
@@ -55,4 +72,25 @@ async function tareasFinalizadas(pool, desde) {
   return filas;
 }
 
-module.exports = { transicionesDeProyectos, planPorFase, actividades, tareasFinalizadas };
+// Transiciones de esas tareas (mismo filtro, en un JOIN).
+async function transicionesDeTareas(pool, desde) {
+  const [filas] = await pool.query(
+    `SELECT t.registro_id, t.estado_anterior, t.estado_nuevo, t.usuario_id, t.created_at
+       FROM transiciones_estado t
+       JOIN tareas ta ON ta.id = t.registro_id
+      WHERE t.entidad = 'tarea'
+        AND ta.deleted_at IS NULL AND ta.estado = 'completada' AND ta.completada_en >= ?
+      ORDER BY t.registro_id, t.created_at, t.id`,
+    [desde || SIN_LIMITE]
+  );
+  return filas;
+}
+
+module.exports = {
+  transicionesDeProyectos,
+  planPorFase,
+  actividades,
+  transicionesDeActividades,
+  tareasFinalizadas,
+  transicionesDeTareas,
+};

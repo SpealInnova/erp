@@ -52,6 +52,12 @@ function crearProyectosControlador(pool) {
     res.status(200).json({ proyecto });
   }
 
+  async function obtenerFase(req, res) {
+    const id = Number(req.params.id);
+    const fase = await proyectosServicio.obtenerFaseProyecto(pool, id, req.usuario.id);
+    res.status(200).json({ fase });
+  }
+
   async function eliminar(req, res) {
     const id = Number(req.params.id);
     const datos = eliminarProyectoSchema.parse(req.body);
@@ -66,7 +72,16 @@ function crearProyectosControlador(pool) {
     res.status(200).json({ proyecto });
   }
 
-  return { crear, listar, obtener, actualizar, cambiarEstado, eliminar, crearVersion };
+  return {
+    crear,
+    listar,
+    obtener,
+    actualizar,
+    cambiarEstado,
+    obtenerFase,
+    eliminar,
+    crearVersion,
+  };
 }
 
 module.exports = { crearProyectosControlador };

@@ -1,5 +1,11 @@
 // Documentos de otros módulos que pertenecen a un proyecto. Solo lectura;
 // las fechas salen como texto 'YYYY-MM-DD' para no depender de zonas horarias.
+const { esConforme } = require("../dominio/liberacionExpediente");
+const { ESTADOS: ESTADOS_EXPEDIENTE } = require("../dominio/estadoExpedienteDiseno");
+const { ESTADOS: ESTADOS_OC } = require("../dominio/estadoOrdenCompra");
+const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
+
+const ESTADO_COTIZACION_ACEPTADA = ESTADOS_COTIZACION.ACEPTADA;
 
 async function obtenerCotizacion(pool, cotizacionId) {
   const [filas] = await pool.query(
@@ -147,7 +153,58 @@ async function contarDocumentosEnlazados(pool, proyectoId) {
   return Object.fromEntries(Object.entries(filas[0]).map(([k, v]) => [k, Number(v)]));
 }
 
+// Primer documento de cada clave de dominio/requisitosDeFase.js (id o null): lo que
+// exigen las fases y con lo que se marcan solas las actividades.
+const EXPEDIENTE_LIBERADO = [
+  ESTADOS_EXPEDIENTE.APROBADO,
+  ESTADOS_EXPEDIENTE.APROBADO_CON_RESTRICCIONES,
+];
+const OC_APROBADA = [ESTADOS_OC.APROBADA_PTE_PAGO, ESTADOS_OC.PAGA, ESTADOS_OC.CONTABILIZADA];
+
+async function documentosDelProyecto(pool, proyectoId) {
+  const [filas] = await pool.query(
+    `SELECT
+       (SELECT c.id FROM proyectos p JOIN cotizaciones c ON c.id = p.cotizacion_id
+          WHERE p.id = ? AND c.deleted_at IS NULL AND c.estado = ?) AS cotizacion_aceptada,
+       (SELECT MIN(id) FROM expedientes_diseno
+          WHERE proyecto_id = ? AND deleted_at IS NULL AND estado_liberacion IN (?)) AS expediente_liberado,
+       (SELECT MIN(id) FROM requisiciones WHERE proyecto_id = ? AND deleted_at IS NULL) AS requisicion,
+       (SELECT MIN(oc.id) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
+          WHERE r.proyecto_id = ? AND oc.deleted_at IS NULL AND r.deleted_at IS NULL) AS orden_compra,
+       (SELECT MIN(oc.id) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
+          WHERE r.proyecto_id = ? AND oc.deleted_at IS NULL AND r.deleted_at IS NULL
+            AND oc.estado IN (?)) AS oc_aprobada,
+       (SELECT MIN(id) FROM equipos WHERE proyecto_id = ? AND deleted_at IS NULL) AS equipo,
+       (SELECT MIN(id) FROM actas_entrega_equipos WHERE proyecto_id = ? AND deleted_at IS NULL) AS acta_entrega,
+       (SELECT MIN(id) FROM actas_cierre_satisfaccion WHERE proyecto_id = ? AND deleted_at IS NULL) AS acta_cierre`,
+    [
+      proyectoId,
+      ESTADO_COTIZACION_ACEPTADA,
+      proyectoId,
+      EXPEDIENTE_LIBERADO,
+      proyectoId,
+      proyectoId,
+      proyectoId,
+      OC_APROBADA,
+      proyectoId,
+      proyectoId,
+      proyectoId,
+    ]
+  );
+  // La validación conforme vive en el expediente: se devuelve el expediente.
+  const [validaciones] = await pool.query(
+    `SELECT e.id AS expediente_id, v.resultado
+     FROM validaciones v JOIN expedientes_diseno e ON e.id = v.expediente_id
+     WHERE e.proyecto_id = ? AND v.deleted_at IS NULL AND e.deleted_at IS NULL
+     ORDER BY v.id`,
+    [proyectoId]
+  );
+  const conforme = validaciones.find((v) => esConforme(v.resultado));
+  return { ...filas[0], validacion_conforme: conforme ? conforme.expediente_id : null };
+}
+
 module.exports = {
+  documentosDelProyecto,
   contarDocumentosEnlazados,
   obtenerCotizacion,
   listarExpedientes,

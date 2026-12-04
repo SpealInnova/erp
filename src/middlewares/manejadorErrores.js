@@ -18,9 +18,14 @@ const {
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
   ErrorActividadesPendientes,
+  ErrorFaseSinDocumento,
+  ErrorRetrocesoSinMotivo,
 } = require("../dominio/erroresProyectos");
 const { ErrorTransicionInvalida } = require("../dominio/erroresEstado");
-const { ErrorActividadNoEncontrada } = require("../dominio/erroresProyectoActividades");
+const {
+  ErrorActividadNoEncontrada,
+  ErrorActividadConDocumento,
+} = require("../dominio/erroresProyectoActividades");
 const {
   ErrorCotizacionNoEncontrada,
   ErrorClienteNoExiste,
@@ -157,6 +162,15 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorActividadesPendientes) {
     return res.status(409).json({ error: error.message, pendientes: error.pendientes });
+  }
+  if (error instanceof ErrorFaseSinDocumento) {
+    return res.status(409).json({ error: error.message, faltantes: error.faltantes });
+  }
+  if (error instanceof ErrorRetrocesoSinMotivo) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorActividadConDocumento) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorPasswordInvalida) {
     // 403, no 401: el 401 en el frontend fuerza cierre de sesión global y aquí

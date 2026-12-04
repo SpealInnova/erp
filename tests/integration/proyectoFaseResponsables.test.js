@@ -6,6 +6,7 @@ const { generarAvisosVencimiento } = require("../../src/servicios/avisosActivida
 const { obtenerTableroGeneral } = require("../../src/servicios/tableroGeneral");
 const { HOY_COLOMBIA_SQL } = require("../../src/dominio/fechaColombia");
 const { sufijoUnico } = require("../helpers/unico");
+const { documentosHasta, borrarDocumentos } = require("../helpers/fase");
 
 jest.mock("../../src/servicios/correo", () => ({
   enviarCorreo: jest.fn().mockResolvedValue(undefined),
@@ -84,6 +85,7 @@ describirSiHayBD("Responsables por etapa del proyecto (integración)", () => {
       ids.proyecto,
     ]);
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id = ?", [ids.proyecto]);
+    await borrarDocumentos(pool, ids.docs);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
     await pool.query("DELETE FROM usuarios WHERE id IN (?)", [personas]);
@@ -176,6 +178,7 @@ describirSiHayBD("Responsables por etapa del proyecto (integración)", () => {
 
   test("cuando el proyecto entra a la etapa, avisa a sus responsables", async () => {
     // un responsable de etapa puede cambiar la fase, como cualquiera con sesión
+    ids.docs = await documentosHasta(pool, ids.proyecto, "diseno"); // Diseño exige la cotización aceptada
     const r = await request(app)
       .patch(`/proyectos/${ids.proyecto}/estado`)
       .set(como(ids.ana))
