@@ -137,8 +137,10 @@ test("pasar a Diseño exige la cotización aceptada; devolver exige motivo", asy
   await expect(bloque.locator(".alerta")).toContainText("escribe el motivo");
   await page.fill("#observacion_fase", motivo);
   await actualizar.click();
-  await expect(page.locator('#nueva_fase option[value="planeacion"]')).toHaveText("Planeación");
-  await expect(page.locator("#nueva_fase")).toHaveValue("prospecto");
+  // Solo en la ficha ya repintada "prospecto" es la fase actual (antes era "Devolver a…");
+  // sin esperarlo, el clic de abajo puede caer en la ficha vieja.
+  await expect(page.locator('#nueva_fase option[value="prospecto"]')).toHaveText("Prospecto");
+  await expect(page.locator("#observacion_fase")).toHaveValue("");
   await page.getByRole("tab", { name: "Línea de tiempo" }).click();
   await expect(page.getByRole("tabpanel", { name: "Línea de tiempo" })).toContainText(motivo);
 });
