@@ -40,6 +40,7 @@ const { crearArchivosAdjuntosRutas } = require("./rutas/archivosAdjuntosRutas");
 const { crearTablerosRutas } = require("./rutas/tablerosRutas");
 const { crearEquiposRutas } = require("./rutas/equiposRutas");
 const { crearVersionesRutas } = require("./rutas/versionesRutas");
+const { crearInventarioRutas } = require("./rutas/inventarioRutas");
 const { requireAuth } = require("./middlewares/requireAuth");
 const { manejadorErrores } = require("./middlewares/manejadorErrores");
 
@@ -167,6 +168,7 @@ function crearApp() {
   app.use("/tableros", requireAuth, crearTablerosRutas(pool));
   app.use("/equipos", requireAuth, crearEquiposRutas(pool));
   app.use("/versiones", requireAuth, crearVersionesRutas(pool));
+  app.use("/inventario", requireAuth, crearInventarioRutas(pool));
 
   app.use(manejadorErrores);
 

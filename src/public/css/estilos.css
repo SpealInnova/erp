@@ -194,6 +194,18 @@ body:not(.app-body)::before {
   margin-bottom: 18px;
 }
 
+/* Casilla con su texto en la misma línea (p. ej. "Reposición de almacén"). */
+.campo-casilla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
 .campo label {
   display: block;
   font-size: 0.8125rem;

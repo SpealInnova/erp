@@ -121,6 +121,39 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   actividades"; la ventana de avisos e Inicio piden una página de 200. En `erp_eval` pasó de 80 ms
   a 21 ms (p50).
 
+## Fase 2a: Almacén (FO-AM-001)
+
+- **La regla vive en `src/dominio/inventario.js`** (pura): tipos de ítem (material, equipo,
+  herramienta, gas), las ubicaciones de la hoja CONFIGURACION y los movimientos:
+  - entrada: suma y recalcula el **promedio ponderado, sin IVA**; sin costo entra al promedio;
+    con proyecto es lo que el proyecto devuelve;
+  - salida: resta al promedio del momento; nunca deja el stock en negativo (409). Sin proyecto
+    exige observación (consumo interno);
+  - ajuste: suma o resta con motivo; no cambia el promedio;
+  - préstamo (solo herramientas) y devolución, parcial o total.
+- **El kardex no se edita:** cada movimiento guarda el saldo y el promedio que dejó. Se registra
+  en una transacción con el ítem bloqueado (`FOR UPDATE`): dos salidas a la vez no dejan el stock
+  en negativo.
+- **Permisos:** registran el Coordinador de Almacén / Almacenista y el Auxiliar de compras y
+  almacén (`registrar_inventario`); el Coordinador de Inventarios de gases, solo gases
+  (`registrar_inventario_gases`). Los demás consultan.
+- **Stock mínimo:** al cruzarlo, aviso en la campana a almacén y al Coordinador de Compras (y al
+  de gases si es gas) con una requisición de reposición ya llena. Una requisición sin proyecto es
+  una **reposición de almacén** (migración 067) y hay que marcarla; el auditor (D3) no la cuenta.
+- **Costo del proyecto:** la ficha muestra "Consumido de almacén". Aún no entra en la diferencia
+  del presupuesto: lo comprado por OC y luego entregado contaría dos veces (se resuelve en la 2b).
+- **Medición (2026-12-04, `erp_eval`):**
+  - el escenario crea dos ítems, registra lo comprado a mano y lo saca al proyecto: consumido
+    $10.234.285,72, que cuadra con el promedio ponderado. Siguen las 6 desconexiones provocadas.
+    "Registrar entradas y salidas de almacén" sale de lo no soportado; la recepción de la OC sigue
+    pendiente (2b);
+  - "Materiales de la BOM" sube de 9 a 11 veces: el ítem se escribe una vez en el inventario. Se
+    reduce cuando la requisición y la BOM usen los ítems (2b y 2c);
+  - rendimiento con 300 ítems y 3.300 movimientos (p50): inventario 4 ms, movimientos 19 ms,
+    préstamos 5 ms. Las demás rutas siguen en su línea base;
+  - revisión de sitio en local: 59 de 59 pantallas OK (se agregaron las cuatro de Almacén y la
+    ficha de un ítem).
+
 ## Pruebas
 
 - `tests/integration/auditoriaDesconexiones.test.js`:
@@ -130,5 +163,9 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
 - `tests/unit/requisitosDeFase.test.js` y `tests/integration/faseProyecto.test.js`: la regla de
   la Fase 1 (bloqueo con 409, actividades que se marcan solas, devolución con motivo y permiso).
   Las demás pruebas que avanzan fases crean los documentos mínimos con `tests/helpers/fase.js`.
+- `tests/unit/inventario.test.js`, `tests/integration/inventario.test.js` y
+  `tests/e2e/almacen.spec.js`: la Fase 2a (promedio ponderado, stock que no baja de cero, dos
+  salidas a la vez, permisos por cargo, aviso de stock mínimo una sola vez, préstamos y
+  reposición sin proyecto).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

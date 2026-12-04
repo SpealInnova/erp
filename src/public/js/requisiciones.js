@@ -70,7 +70,7 @@ function tablaRequisiciones(requisiciones) {
     const fila = document.createElement("tr");
     [
       r.numero_requisicion,
-      r.proyecto_nombre || "—",
+      r.proyecto_id ? r.proyecto_nombre || "—" : "Reposición de almacén",
       textoProcedencia(r.procedencia),
       estadoPill(textoEstadoRequisicion(r.estado), tipoPillRequisicion(r.estado)),
     ].forEach((valor) => {
@@ -142,9 +142,19 @@ async function vistaRequisicionForm(id) {
     }
     requisicion = r.cuerpo.requisicion;
   }
+  // "#/requisiciones/nuevo?reposicion=1&item=ID": la abre el aviso de stock mínimo
+  // del almacén, con el ítem y una cantidad sugerida.
+  const consulta = new URLSearchParams(id ? "" : window.location.hash.split("?")[1] || "");
+  const esReposicion = consulta.get("reposicion") === "1";
+  let itemAlmacen = null;
+  if (consulta.get("item")) {
+    const r = await api("GET", `/inventario/items/${encodeURIComponent(consulta.get("item"))}`);
+    if (r.status === 200) itemAlmacen = r.cuerpo.item;
+  }
+
   // proyectos activos y, al editar, el de la requisición aunque ya esté cerrado
   const proyectos = await obtenerProyectos(requisicion?.proyecto_id);
-  if (!requisicion && proyectos.length === 0) {
+  if (!requisicion && proyectos.length === 0 && !esReposicion) {
     contenido.replaceChildren(encabezado("Nueva requisición"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
     return;
   }
@@ -154,6 +164,7 @@ async function vistaRequisicionForm(id) {
     valor: String(p.id),
     texto: p.nombre_proyecto + marcaProyectoInactivo(p),
   }));
+  if (opcionesProyectos.length === 0) opcionesProyectos.push({ valor: "", texto: "— Sin proyectos activos —" });
 
   contenido.replaceChildren();
   const volver = boton("Volver a requisiciones", () => (window.location.hash = "#/requisiciones"), true);
@@ -189,13 +200,35 @@ async function vistaRequisicionForm(id) {
       if (config.nombre === "numero_requisicion") {
         valor = requisicion.numero_requisicion;
       } else if (config.nombre === "proyecto") {
-        valor = proyectos.find((p) => p.id === requisicion.proyecto_id)?.nombre_proyecto || "—";
+        valor = requisicion.proyecto_id
+          ? proyectos.find((p) => p.id === requisicion.proyecto_id)?.nombre_proyecto || "—"
+          : "Reposición de almacén";
       } else if (config.nombre === "procedencia" || config.nombre === "procedencia_txt") {
         valor = config.tipo === "estatico" ? textoProcedencia(requisicion.procedencia) : requisicion.procedencia;
       }
     }
     grid.append(construirCampo(config, valor));
   });
+
+  // Sin proyecto: reposición de almacén (el servidor exige marcarla).
+  let casillaReposicion = null;
+  if (!id) {
+    const campo = document.createElement("label");
+    campo.className = "campo-casilla";
+    casillaReposicion = document.createElement("input");
+    casillaReposicion.type = "checkbox";
+    casillaReposicion.id = "reposicion";
+    casillaReposicion.checked = esReposicion || proyectos.length === 0;
+    casillaReposicion.disabled = proyectos.length === 0;
+    campo.append(casillaReposicion, "Reposición de almacén (sin proyecto)");
+    grid.append(campo);
+    const campoProyecto = grid.querySelector("#proyecto_id").closest(".campo");
+    const aplicar = () => {
+      campoProyecto.hidden = casillaReposicion.checked;
+    };
+    casillaReposicion.addEventListener("change", aplicar);
+    aplicar();
+  }
 
   if (!editable) {
     const aviso = document.createElement("p");
@@ -228,9 +261,17 @@ async function vistaRequisicionForm(id) {
   const tbodyItems = document.createElement("tbody");
   tablaItems.append(theadItems, tbodyItems);
 
-  const items = requisicion
-    ? requisicion.items.map((i) => ({ ...i }))
-    : [{ descripcion: "", cantidad: "1", unidad: "" }];
+  let items = [{ descripcion: "", cantidad: "1", unidad: "" }];
+  if (requisicion) items = requisicion.items.map((i) => ({ ...i }));
+  else if (itemAlmacen) {
+    items = [
+      {
+        descripcion: `${itemAlmacen.codigo} — ${itemAlmacen.descripcion}`,
+        cantidad: String(itemAlmacen.cantidad_sugerida),
+        unidad: itemAlmacen.unidad,
+      },
+    ];
+  }
 
   function redibujarItems() {
     tbodyItems.replaceChildren();
@@ -299,8 +340,16 @@ async function vistaRequisicionForm(id) {
         unidad: item.unidad,
       }));
 
+      if (casillaReposicion?.checked) {
+        delete datos.proyecto_id;
+        datos.reposicion = true;
+      }
       const faltantes = camposCabecera.filter(
-        (c) => c.tipo !== "estatico" && c.requerido && !datos[c.nombre]
+        (c) =>
+          c.tipo !== "estatico" &&
+          c.requerido &&
+          !datos[c.nombre] &&
+          !(c.nombre === "proyecto_id" && datos.reposicion)
       );
       if (faltantes.length > 0) {
         mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));

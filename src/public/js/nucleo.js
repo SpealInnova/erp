@@ -232,6 +232,12 @@ const SECCIONES_POR_MODULO = {
     { seccion: "ordenes-compra", texto: "Órdenes de compra", ruta: "#/ordenes-compra" },
     { seccion: "proveedores", texto: "Proveedores", ruta: "#/proveedores" },
   ],
+  // Almacén (almacen.js): FO-AM-001
+  almacen: [
+    { seccion: "almacen-inventario", texto: "Inventario", ruta: "#/almacen" },
+    { seccion: "almacen-movimientos", texto: "Movimientos", ruta: "#/almacen/movimientos" },
+    { seccion: "almacen-prestamos", texto: "Préstamos", ruta: "#/almacen/prestamos" },
+  ],
   diseno: [
     { seccion: "resumen-diseno", texto: "Resumen", ruta: "#/diseno" },
     { seccion: "expedientes-diseno", texto: "Expedientes", ruta: "#/expedientes-diseno" },

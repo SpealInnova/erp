@@ -35,6 +35,14 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
   expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
   solo lectura. Modelo y serial ya guardados no se vacían.
+- Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
+  kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
+  Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
+  bloqueado (`FOR UPDATE`, `src/servicios/transaccion.js`). Registran `registrar_inventario`
+  (almacén) y `registrar_inventario_gases` (solo ítems de gas); consulta cualquiera con sesión.
+  Una requisición sin proyecto es una reposición de almacén y se marca con `reposicion: true`.
+  "Consumido de almacén" del proyecto = salidas menos lo que el proyecto devuelve (entradas con
+  el proyecto), al costo de cada movimiento; aún no entra en la diferencia del presupuesto.
 
 ## Pruebas (no negociable)
 
@@ -122,6 +130,10 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
 - Las pestañas de un módulo (`SECCIONES_POR_MODULO` en `nucleo.js`) pueden pedir un `permiso`.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).
+- Almacén (`almacen.js`, carga con los módulos en IIFE): `#/almacen` (Inventario, filas
+  expandibles), `#/almacen/items/<id>`, `#/almacen/movimientos` (`?proyecto=ID` o `?item=ID`) y
+  `#/almacen/prestamos`. `montarListado` acepta `filtroEstado` (otro parámetro en lugar de
+  `estado`) y `extra` (parámetros fijos).
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con

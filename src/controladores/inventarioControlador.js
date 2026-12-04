@@ -1,0 +1,103 @@
+const inventario = require("../servicios/inventario");
+const {
+  crearItemSchema,
+  actualizarItemSchema,
+  registrarMovimientoSchema,
+  listarItemsQuerySchema,
+  listarMovimientosQuerySchema,
+  listarPrestamosQuerySchema,
+} = require("../validaciones/inventarioSchemas");
+const { AREAS, BLOQUES, NIVELES } = require("../dominio/inventario");
+
+function crearInventarioControlador(pool) {
+  async function listarItems(req, res) {
+    const query = listarItemsQuerySchema.parse(req.query);
+    const { filas, total, porSolicitar } = await inventario.listarItems(pool, query);
+    res.status(200).json({
+      items: filas,
+      total,
+      por_solicitar: porSolicitar,
+      pagina: query.pagina,
+      tamanoPagina: query.tamanoPagina,
+    });
+  }
+
+  async function crearItem(req, res) {
+    const datos = crearItemSchema.parse(req.body);
+    const item = await inventario.crearItem(pool, datos, req.usuario.id);
+    res.status(201).json({ item });
+  }
+
+  async function obtenerItem(req, res) {
+    const item = await inventario.obtenerItem(pool, Number(req.params.id));
+    res.status(200).json({ item });
+  }
+
+  async function actualizarItem(req, res) {
+    const datos = actualizarItemSchema.parse(req.body);
+    const item = await inventario.actualizarItem(
+      pool,
+      Number(req.params.id),
+      datos,
+      req.usuario.id
+    );
+    res.status(200).json({ item });
+  }
+
+  async function eliminarItem(req, res) {
+    await inventario.eliminarItem(pool, Number(req.params.id), req.usuario.id);
+    res.status(204).send();
+  }
+
+  async function registrarMovimiento(req, res) {
+    const datos = registrarMovimientoSchema.parse(req.body);
+    const resultado = await inventario.registrarMovimiento(
+      pool,
+      Number(req.params.id),
+      datos,
+      req.usuario.id
+    );
+    res.status(201).json(resultado);
+  }
+
+  async function listarMovimientos(req, res) {
+    const query = listarMovimientosQuerySchema.parse(req.query);
+    const { filas, total } = await inventario.listarMovimientos(pool, query);
+    res.status(200).json({
+      movimientos: filas,
+      total,
+      pagina: query.pagina,
+      tamanoPagina: query.tamanoPagina,
+    });
+  }
+
+  async function listarPrestamos(req, res) {
+    const query = listarPrestamosQuerySchema.parse(req.query);
+    const { filas, total } = await inventario.listarPrestamos(pool, query);
+    res.status(200).json({
+      prestamos: filas,
+      total,
+      pagina: query.pagina,
+      tamanoPagina: query.tamanoPagina,
+    });
+  }
+
+  // Listas de ubicación del formato, para los selectores.
+  function ubicaciones(req, res) {
+    res.status(200).json({ areas: AREAS, bloques: BLOQUES, niveles: NIVELES });
+  }
+
+  return {
+    listarItems,
+    crearItem,
+    obtenerItem,
+    actualizarItem,
+    eliminarItem,
+    registrarMovimiento,
+    listarMovimientos,
+    listarPrestamos,
+    ubicaciones,
+  };
+}
+
+module.exports = { crearInventarioControlador };

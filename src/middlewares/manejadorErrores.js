@@ -121,6 +121,13 @@ const {
   ErrorTipoArchivoNoPermitido,
 } = require("../dominio/erroresArchivosAdjuntos");
 const { ErrorSinPermiso, ErrorAutoAprobacion } = require("../dominio/erroresPermisos");
+const {
+  ErrorItemInventarioNoEncontrado,
+  ErrorCodigoInventarioDuplicado,
+  ErrorMovimientoInventario,
+  ErrorMovimientoIncompleto,
+  ErrorItemConStock,
+} = require("../dominio/erroresInventario");
 const { ErrorTareaNoEncontrada } = require("../dominio/erroresTareas");
 const { ErrorCopiaEnCurso } = require("../dominio/erroresCopias");
 
@@ -323,6 +330,19 @@ function manejadorErrores(error, req, res, next) {
 
   if (error instanceof ErrorEnlaceInconsistente) {
     return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorItemInventarioNoEncontrado) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorMovimientoIncompleto) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (
+    error instanceof ErrorCodigoInventarioDuplicado ||
+    error instanceof ErrorMovimientoInventario ||
+    error instanceof ErrorItemConStock
+  ) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorEliminacionBloqueada) {
     return res.status(409).json({ error: error.message, detalle: error.detalle });

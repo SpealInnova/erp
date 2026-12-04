@@ -24,7 +24,6 @@ const NO_SOPORTADO = [
   "Ligar cada ítem de la orden de compra con su ítem de requisición.",
   "Registrar que la orden de compra es parcial y cuánto queda pendiente por comprar.",
   "Registrar la recepción de lo comprado (cantidad recibida, fecha, quién recibe).",
-  "Registrar entradas y salidas de almacén (formato FO-AM-001).",
   "Elegir los equipos del acta de entrega desde el registro de equipos: el serial se digita.",
   "Llevar el hallazgo del reporte de servicio al expediente como cambio de diseño.",
 ];
@@ -293,6 +292,62 @@ async function recorrer(api, s, evidencia) {
   for (const r of [req1, req2]) {
     await api.patch(`/requisiciones/${r.id}/estado`, { estado: "convertida_oc" }, "Requisiciones");
   }
+  // 4b. Almacén (Fase 2a): los ítems se crean una vez; lo comprado entra a mano (la recepción
+  // de la OC llega en la 2b) y sale al proyecto, que suma su consumido al costo promedio.
+  const item = async (codigo, descripcion, unidad, cantidad, costo, minimo) =>
+    (
+      await api.post(
+        "/inventario/items",
+        {
+          tipo: "material",
+          codigo: `${codigo}-${s}`,
+          descripcion,
+          unidad,
+          cantidad_inicial: cantidad,
+          costo_inicial: costo,
+          stock_minimo: minimo,
+          area: "ALMACEN 1 PISO",
+          bloque: "BLOQUE A1",
+          nivel: "NIVEL 1",
+        },
+        "Almacén: ítems"
+      )
+    ).principal;
+  const tamiz = await item("MAT-TAMIZ", "Tamiz molecular 13X", "kg", 50, 40000, 20);
+  const valvula = await item("MAT-VALV", "Válvula solenoide 1/2 pulgada", "und", 10, 350000, 2);
+  const mover = (it, datos, paso) =>
+    api.post(`/inventario/items/${it.id}/movimientos`, datos, paso);
+  await mover(
+    tamiz,
+    {
+      tipo: "entrada",
+      cantidad: 200,
+      costo_unitario: 45000,
+      observaciones: `Recibido de ${oc1.numero_oc}`,
+    },
+    "Almacén: entradas"
+  );
+  await mover(
+    valvula,
+    {
+      tipo: "entrada",
+      cantidad: 4,
+      costo_unitario: 380000,
+      observaciones: `Recibido de ${oc1.numero_oc}`,
+    },
+    "Almacén: entradas"
+  );
+  for (const [it, cantidad] of [
+    [tamiz, 200],
+    [valvula, 4],
+  ]) {
+    await mover(it, { tipo: "salida", cantidad, proyecto_id: proyecto.id }, "Almacén: salidas");
+  }
+  codigos.almacen = {
+    items: [tamiz.codigo, valvula.codigo],
+    consumido: (await api.get(`/proyectos/${proyecto.id}`)).datos.proyecto.consumido_almacen,
+  };
+
   await fase("produccion");
   await fase("calidad_fat");
   await fase("logistica");
@@ -583,6 +638,9 @@ async function principal() {
   const solas = c.actividadesSolas;
   console.log(
     `\nActividades ligadas a un documento marcadas solas: ${solas.completadas} de ${solas.ligadas}`
+  );
+  console.log(
+    `Consumido de almacén del proyecto (${c.almacen.items.join(", ")}): $${Number(c.almacen.consumido).toLocaleString("es-CO")}`
   );
   if (c.evidencia) console.log(`\nEvidencia en el Drive local: ${c.evidencia}`);
 

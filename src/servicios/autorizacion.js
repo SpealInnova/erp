@@ -16,11 +16,15 @@ const ACCIONES = {
   ver_tablero_gerencial: "Ver el tablero gerencial y los tiempos de los procesos",
   gestionar_copias: "Ver y hacer copias de seguridad",
   ver_auditoria: "Ver la auditoría del ERP",
+  registrar_inventario: "Registrar ítems y movimientos de almacén",
+  registrar_inventario_gases: "Registrar ítems y movimientos de gases",
 };
 
-function mensajeSinPermiso(clave) {
-  const cargos = [...PERMISOS[clave], GERENTE_GENERAL].join(", ");
-  return `${ACCIONES[clave]} requiere uno de estos cargos: ${cargos}.`;
+function mensajeSinPermiso(clave, otras = []) {
+  const cargos = [
+    ...new Set([...PERMISOS[clave], ...otras.flatMap((c) => PERMISOS[c]), GERENTE_GENERAL]),
+  ];
+  return `${ACCIONES[clave]} requiere uno de estos cargos: ${cargos.join(", ")}.`;
 }
 
 // Lee el usuario de la base y no del token: el token no trae el cargo, y así
@@ -33,6 +37,16 @@ async function exigirPermiso(pool, usuarioId, clave) {
   return usuario;
 }
 
+// Basta con uno de los permisos: p. ej. un ítem de gas lo registra almacén o
+// el Coordinador de Inventarios de gases. El mensaje nombra la primera acción.
+async function exigirAlgunPermiso(pool, usuarioId, claves) {
+  const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
+  if (!claves.some((clave) => tienePermiso(usuario, clave))) {
+    throw new ErrorSinPermiso(mensajeSinPermiso(claves[0], claves.slice(1)));
+  }
+  return usuario;
+}
+
 // Separación de funciones: quien creó un documento no lo aprueba, salvo el
 // Gerente General (o el rol admin).
 function exigirOtroAprobador(usuario, creadoPor) {
@@ -41,4 +55,4 @@ function exigirOtroAprobador(usuario, creadoPor) {
   }
 }
 
-module.exports = { exigirPermiso, exigirOtroAprobador, ACCIONES };
+module.exports = { exigirPermiso, exigirAlgunPermiso, exigirOtroAprobador, ACCIONES };

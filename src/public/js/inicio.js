@@ -110,6 +110,14 @@ function enrutarRuta(ruta) {
   if (editarRequisicion) return vistaRequisicionForm(editarRequisicion[1]);
   if (/^#\/requisiciones$/.test(ruta)) return vistaRequisiciones();
 
+  // Almacén (almacen.js); ?proyecto=ID o ?item=ID filtran los movimientos
+  if (/^#\/almacen$/.test(ruta)) return window.vistaAlmacenInventario();
+  if (/^#\/almacen\/items\/nuevo$/.test(ruta)) return window.vistaAlmacenNuevoItem();
+  const verItem = ruta.match(/^#\/almacen\/items\/(\d+)$/);
+  if (verItem) return window.vistaAlmacenItem(Number(verItem[1]));
+  if (/^#\/almacen\/movimientos$/.test(ruta)) return window.vistaAlmacenMovimientos();
+  if (/^#\/almacen\/prestamos$/.test(ruta)) return window.vistaAlmacenPrestamos();
+
   if (/^#\/ordenes-compra\/nuevo$/.test(ruta)) return vistaOrdenCompraForm(null);
   const editarOC = ruta.match(/^#\/ordenes-compra\/(\d+)$/);
   if (editarOC) return vistaOrdenCompraForm(editarOC[1]);

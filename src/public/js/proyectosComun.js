@@ -105,6 +105,21 @@ function renderSeccionPresupuestoProyecto(proyecto) {
     dato("Estimado", presupuesto !== null ? `$${formatearMoneda(presupuesto)}` : "— Sin definir —")
   );
   fila.append(dato("Gastado (vía OC)", `$${formatearMoneda(gastoReal)}`));
+  // Lo que salió del almacén hacia el proyecto, al costo promedio (Fase 2a). Aún
+  // no entra en la diferencia: lo comprado por OC y luego entregado contaría dos veces.
+  if (proyecto.consumido_almacen !== undefined) {
+    const bloque = dato(
+      "Consumido de almacén",
+      `$${formatearMoneda(Number(proyecto.consumido_almacen))}`
+    );
+    const enlace = document.createElement("a");
+    enlace.href = `#/almacen/movimientos?proyecto=${proyecto.id}`;
+    enlace.textContent = "Ver movimientos";
+    enlace.style.display = "block";
+    enlace.style.marginTop = "4px";
+    bloque.append(enlace);
+    fila.append(bloque);
+  }
 
   if (presupuesto !== null) {
     const diferencia = presupuesto - gastoReal;

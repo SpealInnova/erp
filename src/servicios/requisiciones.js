@@ -29,11 +29,14 @@ async function crearRequisicion(pool, datos, usuarioId) {
   if (!datos.items || datos.items.length === 0) {
     throw new ErrorItemsVacios();
   }
-  const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
-  if (!proyecto) {
-    throw new ErrorProyectoNoExiste();
+  // Sin proyecto: reposición de almacén (el esquema exige marcarla).
+  if (datos.proyecto_id) {
+    const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
+    if (!proyecto) {
+      throw new ErrorProyectoNoExiste();
+    }
+    exigirProyectoActivo(proyecto);
   }
-  exigirProyectoActivo(proyecto);
   const existente = await requisicionesRepositorio.buscarPorNumero(pool, datos.numero_requisicion);
   if (existente) {
     throw new ErrorNumeroRequisicionDuplicado();
@@ -41,7 +44,7 @@ async function crearRequisicion(pool, datos, usuarioId) {
 
   const id = await requisicionesRepositorio.crear(pool, {
     numero_requisicion: datos.numero_requisicion,
-    proyecto_id: datos.proyecto_id,
+    proyecto_id: datos.proyecto_id || null,
     solicitante_id: usuarioId,
     procedencia: datos.procedencia,
     estado: ESTADOS.SOLICITADA,

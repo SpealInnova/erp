@@ -101,16 +101,20 @@ async function listarClientesConActividad(pool, estadosTerminados) {
   return filas.map((f) => ({ ...f, proyectos_activos: Number(f.proyectos_activos) }));
 }
 
+// Una requisición sin proyecto es una reposición de almacén (Fase 2a): sale en
+// los tableros de compras con ese texto en lugar del código del proyecto.
+const CODIGO_O_REPOSICION = "COALESCE(p.codigo_pry, 'Reposición almacén') AS codigo_pry";
+
 async function listarRequisiciones(pool) {
   const [filas] = await pool.query(
     `SELECT r.id, r.numero_requisicion, r.estado, r.procedencia,
-            p.id AS proyecto_id, p.codigo_pry, u.nombre AS solicitante,
+            p.id AS proyecto_id, ${CODIGO_O_REPOSICION}, u.nombre AS solicitante,
             DATE_FORMAT(r.created_at, '%Y-%m-%d') AS creada,
             (SELECT COUNT(*) FROM requisicion_items ri WHERE ri.requisicion_id = r.id) AS items,
             (SELECT DATE_FORMAT(MIN(oc.created_at), '%Y-%m-%d') FROM ordenes_compra oc
               WHERE oc.requisicion_id = r.id AND oc.deleted_at IS NULL) AS primera_oc
      FROM requisiciones r
-     JOIN proyectos p ON p.id = r.proyecto_id
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN usuarios u ON u.id = r.solicitante_id
      WHERE r.deleted_at IS NULL
      ORDER BY r.created_at DESC, r.id DESC`
@@ -121,7 +125,7 @@ async function listarRequisiciones(pool) {
 async function listarOrdenesCompra(pool) {
   const [filas] = await pool.query(
     `SELECT oc.id, oc.numero_oc, oc.estado, oc.created_by, pr.razon_social AS proveedor,
-            p.id AS proyecto_id, p.codigo_pry, r.procedencia,
+            p.id AS proyecto_id, ${CODIGO_O_REPOSICION}, r.procedencia,
             DATE_FORMAT(oc.created_at, '%Y-%m-%d') AS creada,
             COUNT(oci.id) AS items,
             COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS valor,
@@ -130,7 +134,7 @@ async function listarOrdenesCompra(pool) {
      FROM ordenes_compra oc
      JOIN proveedores pr ON pr.id = oc.proveedor_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     JOIN proyectos p ON p.id = r.proyecto_id
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
      WHERE oc.deleted_at IS NULL AND r.deleted_at IS NULL
      GROUP BY oc.id, oc.numero_oc, oc.estado, oc.created_by, pr.razon_social, p.id, p.codigo_pry,
@@ -202,7 +206,7 @@ async function listarPresupuestoProyectos(pool, estadosTerminados, estadosPagado
 async function listarOrdenesPorAprobar(pool) {
   const [filas] = await pool.query(
     `SELECT oc.id, oc.numero_oc, oc.created_by, pr.razon_social AS proveedor,
-            p.id AS proyecto_id, p.codigo_pry, r.procedencia,
+            p.id AS proyecto_id, ${CODIGO_O_REPOSICION}, r.procedencia,
             DATE_FORMAT(oc.created_at, '%Y-%m-%d') AS creada,
             COUNT(oci.id) AS items,
             COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS valor,
@@ -211,7 +215,7 @@ async function listarOrdenesPorAprobar(pool) {
      FROM ordenes_compra oc
      JOIN proveedores pr ON pr.id = oc.proveedor_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     JOIN proyectos p ON p.id = r.proyecto_id
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
      WHERE oc.deleted_at IS NULL AND oc.estado = 'pte_aprobar'
      GROUP BY oc.id, oc.numero_oc, oc.created_by, pr.razon_social, p.id, p.codigo_pry, r.procedencia, oc.created_at

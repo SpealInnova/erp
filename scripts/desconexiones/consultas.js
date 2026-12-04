@@ -197,6 +197,7 @@ const DESCONEXIONES = [
   {
     clave: "D3",
     titulo: "Diseño (BOM) y requisiciones",
+    // Las reposiciones de almacén (sin proyecto) no nacen de un diseño: no cuentan.
     async medir(leer) {
       const filas = await leer(
         `SELECT r.numero_requisicion AS codigo, r.created_at AS creada,
@@ -209,7 +210,8 @@ const DESCONEXIONES = [
                AND e.deleted_at IS NULL
                AND JSON_UNQUOTE(JSON_EXTRACT(au.datos_nuevos, '$.estado_liberacion')) IN (?)
            ) AS liberado_en
-         FROM requisiciones r WHERE r.deleted_at IS NULL`,
+         FROM requisiciones r
+         WHERE r.deleted_at IS NULL AND r.proyecto_id IS NOT NULL`,
         [LIBERADOS, LIBERADOS]
       );
       return [

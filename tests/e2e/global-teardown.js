@@ -32,6 +32,33 @@ module.exports = async function globalTeardown() {
     );
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [idsUsuarios]);
     await pool.query("DELETE FROM documento_versiones WHERE reemplazada_por IN (?)", [idsUsuarios]);
+    // Almacén: los ítems de las pruebas con su kardex (antes que los proyectos, a
+    // los que apuntan las salidas) y las requisiciones de reposición (sin proyecto).
+    const itemsE2E = "SELECT id FROM inventario_items WHERE created_by IN (?) OR codigo LIKE ?";
+    const parametrosItems = [idsUsuarios, `${PREFIJO_DATOS_E2E}%`];
+    await pool.query(
+      `UPDATE inventario_movimientos SET prestamo_id = NULL
+       WHERE item_id IN (${itemsE2E}) OR created_by IN (?)`,
+      [...parametrosItems, idsUsuarios]
+    );
+    await pool.query(
+      `DELETE FROM inventario_movimientos WHERE item_id IN (${itemsE2E}) OR created_by IN (?)`,
+      [...parametrosItems, idsUsuarios]
+    );
+    await pool.query(
+      "DELETE FROM inventario_items WHERE created_by IN (?) OR codigo LIKE ?",
+      parametrosItems
+    );
+    await pool.query(
+      `DELETE ri FROM requisicion_items ri
+       JOIN requisiciones r ON r.id = ri.requisicion_id
+       WHERE r.proyecto_id IS NULL AND r.solicitante_id IN (?)`,
+      [idsUsuarios]
+    );
+    await pool.query(
+      "DELETE FROM requisiciones WHERE proyecto_id IS NULL AND solicitante_id IN (?)",
+      [idsUsuarios]
+    );
     // Compras creadas por las pruebas (p. ej. la aprobación de OC del tablero):
     // se borran antes que los proyectos por las llaves foráneas.
     const proyectosE2E = `SELECT id FROM proyectos WHERE responsable_id IN (?) OR nombre_proyecto LIKE ?`;

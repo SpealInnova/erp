@@ -414,6 +414,60 @@
   grid-template-columns: 148px minmax(160px, 1.6fr) minmax(120px, 1fr) 136px 128px auto;
 }
 
+/* Inventario (almacen.js): estado, ítem, ubicación, cantidad, mínimo y costo */
+.pcards--inventario .pcard-cab {
+  grid-template-columns: 148px minmax(160px, 1.6fr) minmax(120px, 1fr) 112px 72px 118px auto;
+}
+
+/* Kardex y registro de movimientos del almacén */
+.tabla-desplazable {
+  overflow-x: auto;
+}
+
+/* el kardex dentro del panel: como las tablas de .tarjeta-ancha, más compacto */
+.pdet-bloque .tabla-kardex {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.pdet-bloque .tabla-kardex th,
+.pdet-bloque .tabla-kardex td {
+  text-align: left;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--borde-suave);
+  vertical-align: top;
+}
+
+.pdet-bloque .tabla-kardex th {
+  color: var(--ink-mute);
+  font-weight: 700;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.tabla-kardex th.num,
+.tabla-kardex td.num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabla-kardex .nowrap {
+  white-space: nowrap;
+}
+
+.tarjeta-ancha .tabla-kardex th,
+.tarjeta-ancha .tabla-kardex td {
+  padding: 10px 8px;
+}
+
+tr.fila-vencida td:first-child {
+  box-shadow: inset 3px 0 0 var(--crit, #c0392b);
+}
+
 .pcard-recorta {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -914,7 +968,8 @@ td.item-en-cero {
 
   .pcards--clientes .pcard-cab,
   .pcards--cotizaciones .pcard-cab,
-  .pcards--expedientes .pcard-cab {
+  .pcards--expedientes .pcard-cab,
+  .pcards--inventario .pcard-cab {
     grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto;
   }
 
@@ -975,7 +1030,8 @@ td.item-en-cero {
 
   .pcards--clientes .pcard-cab,
   .pcards--cotizaciones .pcard-cab,
-  .pcards--expedientes .pcard-cab {
+  .pcards--expedientes .pcard-cab,
+  .pcards--inventario .pcard-cab {
     grid-template-columns: 1fr 1fr;
   }
 

@@ -1,26 +1,13 @@
 const versionesRepositorio = require("../repositorios/versionesRepositorio");
 const { ErrorTablaSinVersiones } = require("../dominio/erroresVersiones");
+const { enTransaccion } = require("./transaccion");
 
 // Nueva versión editable de un documento: se guarda una copia completa del
 // documento tal como está (versión vigente, que pasa a "reemplazada"), se
 // aplica la corrección sobre el mismo registro y se sube el número de versión.
 // Como el registro es el mismo, sus documentos enlazados pasan a la versión
 // nueva. Todo en una transacción: si la corrección no es válida, no queda nada.
-async function enTransaccion(pool, fn) {
-  const conexion = await pool.getConnection();
-  try {
-    await conexion.beginTransaction();
-    const resultado = await fn(conexion);
-    await conexion.commit();
-    return resultado;
-  } catch (error) {
-    await conexion.rollback();
-    throw error;
-  } finally {
-    conexion.release();
-  }
-}
-
+//
 // obtener(conexion): el documento completo (con ítems) para la copia.
 // actualizar(conexion, anterior): aplica la corrección con sus validaciones.
 async function crearNuevaVersion(

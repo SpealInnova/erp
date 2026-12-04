@@ -1,5 +1,6 @@
 const bcrypt = require("bcryptjs");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const inventarioMovimientosRepositorio = require("../repositorios/inventarioMovimientosRepositorio");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio");
@@ -125,8 +126,11 @@ async function obtenerProyecto(pool, id) {
 
 async function obtenerProyectoConResumen(pool, id) {
   const proyecto = await obtenerProyecto(pool, id);
-  const gastoReal = await proyectosRepositorio.obtenerGastoReal(pool, id);
-  return { ...proyecto, gasto_real: gastoReal };
+  const [gastoReal, consumidoAlmacen] = await Promise.all([
+    proyectosRepositorio.obtenerGastoReal(pool, id),
+    inventarioMovimientosRepositorio.consumidoDeProyecto(pool, id),
+  ]);
+  return { ...proyecto, gasto_real: gastoReal, consumido_almacen: consumidoAlmacen };
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
