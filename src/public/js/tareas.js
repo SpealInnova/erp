@@ -66,6 +66,8 @@
     completada: [["pendiente", "↺", "Reabrir"]],
   };
   const INTERVALO_HOROMETRO_MS = 30000;
+  // Actividades de proyecto por página; "Ver más actividades" trae la siguiente.
+  const TAMANO_PAGINA_ACTIVIDADES = 50;
 
   // Los filtros se conservan al salir y volver a la vista.
   const filtros = { periodo: "hoy", origen: "todas", estado: "abiertas" };
@@ -128,26 +130,6 @@
     return `${Math.floor(horas / 24)} d ${horas % 24} h`;
   }
 
-  // Fin de la ventana del periodo: hoy, domingo de esta semana o fin de mes.
-  function limiteDe(periodo, hoy) {
-    if (periodo === "hoy") return hoy;
-    if (periodo === "semana") {
-      return new Date(hoy.getTime() + (6 - ((hoy.getDay() + 6) % 7)) * UN_DIA_MS);
-    }
-    return new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0);
-  }
-
-  // Mismas reglas que el servidor aplica a las tareas, para las actividades.
-  function enPeriodo(item, periodo, hoy) {
-    if (periodo === "todas") return true;
-    if (periodo === "vencidas") return vencida(item, hoy);
-    const inicio = deISO(item.fecha_inicio);
-    const fin = deISO(item.fecha_fin);
-    if (!inicio && !fin) return true;
-    if (vencida(item, hoy) || item.estado === "en_curso") return true;
-    return (inicio || fin) <= limiteDe(periodo, hoy) && (fin || inicio) >= hoy;
-  }
-
   /* ---------- Datos ---------- */
 
   function deActividad(a) {
@@ -204,6 +186,24 @@
     return items.sort((a, b) => peso(a) - peso(b) || fin(a) - fin(b) || a.id - b.id);
   }
 
+  // Una página de actividades pendientes del periodo (el servidor aplica las mismas
+  // reglas de periodo que a las tareas y las ordena por urgencia).
+  async function cargarActividades(pagina) {
+    const consulta = new URLSearchParams({
+      periodo: filtros.periodo,
+      pagina: String(pagina),
+      tamanoPagina: String(TAMANO_PAGINA_ACTIVIDADES),
+    });
+    const r = await api("GET", `/actividades/pendientes?${consulta}`);
+    if (r.status !== 200) return null;
+    return {
+      actividades: r.cuerpo.actividades.map(deActividad),
+      pagina: r.cuerpo.pagina,
+      total: r.cuerpo.total,
+    };
+  }
+
+  // Primera página de actividades y las tareas del filtro.
   async function cargarItems() {
     const conActividades =
       filtros.estado === "abiertas" &&
@@ -215,16 +215,16 @@
       estado: filtros.estado,
     });
     const [ra, rt] = await Promise.all([
-      conActividades ? api("GET", "/actividades/pendientes") : null,
+      conActividades ? cargarActividades(1) : null,
       conTareas ? api("GET", `/tareas?${consulta}`) : null,
     ]);
-    if ((ra && ra.status !== 200) || (rt && rt.status !== 200)) return null;
-    const hoy = hoyLocal();
-    const actividades = ra
-      ? ra.cuerpo.actividades.filter((a) => enPeriodo(a, filtros.periodo, hoy)).map(deActividad)
-      : [];
-    const tareas = rt ? rt.cuerpo.tareas.map(deTarea) : [];
-    return ordenar([...actividades, ...tareas], hoy);
+    if ((conActividades && !ra) || (rt && rt.status !== 200)) return null;
+    return {
+      actividades: ra ? ra.actividades : [],
+      pagina: ra ? ra.pagina : 0,
+      totalActividades: ra ? ra.total : 0,
+      tareas: rt ? rt.cuerpo.tareas.map(deTarea) : [],
+    };
   }
 
   /* ---------- Lista ---------- */
@@ -671,8 +671,10 @@
     const barra = crear("div", "tareas-filtros");
     const mensaje = crear("div");
     const lista = crear("ul", "tareas-lista");
+    const mas = crear("div", "tareas-mas");
     const nota = crear("p", "subtitulo");
-    raiz.append(cab, barra, mensaje, lista, nota);
+    raiz.append(cab, barra, mensaje, lista, mas, nota);
+    let datos = null;
 
     const acciones = {
       async cambiarEstado(item, destino, control) {
@@ -694,19 +696,50 @@
       },
     };
 
-    async function recargar() {
-      const items = await cargarItems();
-      if (!raiz.isConnected) return; // el usuario ya navegó a otra vista
-      if (!items) {
-        lista.replaceChildren();
-        mensaje.replaceChildren(alerta("error", "No se pudieron cargar tus tareas."));
-        return;
-      }
+    function pintarLista() {
       const hoy = hoyLocal();
+      const items = ordenar([...datos.actividades, ...datos.tareas], hoy);
       lista.replaceChildren(...items.map((item) => fila(item, hoy, acciones)));
       if (items.length === 0) {
         lista.append(crear("li", "tareas-vacio", "Nada en este filtro."));
       }
+      mas.replaceChildren();
+      if (datos.actividades.length < datos.totalActividades) {
+        mas.append(
+          crear(
+            "p",
+            "subtitulo",
+            `Se ven ${datos.actividades.length} de ${datos.totalActividades} actividades de proyecto.`
+          ),
+          boton("Ver más actividades", verMas)
+        );
+      }
+    }
+
+    async function verMas() {
+      const siguiente = await cargarActividades(datos.pagina + 1);
+      if (!raiz.isConnected) return;
+      if (!siguiente) {
+        mensaje.replaceChildren(alerta("error", "No se pudieron cargar más actividades."));
+        return;
+      }
+      datos.actividades.push(...siguiente.actividades);
+      datos.pagina = siguiente.pagina;
+      datos.totalActividades = siguiente.total;
+      pintarLista();
+    }
+
+    async function recargar() {
+      const cargados = await cargarItems();
+      if (!raiz.isConnected) return; // el usuario ya navegó a otra vista
+      if (!cargados) {
+        lista.replaceChildren();
+        mas.replaceChildren();
+        mensaje.replaceChildren(alerta("error", "No se pudieron cargar tus tareas."));
+        return;
+      }
+      datos = cargados;
+      pintarLista();
       nota.textContent =
         filtros.estado === "finalizadas" && ["todas", "proyectos"].includes(filtros.origen)
           ? "Las actividades de proyecto finalizadas se consultan en el diagrama de cada proyecto."

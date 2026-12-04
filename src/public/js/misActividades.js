@@ -19,13 +19,23 @@
   const CLAVE_AUTOMATICA = "actividades-pendientes-auto";
   const INTERVALO_MS = 5 * 60 * 1000;
   const MAXIMO_POR_GRUPO = 5;
+  // Una página grande: las vencidas llegan primero, de la más atrasada a la más
+  // reciente. Los conteos salen del resumen del servidor (exactos, sin importar la página).
+  const RUTA_PENDIENTES = "/actividades/pendientes?tamanoPagina=200";
 
   const boton = document.getElementById("btn-mis-actividades");
   const contador = document.getElementById("actividades-contador");
   const ventana = document.getElementById("ventana-actividades");
   if (!boton || !ventana) return;
 
-  let grupos = { vencidas: [], porVencer: [], otras: 0, diasAviso: 3 };
+  let grupos = {
+    vencidas: [],
+    porVencer: [],
+    totalVencidas: 0,
+    totalPorVencer: 0,
+    otras: 0,
+    diasAviso: 3,
+  };
 
   function crear(etiqueta, clase, texto) {
     const el = document.createElement(etiqueta);
@@ -70,26 +80,35 @@
     return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
   }
 
-  function clasificar(actividades, tareas, diasAviso) {
+  // Listas con las actividades de la página y las tareas; conteos con el resumen del
+  // servidor (todas las actividades) más las tareas.
+  function clasificar({ actividades, tareas = [], dias_aviso: diasAviso, resumen }) {
     const hoy = hoyLocal();
     const resultado = { vencidas: [], porVencer: [], otras: 0, diasAviso };
+    const deTareas = { vencidas: 0, porVencer: 0, otras: 0 };
     [
       ...actividades.map((actividad) => ({ tipo: "actividad", actividad })),
       ...tareas.map((actividad) => ({ tipo: "tarea", actividad })),
     ].forEach(({ tipo, actividad }) => {
       const fin = deISO(actividad.fecha_fin);
-      if (!fin) {
-        resultado.otras += 1;
-        return;
-      }
-      const dias = Math.round((fin - hoy) / UN_DIA_MS);
-      if (dias < 0) resultado.vencidas.push({ tipo, actividad, dias });
-      else if (dias <= diasAviso) resultado.porVencer.push({ tipo, actividad, dias });
-      else resultado.otras += 1;
+      const dias = fin ? Math.round((fin - hoy) / UN_DIA_MS) : null;
+      let clase = "otras";
+      if (dias !== null && dias < 0) clase = "vencidas";
+      else if (dias !== null && dias <= diasAviso) clase = "porVencer";
+      if (tipo === "tarea") deTareas[clase] += 1;
+      if (clase === "otras") resultado.otras += 1;
+      else resultado[clase].push({ tipo, actividad, dias });
     });
     // actividades y tareas juntas, de la más atrasada a la más holgada
     resultado.vencidas.sort((a, b) => a.dias - b.dias);
     resultado.porVencer.sort((a, b) => a.dias - b.dias);
+    resultado.totalVencidas = resultado.vencidas.length;
+    resultado.totalPorVencer = resultado.porVencer.length;
+    if (resumen) {
+      resultado.totalVencidas = resumen.vencidas + deTareas.vencidas;
+      resultado.totalPorVencer = resumen.por_vencer + deTareas.porVencer;
+      resultado.otras = resumen.otras + deTareas.otras;
+    }
     return resultado;
   }
 
@@ -102,14 +121,14 @@
   }
 
   function pintarContador() {
-    const urgentes = grupos.vencidas.length + grupos.porVencer.length;
+    const urgentes = grupos.totalVencidas + grupos.totalPorVencer;
     contador.hidden = urgentes === 0;
     contador.textContent = urgentes > 99 ? "99+" : String(urgentes);
-    contador.classList.toggle("campana-contador--aviso", grupos.vencidas.length === 0);
+    contador.classList.toggle("campana-contador--aviso", grupos.totalVencidas === 0);
     boton.setAttribute(
       "aria-label",
       urgentes > 0
-        ? `Actividades pendientes: ${grupos.vencidas.length} vencidas, ${grupos.porVencer.length} por vencer`
+        ? `Actividades pendientes: ${grupos.totalVencidas} vencidas, ${grupos.totalPorVencer} por vencer`
         : "Actividades pendientes"
     );
   }
@@ -162,20 +181,21 @@
     return li;
   }
 
-  function grupo(titulo, clase, lista) {
+  function grupo(titulo, clase, lista, total) {
     const seccion = crear("section", `grupo-actividades ${clase}`);
-    seccion.append(crear("h3", "", `${titulo} (${lista.length})`));
+    seccion.append(crear("h3", "", `${titulo} (${total})`));
     const ul = crear("ul");
-    lista.slice(0, MAXIMO_POR_GRUPO).forEach((item) => ul.append(itemActividad(item)));
+    const visibles = lista.slice(0, MAXIMO_POR_GRUPO);
+    visibles.forEach((item) => ul.append(itemActividad(item)));
     seccion.append(ul);
-    if (lista.length > MAXIMO_POR_GRUPO) {
-      seccion.append(crear("p", "subtitulo", `y ${lista.length - MAXIMO_POR_GRUPO} más.`));
+    if (total > visibles.length) {
+      seccion.append(crear("p", "subtitulo", `y ${total - visibles.length} más.`));
     }
     return seccion;
   }
 
   function render() {
-    const { vencidas, porVencer, otras, diasAviso } = grupos;
+    const { vencidas, porVencer, totalVencidas, totalPorVencer, otras, diasAviso } = grupos;
     const cabecera = crear("header", "ventana-actividades-cabecera");
     const titulos = crear("div");
     const h2 = crear("h2", "", "Actividades pendientes");
@@ -185,8 +205,8 @@
       crear(
         "p",
         "subtitulo",
-        vencidas.length + porVencer.length > 0
-          ? `${vencidas.length} ${vencidas.length === 1 ? "vencida" : "vencidas"} · ${porVencer.length} por vencer (próximos ${diasAviso} días)`
+        totalVencidas + totalPorVencer > 0
+          ? `${totalVencidas} ${totalVencidas === 1 ? "vencida" : "vencidas"} · ${totalPorVencer} por vencer (próximos ${diasAviso} días)`
           : "Nada vencido ni por vencer."
       )
     );
@@ -197,8 +217,12 @@
     cabecera.append(titulos, cerrar);
 
     const cuerpo = crear("div", "ventana-actividades-cuerpo");
-    if (vencidas.length > 0) cuerpo.append(grupo("Vencidas", "grupo-vencidas", vencidas));
-    if (porVencer.length > 0) cuerpo.append(grupo("Por vencer", "grupo-por-vencer", porVencer));
+    if (totalVencidas > 0) {
+      cuerpo.append(grupo("Vencidas", "grupo-vencidas", vencidas, totalVencidas));
+    }
+    if (totalPorVencer > 0) {
+      cuerpo.append(grupo("Por vencer", "grupo-por-vencer", porVencer, totalPorVencer));
+    }
     if (otras > 0) {
       cuerpo.append(
         crear(
@@ -207,7 +231,7 @@
           `Además tienes ${otras} ${otras === 1 ? "pendiente" : "pendientes"} con más plazo o sin fechas.`
         )
       );
-    } else if (vencidas.length + porVencer.length === 0) {
+    } else if (totalVencidas + totalPorVencer === 0) {
       cuerpo.append(
         crear(
           "p",
@@ -225,9 +249,9 @@
 
   async function cargar() {
     try {
-      const r = await api("GET", "/actividades/pendientes");
+      const r = await api("GET", RUTA_PENDIENTES);
       if (r.status !== 200) return false;
-      grupos = clasificar(r.cuerpo.actividades, r.cuerpo.tareas || [], r.cuerpo.dias_aviso);
+      grupos = clasificar(r.cuerpo);
       pintarContador();
       if (!ventana.hidden) render();
       return true;
@@ -264,7 +288,7 @@
 
   (async function iniciar() {
     if (!(await cargar()) || !abrirSolaActivo()) return;
-    if (grupos.vencidas.length + grupos.porVencer.length === 0) return;
+    if (grupos.totalVencidas + grupos.totalPorVencer === 0) return;
     // Se abre sola una vez por sesión, sin quitarle el foco a la página.
     try {
       if (sessionStorage.getItem(CLAVE_SESION) === "1") return;

@@ -15,4 +15,8 @@ const PRIORIDADES = {
 
 const TEXTO_PRIORIDAD = { normal: "Normal", alta: "Alta", urgente: "Urgente" };
 
-module.exports = { ESTADOS_TRABAJO, PRIORIDADES, TEXTO_PRIORIDAD };
+// Periodos de Mis tareas, Inicio y "Actividades pendientes". Hoy, semana y mes
+// incluyen también lo vencido, lo que está en curso y lo que no tiene fechas.
+const PERIODOS_TRABAJO = ["hoy", "semana", "mes", "vencidas", "todas"];
+
+module.exports = { ESTADOS_TRABAJO, PRIORIDADES, TEXTO_PRIORIDAD, PERIODOS_TRABAJO };

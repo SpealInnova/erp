@@ -1,4 +1,6 @@
 const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
+const { condicionPeriodo } = require("./periodoTrabajo");
+
 async function crear(pool, proyectoId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO proyecto_actividades
@@ -112,20 +114,58 @@ const ES_RESPONSABLE_DE_ETAPA = `EXISTS (
 
 // Pendientes de la persona: las suyas y, de las que no tienen responsable,
 // las de los proyectos que dirige y las de las etapas de las que es responsable.
-async function listarPendientesDeUsuario(pool, usuarioId) {
+// Lleva tres parámetros: el id de la persona tres veces.
+const PENDIENTE_DE_USUARIO = `${CONDICION_PENDIENTE}
+  AND (a.responsable_id = ?
+       OR (a.responsable_id IS NULL
+           AND (p.responsable_id = ? OR ${ES_RESPONSABLE_DE_ETAPA})))`;
+
+// Mismo orden que Mis tareas: vencidas, en curso, urgentes, altas y el resto; dentro de
+// cada grupo, la que vence primero (sin fecha al final).
+const ORDEN_PENDIENTES = `(a.fecha_fin < ${HOY}) DESC, a.estado = 'en_curso' DESC,
+  CASE a.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 ELSE 2 END,
+  a.fecha_fin IS NULL, a.fecha_fin, a.id`;
+
+// Sin `limite` devuelve todas (el tablero general cuenta sobre todas).
+async function listarPendientesDeUsuario(
+  pool,
+  usuarioId,
+  { periodo = "todas", limite = null, offset = 0 } = {}
+) {
+  const enPeriodo = condicionPeriodo("a", periodo);
   const [filas] = await pool.query(
     `SELECT a.id, a.proyecto_id, a.fase, a.categoria, a.descripcion, a.estado, a.prioridad, a.fecha_inicio,
             a.fecha_fin, a.responsable_id, p.codigo_pry, p.nombre_proyecto
        FROM proyecto_actividades a
        JOIN proyectos p ON p.id = a.proyecto_id
-      WHERE ${CONDICION_PENDIENTE}
-        AND (a.responsable_id = ?
-             OR (a.responsable_id IS NULL
-                 AND (p.responsable_id = ? OR ${ES_RESPONSABLE_DE_ETAPA})))
-      ORDER BY a.fecha_fin IS NULL, a.fecha_fin, a.id`,
-    [usuarioId, usuarioId, usuarioId]
+      WHERE ${PENDIENTE_DE_USUARIO} ${enPeriodo ? `AND ${enPeriodo}` : ""}
+      ORDER BY ${ORDEN_PENDIENTES}
+      ${limite ? "LIMIT ? OFFSET ?" : ""}`,
+    [usuarioId, usuarioId, usuarioId, ...(limite ? [limite, offset] : [])]
   );
   return filas;
+}
+
+// Conteos exactos de las pendientes de la persona, sin importar la página:
+// `total` (las del periodo) y, sobre todas, vencidas y por vencer en diasAviso días.
+async function contarPendientesDeUsuario(pool, usuarioId, { periodo = "todas", diasAviso }) {
+  const enPeriodo = condicionPeriodo("a", periodo) || "TRUE";
+  const [[fila]] = await pool.query(
+    `SELECT COUNT(*) AS todas,
+            COALESCE(SUM(${enPeriodo}), 0) AS total,
+            COALESCE(SUM(a.fecha_fin < ${HOY}), 0) AS vencidas,
+            COALESCE(SUM(a.fecha_fin BETWEEN ${HOY} AND ${HOY} + INTERVAL ? DAY), 0) AS por_vencer
+       FROM proyecto_actividades a
+       JOIN proyectos p ON p.id = a.proyecto_id
+      WHERE ${PENDIENTE_DE_USUARIO}`,
+    [diasAviso, usuarioId, usuarioId, usuarioId]
+  );
+  return {
+    todas: Number(fila.todas),
+    total: Number(fila.total),
+    vencidas: Number(fila.vencidas),
+    por_vencer: Number(fila.por_vencer),
+  };
 }
 
 // Pendientes que vencen entre hace diasVencida días y dentro de diasAviso
@@ -201,6 +241,7 @@ module.exports = {
   contarEvidenciasPorFase,
   listarResponsablesDeFase,
   listarPendientesDeUsuario,
+  contarPendientesDeUsuario,
   listarParaAviso,
   crear,
   crearMuchas,

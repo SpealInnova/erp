@@ -146,6 +146,45 @@ describirSiHayBD("Actividades pendientes y avisos de vencimiento (integración)"
     expect(String(una.fecha_fin)).toMatch(/^\d{4}-\d{2}-\d{2}/);
   });
 
+  test("pagina en orden de urgencia y el resumen cuenta todas, sin importar la página", async () => {
+    const pagina = async (consulta) => {
+      const r = await request(app)
+        .get(`/actividades/pendientes?${consulta}`)
+        .set({ Authorization: `Bearer ${token}` });
+      expect(r.status).toBe(200);
+      return r.body;
+    };
+    const resumen = { vencidas: 2, por_vencer: 2, otras: 2 };
+    // vencidas primero (la más atrasada antes), luego por fecha de fin y sin fecha al final
+    const orden = [
+      ["vencidaVieja", "vencida"],
+      ["venceHoySinResp", "porVencer"],
+      ["conPlazo", "sinFechas"],
+    ];
+    for (const [i, claves] of orden.entries()) {
+      const r = await pagina(`tamanoPagina=2&pagina=${i + 1}`);
+      expect(r.actividades.map((a) => a.id)).toEqual(claves.map((c) => ids[c]));
+      expect(r).toMatchObject({ total: 6, pagina: i + 1, tamanoPagina: 2, resumen });
+    }
+
+    // el periodo filtra la lista y el total, no el resumen
+    const vencidas = await pagina("periodo=vencidas");
+    expect(vencidas.actividades.map((a) => a.id)).toEqual([ids.vencidaVieja, ids.vencida]);
+    expect(vencidas).toMatchObject({ total: 2, resumen });
+    const hoy = await pagina("periodo=hoy");
+    expect(hoy.total).toBe(5);
+    expect(hoy.actividades.map((a) => a.id)).not.toContain(ids.conPlazo);
+  });
+
+  test("rechaza una página o un periodo inválidos", async () => {
+    for (const consulta of ["tamanoPagina=500", "pagina=0", "periodo=siempre"]) {
+      const r = await request(app)
+        .get(`/actividades/pendientes?${consulta}`)
+        .set({ Authorization: `Bearer ${token}` });
+      expect(r.status).toBe(400);
+    }
+  });
+
   test("al consultar, avisa en la campana de lo por vencer y lo recién vencido, sin correo", async () => {
     const avisos = await avisosDe(jefeId);
     const porEnlace = Object.fromEntries(avisos.map((a) => [a.enlace, a]));

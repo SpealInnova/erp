@@ -114,7 +114,12 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
 - **Rendimiento:** `/tableros/tiempos` calculaba el día de Colombia una vez por actividad (unas
   9.000 en `erp_eval`); ahora una vez por petición, y las transiciones salen con un JOIN en vez de
   un `IN` con miles de ids. El servicio pasó de 133 ms a 53 ms (p50, medido directo).
-  `/actividades/pendientes` sigue lento por volumen: se propone paginar "Mis actividades".
+- **`/actividades/pendientes` paginada** (`pagina`, `tamanoPagina` hasta 200, 50 por omisión, y
+  `periodo` con las mismas reglas de las tareas, `src/repositorios/periodoTrabajo.js`). Va en orden
+  de urgencia, como Mis tareas, y trae `total` y un `resumen` (vencidas, por vencer, otras) que
+  cuenta todas, así los contadores no dependen de la página. Mis tareas muestra "Ver más
+  actividades"; la ventana de avisos e Inicio piden una página de 200. En `erp_eval` pasó de 80 ms
+  a 21 ms (p50).
 
 ## Pruebas
 

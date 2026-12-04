@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { PERIODOS_TRABAJO } = require("../dominio/trabajo");
 
 const FECHA_ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Formato esperado: AAAA-MM-DD");
 const vacioComoNulo = (v) => (v === "" ? null : v);
@@ -52,7 +53,7 @@ const actualizarTareaSchema = z
 
 const listarTareasSchema = z.object({
   // hoy / semana / mes incluyen también lo vencido y lo que no tiene fechas
-  periodo: z.enum(["hoy", "semana", "mes", "vencidas", "todas"]).default("todas"),
+  periodo: z.enum(PERIODOS_TRABAJO).default("todas"),
   // propias: las creé y son mías; asignadas_por_mi: las creé para otra persona
   origen: z.enum(["todas", "propias", "asignadas_por_mi", "asignadas_a_mi"]).default("todas"),
   estado: z.enum(["abiertas", "finalizadas", "todas"]).default("abiertas"),
