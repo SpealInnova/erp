@@ -17,6 +17,8 @@ function crearInventarioRutas(pool) {
   router.post("/items/:id/movimientos", envolverAsync(controlador.registrarMovimiento));
   router.get("/movimientos", envolverAsync(controlador.listarMovimientos));
   router.get("/prestamos", envolverAsync(controlador.listarPrestamos));
+  router.get("/por-recibir", envolverAsync(controlador.porRecibir));
+  router.get("/por-entregar", envolverAsync(controlador.porEntregar));
 
   return router;
 }

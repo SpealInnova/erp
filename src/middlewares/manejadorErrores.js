@@ -128,6 +128,7 @@ const {
   ErrorMovimientoIncompleto,
   ErrorItemConStock,
 } = require("../dominio/erroresInventario");
+const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("../dominio/erroresCompras");
 const { ErrorTareaNoEncontrada } = require("../dominio/erroresTareas");
 const { ErrorCopiaEnCurso } = require("../dominio/erroresCopias");
 
@@ -330,6 +331,12 @@ function manejadorErrores(error, req, res, next) {
 
   if (error instanceof ErrorEnlaceInconsistente) {
     return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorCompraIncompleta) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorCompraNoCabe) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorItemInventarioNoEncontrado) {
     return res.status(404).json({ error: error.message });

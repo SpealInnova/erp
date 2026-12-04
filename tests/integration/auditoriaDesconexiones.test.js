@@ -53,6 +53,7 @@ describe("auditor de desconexiones", () => {
     expF4: `EXP-F4-${s}`,
     reqF4: `REQ-F4-${s}`,
     ocF4: `OC-F4-${s}`,
+    ocF4b: `OC-F4B-${s}`,
     pryF5: `PRY-F5-${s}`,
     reqF5: `REQ-F5-${s}`,
     pryF6: `PRY-F6-${s}`,
@@ -121,18 +122,36 @@ describe("auditor de desconexiones", () => {
       }
       return id;
     };
-    const orden = async (numero, requisicionId, estado, descripcion, precio) => {
+    // Línea de requisición con código del inventario (Fase 2b).
+    const itemInventario = await insertar("inventario_items", {
+      tipo: "material",
+      codigo: `INV-${s}`,
+      descripcion: "Válvula de alivio",
+      unidad: "und",
+    });
+    const lineaConCodigo = (requisicionId) =>
+      insertar("requisicion_items", {
+        requisicion_id: requisicionId,
+        inventario_item_id: itemInventario,
+        descripcion: "Válvula de alivio",
+        cantidad: 1,
+        unidad: "und",
+      });
+    // extra.linea: enlace y código de la línea de la OC; extra.oc: datos de la OC.
+    const orden = async (numero, requisicionId, estado, descripcion, precio, extra = {}) => {
       const id = await insertar("ordenes_compra", {
         numero_oc: numero,
         requisicion_id: requisicionId,
         proveedor_id: proveedor,
         estado,
+        ...extra.oc,
       });
       await insertar("orden_compra_items", {
         orden_compra_id: id,
         descripcion,
         cantidad: 1,
         precio_unitario: precio,
+        ...extra.linea,
       });
       return id;
     };
@@ -206,13 +225,13 @@ describe("auditor de desconexiones", () => {
       area_receptora: `Área única ${s}`,
       responsable_id: usuario,
     });
-    const reqS = await requisicion(
-      C.reqS,
-      pryS,
-      { created_at: dias(-1), estado: "convertida_oc" },
-      ["Válvula de alivio"]
-    );
-    await orden(C.ocS, reqS, "aprobada_pte_pago", "Válvula de alivio", 5000);
+    const reqS = await requisicion(C.reqS, pryS, { created_at: dias(-1), estado: "convertida_oc" });
+    await orden(C.ocS, reqS, "aprobada_pte_pago", "Válvula de alivio", 5000, {
+      linea: {
+        requisicion_item_id: await lineaConCodigo(reqS),
+        inventario_item_id: itemInventario,
+      },
+    });
     await insertar("equipos", {
       numero_serie: C.snS,
       cliente_id: cliente,
@@ -277,7 +296,8 @@ describe("auditor de desconexiones", () => {
     }
     const reqF2 = await requisicion(C.reqF2, pryF2, {}, ["Válvula de bola"]);
     await orden(C.ocF2a, reqF2, "pte_aprobar", "Válvula esfera", 6000);
-    await orden(C.ocF2b, reqF2, "aprobada_pte_pago", "Válvula de bola", 100);
+    // Solo la aprobada cuenta en el costo (5100 > presupuesto 5000); la pendiente no (D5.a).
+    await orden(C.ocF2b, reqF2, "aprobada_pte_pago", "Válvula de bola", 5100);
     await insertar("cambios_diseno", {
       expediente_id: expF2,
       numero: 1,
@@ -338,6 +358,14 @@ describe("auditor de desconexiones", () => {
     await liberadoEl(expF4, dias(-1));
     const reqF4 = await requisicion(C.reqF4, pryF4, { created_at: dias(-3) }, ["Tamiz"]);
     await orden(C.ocF4, reqF4, "paga", "Tamiz", 700);
+    // Aprobada hace 40 días con una línea del inventario que no ha llegado (D4.d).
+    await orden(C.ocF4b, reqF4, "aprobada_pte_pago", "Válvula de alivio", 900, {
+      oc: { created_at: dias(-41), aprobado_en: dias(-40) },
+      linea: {
+        requisicion_item_id: await lineaConCodigo(reqF4),
+        inventario_item_id: itemInventario,
+      },
+    });
 
     // F5: requisición viva de un proyecto eliminado; F6: proyecto de un cliente eliminado
     const pryF5 = await proyecto(C.pryF5, { estado: "planeacion" });
@@ -372,12 +400,14 @@ describe("auditor de desconexiones", () => {
     ["D1.c", "pryF1"],
     ["D1.d", "pryF2"],
     ["D2.a", "expF2"],
+    ["D2.c", "reqF2"],
+    ["D2.c", "ocF2a"],
     ["D3.a", "reqF2"],
     ["D3.b", "reqF4"],
     ["D4.a", "ocF2a"],
     ["D4.b", "reqF3"],
     ["D4.c", "reqF2"],
-    ["D5.a", "pryF2"],
+    ["D4.d", "ocF4b"],
     ["D5.b", "pryF2"],
     ["D5.c", "pryF4"],
     ["D6.a", "expF2"],
@@ -407,6 +437,12 @@ describe("auditor de desconexiones", () => {
     expect(indicador(id).casos).toContain(C[caso]);
   });
 
+  // Fase 2b: el costo ya no cuenta la OC pendiente de aprobar de F2.
+  test("D5.a queda en cero: el costo solo cuenta OC aprobadas", () => {
+    expect(indicador("D5.a").casos).not.toContain(C.pryF2);
+    expect(indicador("D5.a").cantidad).toBe(0);
+  });
+
   test("actividades: completada sin documento y documento sin marcar", () => {
     expect(indicador("D13.a").casos).toContain(`${C.pryF1} · Crear requisición de materiales`);
     expect(indicador("D13.b").casos).toContain(`${C.pryF2} · Crear requisición de materiales`);
@@ -426,10 +462,10 @@ describe("auditor de desconexiones", () => {
   });
 
   test("los indicadores estructurales cuentan todo y no suman casos", () => {
-    const d4 = medicion.desconexiones.find((d) => d.clave === "D4");
-    expect(indicador("D4.d").estructural).toBe(true);
-    expect(d4.casos).toBe(
-      d4.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
+    const d3 = medicion.desconexiones.find((d) => d.clave === "D3");
+    expect(indicador("D3.c").estructural).toBe(true);
+    expect(d3.casos).toBe(
+      d3.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
     );
     expect(medicion.registros.proyectos).toBeGreaterThan(0);
   });

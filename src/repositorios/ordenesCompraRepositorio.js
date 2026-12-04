@@ -1,4 +1,5 @@
 const { listarPaginado } = require("./consultaListado");
+const { ESTADOS_APROBADA } = require("../dominio/valorOrdenCompra");
 
 async function contarPorAnio(pool, anio) {
   const [filas] = await pool.query(
@@ -50,6 +51,47 @@ async function listar(pool, { limite, offset, q, estado }) {
   });
 }
 
+// Bloquea la OC mientras se edita o se registra una recepción (Fase 2b).
+async function bloquear(conexion, id) {
+  const [filas] = await conexion.query(
+    "SELECT * FROM ordenes_compra WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+    [id]
+  );
+  return filas[0] || null;
+}
+
+// Líneas con código que aún no llegan completas al almacén.
+const LINEA_POR_RECIBIR = `oci.inventario_item_id IS NOT NULL
+  AND oci.cantidad > (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
+                      WHERE m.orden_compra_item_id = oci.id AND m.tipo = 'entrada')`;
+
+// OC aprobadas con algo por recibir (pestaña "Por recibir" de Almacén).
+async function listarPorRecibir(pool, { limite, offset, q }) {
+  return listarPaginado(pool, {
+    columnas: `oc.id, oc.numero_oc, oc.estado, DATE_FORMAT(oc.aprobado_en, '%Y-%m-%d') AS aprobada,
+      pr.razon_social AS proveedor, r.id AS requisicion_id, r.numero_requisicion,
+      COALESCE(p.codigo_pry, 'Reposición almacén') AS codigo_pry,
+      (SELECT COUNT(*) FROM orden_compra_items oci WHERE oci.orden_compra_id = oc.id
+         AND ${LINEA_POR_RECIBIR}) AS lineas_por_recibir`,
+    desde: `FROM ordenes_compra oc
+       JOIN proveedores pr ON pr.id = oc.proveedor_id
+       JOIN requisiciones r ON r.id = oc.requisicion_id
+       LEFT JOIN proyectos p ON p.id = r.proyecto_id`,
+    condiciones: [
+      "oc.deleted_at IS NULL",
+      "oc.estado IN (?)",
+      `EXISTS (SELECT 1 FROM orden_compra_items oci WHERE oci.orden_compra_id = oc.id
+         AND ${LINEA_POR_RECIBIR})`,
+    ],
+    parametros: [ESTADOS_APROBADA],
+    q,
+    buscarEn: ["oc.numero_oc", "pr.razon_social", "r.numero_requisicion", "p.codigo_pry"],
+    orden: "oc.aprobado_en, oc.id",
+    limite,
+    offset,
+  });
+}
+
 async function actualizar(pool, id, datos) {
   const campos = Object.keys(datos);
   if (campos.length === 0) {
@@ -76,6 +118,8 @@ async function softDelete(pool, id) {
 }
 
 module.exports = {
+  bloquear,
+  listarPorRecibir,
   contarPorAnio,
   buscarPorNumero,
   crear,

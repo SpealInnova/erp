@@ -1,6 +1,6 @@
 const bcrypt = require("bcryptjs");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
-const inventarioMovimientosRepositorio = require("../repositorios/inventarioMovimientosRepositorio");
+const { obtenerCosto } = require("../repositorios/costoProyecto");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio");
@@ -126,11 +126,9 @@ async function obtenerProyecto(pool, id) {
 
 async function obtenerProyectoConResumen(pool, id) {
   const proyecto = await obtenerProyecto(pool, id);
-  const [gastoReal, consumidoAlmacen] = await Promise.all([
-    proyectosRepositorio.obtenerGastoReal(pool, id),
-    inventarioMovimientosRepositorio.consumidoDeProyecto(pool, id),
-  ]);
-  return { ...proyecto, gasto_real: gastoReal, consumido_almacen: consumidoAlmacen };
+  // Costo antes de IVA (Fase 2b): comprometido, pagado, consumido de almacén,
+  // compras directas y costo real (src/repositorios/costoProyecto.js).
+  return { ...proyecto, ...(await obtenerCosto(pool, id)) };
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.

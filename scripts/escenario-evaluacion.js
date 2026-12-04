@@ -21,9 +21,6 @@ const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 const NO_SOPORTADO = [
   "Ligar la cotización adicional al proyecto (el proyecto admite una sola cotización).",
   "Ligar la lista de materiales (BOM) del expediente con la requisición: se vuelve a digitar.",
-  "Ligar cada ítem de la orden de compra con su ítem de requisición.",
-  "Registrar que la orden de compra es parcial y cuánto queda pendiente por comprar.",
-  "Registrar la recepción de lo comprado (cantidad recibida, fecha, quién recibe).",
   "Elegir los equipos del acta de entrega desde el registro de equipos: el serial se digita.",
   "Llevar el hallazgo del reporte de servicio al expediente como cambio de diseño.",
 ];
@@ -217,7 +214,9 @@ async function recorrer(api, s, evidencia) {
   await api.patch(`${exp}/estado`, { estado: "aprobado" }, "Expediente: liberar");
   await fase("compras");
 
-  // 4. Compras: la BOM se vuelve a digitar en las requisiciones
+  // 4. Compras conectadas (Fase 2b): la requisición lleva el código del inventario, la OC se
+  // liga línea a línea (hasta lo pedido), lo comprado entra al almacén con la recepción y el
+  // costo llega al proyecto con la entrega (salida al promedio ponderado).
   const proveedores = [];
   for (const [nombre, clasificacion] of [
     ["Proveedor Ficticio Neumática", "productos"],
@@ -239,6 +238,35 @@ async function recorrer(api, s, evidencia) {
       ).principal
     );
   }
+  // Los ítems se escriben una vez, en el inventario; dos ya tienen existencias (Fase 2a).
+  const item = async (codigo, descripcion, unidad, extra = {}) =>
+    (
+      await api.post(
+        "/inventario/items",
+        {
+          tipo: "material",
+          codigo: `${codigo}-${s}`,
+          descripcion,
+          unidad,
+          area: "ALMACEN 1 PISO",
+          bloque: "BLOQUE A1",
+          nivel: "NIVEL 1",
+          ...extra,
+        },
+        "Almacén: ítems"
+      )
+    ).principal;
+  const tamiz = await item("MAT-TAMIZ", "Tamiz molecular 13X", "kg", {
+    cantidad_inicial: 50,
+    costo_inicial: 40000,
+    stock_minimo: 20,
+  });
+  const valvula = await item("MAT-VALV", "Válvula solenoide 1/2 pulgada", "und", {
+    cantidad_inicial: 10,
+    costo_inicial: 350000,
+    stock_minimo: 2,
+  });
+
   const requisicion = async (n, procedencia, items) =>
     (
       await api.post(
@@ -248,9 +276,17 @@ async function recorrer(api, s, evidencia) {
       )
     ).principal;
   const req1 = await requisicion(1, "nacional", [
-    { descripcion: "Tamiz molecular 13X", cantidad: 200, unidad: "kg" },
-    { descripcion: "Válvula solenoide 1/2 pulgada", cantidad: 4, unidad: "und" },
+    { inventario_item_id: tamiz.id, cantidad: 200 },
+    { inventario_item_id: valvula.id, cantidad: 4 },
     { descripcion: "Compresor de aire", cantidad: 1, unidad: "und" },
+    {
+      descripcion: "Instalación neumática",
+      cantidad: 1,
+      unidad: "servicio",
+      no_inventariable: true,
+    },
+    // A propósito: un material nuevo que aún no se compra queda sin código (D2.c).
+    { descripcion: "Manómetro de glicerina", cantidad: 2, unidad: "und" },
   ]);
   const req2 = await requisicion(2, "importacion", [
     { descripcion: "Tablero eléctrico de control", cantidad: 2, unidad: "und" },
@@ -259,6 +295,12 @@ async function recorrer(api, s, evidencia) {
   for (const r of [req1, req2]) {
     await api.patch(`/requisiciones/${r.id}/estado`, { estado: "en_cotizacion" }, "Requisiciones");
   }
+  const linea = (documento, texto) => documento.items.find((l) => l.descripcion.startsWith(texto));
+
+  // Materiales nuevos: Compras crea su código al comprarlos (sin cantidad: entran con la recepción).
+  const compresor = await item("MAT-COMP", "Compresor de tornillo 7.5 kW", "und");
+  const tablero = await item("MAT-TAB", "Tablero eléctrico de control", "und");
+
   const orden = async (req, proveedor, items) =>
     (
       await api.post(
@@ -268,19 +310,90 @@ async function recorrer(api, s, evidencia) {
       )
     ).principal;
   const oc1 = await orden(req1, proveedores[0], [
-    { descripcion: "Tamiz molecular 13X", cantidad: 200, precio_unitario: 45000 },
-    { descripcion: "Válvula solenoide 1/2 pulgada", cantidad: 4, precio_unitario: 380000 },
+    {
+      requisicion_item_id: linea(req1, "Tamiz").id,
+      cantidad: 200,
+      precio_unitario: 45000,
+      iva_pct: 19,
+    },
+    {
+      requisicion_item_id: linea(req1, "Válvula").id,
+      cantidad: 4,
+      precio_unitario: 380000,
+      descuento_pct: 5,
+      iva_pct: 19,
+    },
   ]);
-  // A propósito: el proveedor describe el ítem distinto a la requisición (D4.a) y la requisición
-  // queda con dos órdenes (D4.c).
+  // A propósito: la requisición queda con dos órdenes (D4.c). El compresor toma aquí su código;
+  // el flete es un cargo adicional (sin requisición, no entra al almacén).
   const oc2 = await orden(req1, proveedores[1], [
-    { descripcion: "Compresor de tornillo 7.5 kW", cantidad: 1, precio_unitario: 28000000 },
+    {
+      requisicion_item_id: linea(req1, "Compresor").id,
+      inventario_item_id: compresor.id,
+      cantidad: 1,
+      precio_unitario: 28000000,
+      iva_pct: 19,
+    },
+    {
+      requisicion_item_id: linea(req1, "Instalación").id,
+      cantidad: 1,
+      precio_unitario: 1500000,
+      iva_pct: 19,
+    },
+    { no_inventariable: true, descripcion: "Flete a planta", cantidad: 1, precio_unitario: 350000 },
   ]);
-  // A propósito: orden parcial (1 de 2 tableros) que sigue pendiente de aprobar (D5.a).
+  // Orden parcial (1 de 2 tableros) que sigue pendiente de aprobar: no cuenta en el costo.
   const oc3 = await orden(req2, proveedores[0], [
-    { descripcion: "Tablero eléctrico de control", cantidad: 1, precio_unitario: 9500000 },
+    {
+      requisicion_item_id: req2.items[0].id,
+      inventario_item_id: tablero.id,
+      cantidad: 1,
+      precio_unitario: 9500000,
+      iva_pct: 19,
+    },
   ]);
   codigos.ordenes = [oc1.numero_oc, oc2.numero_oc, oc3.numero_oc];
+
+  // Lo que antes se podía y desde la 2b el ERP rechaza (no cuenta como paso).
+  const prevenidas = [];
+  const intento = async (que, antes, ruta, cuerpo, esperado) => {
+    const { estado, error } = await api.intentar("POST", ruta, cuerpo);
+    prevenidas.push({ que, antes, esperado, estado, error, ok: estado === esperado });
+  };
+  await intento(
+    "OC con el ítem descrito distinto y sin enlace a la requisición",
+    "D4.a",
+    "/ordenes-compra",
+    {
+      requisicion_id: req1.id,
+      proveedor_id: proveedores[1].id,
+      items: [
+        { descripcion: "Compresor de tornillo 7.5 kW", cantidad: 1, precio_unitario: 28000000 },
+      ],
+    },
+    400
+  );
+  await intento(
+    "OC que pasa lo pedido (10 kg más de tamiz)",
+    "D4.c",
+    "/ordenes-compra",
+    {
+      requisicion_id: req1.id,
+      proveedor_id: proveedores[1].id,
+      items: [
+        { requisicion_item_id: linea(req1, "Tamiz").id, cantidad: 10, precio_unitario: 45000 },
+      ],
+    },
+    409
+  );
+  await intento(
+    "Recibir en almacén una OC sin aprobar",
+    "D5.a",
+    `/ordenes-compra/${oc3.id}/recepciones`,
+    { items: [{ orden_compra_item_id: oc3.items[0].id, cantidad: 1 }] },
+    409
+  );
+
   for (const [oc, estados] of [
     [oc1, ["aprobada_pte_pago", "paga"]],
     [oc2, ["aprobada_pte_pago"]],
@@ -292,61 +405,52 @@ async function recorrer(api, s, evidencia) {
   for (const r of [req1, req2]) {
     await api.patch(`/requisiciones/${r.id}/estado`, { estado: "convertida_oc" }, "Requisiciones");
   }
-  // 4b. Almacén (Fase 2a): los ítems se crean una vez; lo comprado entra a mano (la recepción
-  // de la OC llega en la 2b) y sale al proyecto, que suma su consumido al costo promedio.
-  const item = async (codigo, descripcion, unidad, cantidad, costo, minimo) =>
-    (
-      await api.post(
-        "/inventario/items",
-        {
-          tipo: "material",
-          codigo: `${codigo}-${s}`,
-          descripcion,
-          unidad,
-          cantidad_inicial: cantidad,
-          costo_inicial: costo,
-          stock_minimo: minimo,
-          area: "ALMACEN 1 PISO",
-          bloque: "BLOQUE A1",
-          nivel: "NIVEL 1",
-        },
-        "Almacén: ítems"
-      )
-    ).principal;
-  const tamiz = await item("MAT-TAMIZ", "Tamiz molecular 13X", "kg", 50, 40000, 20);
-  const valvula = await item("MAT-VALV", "Válvula solenoide 1/2 pulgada", "und", 10, 350000, 2);
-  const mover = (it, datos, paso) =>
-    api.post(`/inventario/items/${it.id}/movimientos`, datos, paso);
-  await mover(
-    tamiz,
-    {
-      tipo: "entrada",
-      cantidad: 200,
-      costo_unitario: 45000,
-      observaciones: `Recibido de ${oc1.numero_oc}`,
-    },
-    "Almacén: entradas"
+
+  // 4b. Almacén: recepción parcial y total (entra al neto sin IVA) y entrega al proyecto.
+  const recibir = (oc, lineas, documento) =>
+    api.post(
+      `/ordenes-compra/${oc.id}/recepciones`,
+      {
+        documento_proveedor: documento,
+        items: lineas.map(([l, cantidad]) => ({ orden_compra_item_id: l.id, cantidad })),
+      },
+      "Almacén: recepciones"
+    );
+  await recibir(
+    oc1,
+    [
+      [linea(oc1, "Tamiz"), 120],
+      [linea(oc1, "Válvula"), 4],
+    ],
+    `REM-${s}-1`
   );
-  await mover(
-    valvula,
+  await recibir(oc1, [[linea(oc1, "Tamiz"), 80]], `REM-${s}-2`);
+  await recibir(oc2, [[linea(oc2, "Compresor"), 1]], `FAC-${s}-1`);
+  await api.post(
+    `/requisiciones/${req1.id}/entregas`,
     {
-      tipo: "entrada",
-      cantidad: 4,
-      costo_unitario: 380000,
-      observaciones: `Recibido de ${oc1.numero_oc}`,
+      entregado_a: "Jefe de producción",
+      items: [
+        [linea(req1, "Tamiz"), 200],
+        [linea(req1, "Válvula"), 4],
+        [linea(req1, "Compresor"), 1],
+      ].map(([l, cantidad]) => ({ requisicion_item_id: l.id, cantidad })),
     },
-    "Almacén: entradas"
+    "Almacén: entregas"
   );
-  for (const [it, cantidad] of [
-    [tamiz, 200],
-    [valvula, 4],
-  ]) {
-    await mover(it, { tipo: "salida", cantidad, proyecto_id: proyecto.id }, "Almacén: salidas");
-  }
+  const ficha = (await api.get(`/proyectos/${proyecto.id}`)).datos.proyecto;
   codigos.almacen = {
-    items: [tamiz.codigo, valvula.codigo],
-    consumido: (await api.get(`/proyectos/${proyecto.id}`)).datos.proyecto.consumido_almacen,
+    items: [tamiz.codigo, valvula.codigo, compresor.codigo],
+    consumido: ficha.consumido_almacen,
   };
+  codigos.costo = {
+    comprometido: Number(ficha.comprometido),
+    pagado: Number(ficha.pagado),
+    consumido: Number(ficha.consumido_almacen),
+    directas: Number(ficha.compras_directas),
+    costo_real: Number(ficha.costo_real),
+  };
+  codigos.prevenidas = prevenidas;
 
   await fase("produccion");
   await fase("calidad_fat");
@@ -473,15 +577,19 @@ async function recorrer(api, s, evidencia) {
   return { codigos, producto: PRODUCTO, seriales: [SERIAL_PLANTA, SERIAL_ANALIZADOR] };
 }
 
-// Desconexiones provocadas a propósito: [indicador, de qué código]
+// Desconexiones provocadas a propósito: [indicador, de qué código]. Desde la 2b, D4.a (OC sin
+// enlace) y D5.a (costo con OC sin aprobar) ya no se pueden provocar: el escenario comprueba que
+// el ERP las rechaza (codigos.prevenidas).
 const ESPERADAS = [
   ["D1.a", (c) => c.cotizaciones[1]],
-  ["D4.a", (c) => c.ordenes[1]],
+  ["D2.c", (c) => c.requisiciones[0]],
   ["D4.c", (c) => c.requisiciones[0]],
-  ["D5.a", (c) => c.proyecto],
   ["D6.b", (c) => c.seriales[1]],
   ["D10.a", (c) => c.actaEntrega],
 ];
+
+const pesos = (valor) =>
+  `$${Number(valor).toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Veces que se escribe (o se elige) el mismo dato a lo largo del proyecto.
 function datosRepetidos(cuerpos, { producto, seriales }) {
@@ -640,7 +748,21 @@ async function principal() {
     `\nActividades ligadas a un documento marcadas solas: ${solas.completadas} de ${solas.ligadas}`
   );
   console.log(
-    `Consumido de almacén del proyecto (${c.almacen.items.join(", ")}): $${Number(c.almacen.consumido).toLocaleString("es-CO")}`
+    `Consumido de almacén del proyecto (${c.almacen.items.join(", ")}): ${pesos(c.almacen.consumido)}`
+  );
+  const costo = c.costo;
+  console.log(
+    `Costo del proyecto antes de IVA: comprometido ${pesos(costo.comprometido)} · pagado ${pesos(costo.pagado)} · consumido ${pesos(costo.consumido)} · compras directas ${pesos(costo.directas)} · costo real ${pesos(costo.costo_real)}`
+  );
+  // El costo real es consumido + directas, al centavo.
+  const cuadra =
+    Math.round((costo.consumido + costo.directas) * 100) === Math.round(costo.costo_real * 100);
+  console.log(`  ${cuadra ? "✓" : "✗"} costo real = consumido de almacén + compras directas`);
+  console.log("\nPrevenidas desde la 2b (el ERP las rechaza):");
+  c.prevenidas.forEach((p) =>
+    console.log(
+      `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`
+    )
   );
   if (c.evidencia) console.log(`\nEvidencia en el Drive local: ${c.evidencia}`);
 
@@ -651,7 +773,9 @@ async function principal() {
   );
   fs.writeFileSync(archivo, JSON.stringify(informe, null, 2));
   console.log(`\nGuardado en ${path.relative(process.cwd(), archivo)}`);
-  if (esperadas.some((e) => !e.encontrada)) process.exitCode = 1;
+  if (esperadas.some((e) => !e.encontrada) || c.prevenidas.some((p) => !p.ok) || !cuadra) {
+    process.exitCode = 1;
+  }
 }
 
 if (require.main === module) {

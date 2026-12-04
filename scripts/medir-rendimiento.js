@@ -24,6 +24,8 @@ const RUTAS = [
   "/inventario/items",
   "/inventario/movimientos",
   "/inventario/prestamos",
+  "/inventario/por-recibir",
+  "/inventario/por-entregar",
   "/tableros/general",
   "/tableros/gerencial",
   "/tableros/tiempos",

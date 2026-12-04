@@ -117,6 +117,9 @@ function enrutarRuta(ruta) {
   if (verItem) return window.vistaAlmacenItem(Number(verItem[1]));
   if (/^#\/almacen\/movimientos$/.test(ruta)) return window.vistaAlmacenMovimientos();
   if (/^#\/almacen\/prestamos$/.test(ruta)) return window.vistaAlmacenPrestamos();
+  // Compras conectadas (almacenCompras.js, Fase 2b)
+  if (/^#\/almacen\/por-recibir$/.test(ruta)) return window.vistaAlmacenPorRecibir();
+  if (/^#\/almacen\/por-entregar$/.test(ruta)) return window.vistaAlmacenPorEntregar();
 
   if (/^#\/ordenes-compra\/nuevo$/.test(ruta)) return vistaOrdenCompraForm(null);
   const editarOC = ruta.match(/^#\/ordenes-compra\/(\d+)$/);

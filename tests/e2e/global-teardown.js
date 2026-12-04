@@ -45,24 +45,34 @@ module.exports = async function globalTeardown() {
       `DELETE FROM inventario_movimientos WHERE item_id IN (${itemsE2E}) OR created_by IN (?)`,
       [...parametrosItems, idsUsuarios]
     );
+    // Compras creadas por las pruebas (p. ej. la aprobación de OC del tablero):
+    // se borran antes que los proyectos por las llaves foráneas, y antes que los
+    // ítems del inventario (las líneas apuntan a sus códigos, Fase 2b). Las
+    // recepciones, después del kardex (sus entradas apuntan a ellas).
+    const proyectosE2E = `SELECT id FROM proyectos WHERE responsable_id IN (?) OR nombre_proyecto LIKE ?`;
+    const parametrosE2E = [idsUsuarios, `${PREFIJO_DATOS_E2E}%`];
     await pool.query(
-      "DELETE FROM inventario_items WHERE created_by IN (?) OR codigo LIKE ?",
-      parametrosItems
+      `DELETE rc FROM recepciones_oc rc
+       JOIN ordenes_compra oc ON oc.id = rc.orden_compra_id
+       JOIN requisiciones r ON r.id = oc.requisicion_id
+       WHERE rc.created_by IN (?) OR r.proyecto_id IN (${proyectosE2E})
+          OR (r.proyecto_id IS NULL AND r.solicitante_id IN (?))`,
+      [idsUsuarios, ...parametrosE2E, idsUsuarios]
     );
+    // OC de las reposiciones de almacén (sin proyecto) de las pruebas.
     await pool.query(
-      `DELETE ri FROM requisicion_items ri
-       JOIN requisiciones r ON r.id = ri.requisicion_id
+      `DELETE oci FROM orden_compra_items oci
+       JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id
+       JOIN requisiciones r ON r.id = oc.requisicion_id
        WHERE r.proyecto_id IS NULL AND r.solicitante_id IN (?)`,
       [idsUsuarios]
     );
     await pool.query(
-      "DELETE FROM requisiciones WHERE proyecto_id IS NULL AND solicitante_id IN (?)",
+      `DELETE oc FROM ordenes_compra oc
+       JOIN requisiciones r ON r.id = oc.requisicion_id
+       WHERE r.proyecto_id IS NULL AND r.solicitante_id IN (?)`,
       [idsUsuarios]
     );
-    // Compras creadas por las pruebas (p. ej. la aprobación de OC del tablero):
-    // se borran antes que los proyectos por las llaves foráneas.
-    const proyectosE2E = `SELECT id FROM proyectos WHERE responsable_id IN (?) OR nombre_proyecto LIKE ?`;
-    const parametrosE2E = [idsUsuarios, `${PREFIJO_DATOS_E2E}%`];
     await pool.query(
       `DELETE oci FROM orden_compra_items oci
        JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id
@@ -85,6 +95,20 @@ module.exports = async function globalTeardown() {
     await pool.query(
       `DELETE FROM requisiciones WHERE proyecto_id IN (${proyectosE2E})`,
       parametrosE2E
+    );
+    await pool.query(
+      `DELETE ri FROM requisicion_items ri
+       JOIN requisiciones r ON r.id = ri.requisicion_id
+       WHERE r.proyecto_id IS NULL AND r.solicitante_id IN (?)`,
+      [idsUsuarios]
+    );
+    await pool.query(
+      "DELETE FROM requisiciones WHERE proyecto_id IS NULL AND solicitante_id IN (?)",
+      [idsUsuarios]
+    );
+    await pool.query(
+      "DELETE FROM inventario_items WHERE created_by IN (?) OR codigo LIKE ?",
+      parametrosItems
     );
     // Actas de entrega y de cierre de las pruebas (las crea tests/helpers/fase.js para
     // poder avanzar de fase), con sus ítems.

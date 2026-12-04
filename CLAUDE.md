@@ -42,7 +42,29 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   (almacén) y `registrar_inventario_gases` (solo ítems de gas); consulta cualquiera con sesión.
   Una requisición sin proyecto es una reposición de almacén y se marca con `reposicion: true`.
   "Consumido de almacén" del proyecto = salidas menos lo que el proyecto devuelve (entradas con
-  el proyecto), al costo de cada movimiento; aún no entra en la diferencia del presupuesto.
+  el proyecto), al costo de cada movimiento.
+- Compras conectadas (Fase 2b): requisición → OC → recepción → entrega.
+  - Una línea de requisición es ítem del inventario (`inventario_item_id`), servicio
+    (`no_inventariable`) o material nuevo (sin código, solo en la requisición).
+  - Cada línea de OC va ligada a su línea de requisición (`requisicion_item_id`) con el mismo código;
+    si era material nuevo, la OC le pone el código. Los cargos adicionales (flete) van sin
+    requisición y siempre son no inventariables.
+  - La OC no pasa lo pedido (409): se crea y edita con la requisición bloqueada (`FOR UPDATE`). Las
+    líneas se actualizan por id; no se quita ni se baja de lo recibido una línea recibida.
+  - Una requisición con OC o entregas no cambia sus líneas ni se elimina (409).
+  - Valor de la OC: una sola regla, `src/dominio/valorOrdenCompra.js` (JS) y
+    `src/repositorios/valorOrdenCompra.js` (SQL). Neto = precio × (1 − descuento %); subtotal =
+    cantidad × neto; total = subtotal + IVA. Lo que se le debe al proveedor va con IVA; el costo
+    del proyecto, sin IVA.
+  - Recepción (`src/servicios/recepcionesOc.js`, `POST /ordenes-compra/:id/recepciones`): solo OC
+    aprobadas y líneas con código; una entrada por línea al neto sin IVA, sin proyecto. No se edita.
+  - Entrega (`src/servicios/entregasRequisicion.js`, `POST /requisiciones/:id/entregas`): salida al
+    proyecto al promedio ponderado, ligada a la línea. Una requisición de procedencia almacén se
+    cierra sola al entregarse toda. La reposición no se entrega.
+  - `crear_item_inventario` (Coordinador de Compras) crea ítems, sin cantidad inicial (403).
+  - Costo del proyecto, antes de IVA: comprometido = líneas de OC aprobadas; pagado = OC pagadas;
+    compras directas = líneas aprobadas sin código; **costo real = consumido de almacén + compras
+    directas**; diferencia = presupuesto − costo real.
 
 ## Pruebas (no negociable)
 
@@ -134,6 +156,9 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
   expandibles), `#/almacen/items/<id>`, `#/almacen/movimientos` (`?proyecto=ID` o `?item=ID`) y
   `#/almacen/prestamos`. `montarListado` acepta `filtroEstado` (otro parámetro en lugar de
   `estado`) y `extra` (parámetros fijos).
+- Compras conectadas (cargan después de `almacen.js`): `selectorInventario.js` (buscar un ítem por
+  código o descripción, tipo de línea, diálogo "Crear ítem") y `almacenCompras.js` (diálogos de
+  recepción y entrega, `#/almacen/por-recibir` y `#/almacen/por-entregar`).
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con

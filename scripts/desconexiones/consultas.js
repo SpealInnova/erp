@@ -9,7 +9,9 @@
 
 const { ESTADOS: FASES, TEXTO_ESTADO } = require("../../src/dominio/estadoProyecto");
 const { normal, esConforme } = require("../../src/dominio/liberacionExpediente");
-const { gastoRealDe } = require("../../src/repositorios/proyectosRepositorio");
+const { costoRealDe } = require("../../src/repositorios/costoProyecto");
+const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
+const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
 const {
   REQUISITOS_DE_FASE,
   ACTIVIDADES_CON_DOCUMENTO,
@@ -18,7 +20,9 @@ const {
 } = require("../../src/dominio/requisitosDeFase");
 
 const LIBERADOS = ["aprobado", "aprobado_con_restricciones"];
-const OC_APROBADAS = ["aprobada_pte_pago", "paga", "contabilizada"];
+const OC_APROBADAS = ESTADOS_APROBADA;
+// Días que puede esperar una OC aprobada a que llegue al almacén (D4.d).
+const DIAS_POR_RECIBIR = 30;
 
 // Fases en orden; cancelado no avanza.
 const ORDEN_FASES = [
@@ -165,12 +169,20 @@ const DESCONEXIONES = [
          JOIN actas_entrega_equipos a ON a.id = ai.acta_id AND a.deleted_at IS NULL
          JOIN expedientes_diseno e ON e.id = ai.expediente_id`
       );
+      // Desde la 2b cada línea lleva el código del inventario o la marca de
+      // servicio; las demás (material nuevo o anteriores a la 2b) no tienen código.
       const comprados = await leer(
-        `SELECT r.numero_requisicion AS codigo FROM requisicion_items ri
+        `SELECT r.numero_requisicion AS codigo,
+           MAX(ri.inventario_item_id IS NULL AND ri.no_inventariable = 0) AS sin_codigo
+         FROM requisicion_items ri
          JOIN requisiciones r ON r.id = ri.requisicion_id AND r.deleted_at IS NULL
+         GROUP BY r.id, r.numero_requisicion
          UNION ALL
-         SELECT oc.numero_oc AS codigo FROM orden_compra_items oci
-         JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id AND oc.deleted_at IS NULL`
+         SELECT oc.numero_oc AS codigo,
+           MAX(oci.inventario_item_id IS NULL AND oci.no_inventariable = 0) AS sin_codigo
+         FROM orden_compra_items oci
+         JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id AND oc.deleted_at IS NULL
+         GROUP BY oc.id, oc.numero_oc`
       );
       return [
         {
@@ -186,10 +198,9 @@ const DESCONEXIONES = [
           total: entregados.length,
         },
         {
-          texto: "Ítems de requisición y de orden de compra sin código de producto",
-          casos: codigos(comprados),
+          texto: "Requisiciones y órdenes de compra con líneas sin código (sin contar servicios)",
+          casos: codigos(comprados.filter((f) => Number(f.sin_codigo))),
           total: comprados.length,
-          estructural: true,
         },
       ];
     },
@@ -242,12 +253,21 @@ const DESCONEXIONES = [
     clave: "D4",
     titulo: "Requisición, orden de compra y recepción",
     async medir(leer) {
-      const items = await leer(
-        `SELECT oc.numero_oc AS codigo, oci.descripcion,
-           (SELECT GROUP_CONCAT(ri.descripcion SEPARATOR '\n') FROM requisicion_items ri
-             WHERE ri.requisicion_id = oc.requisicion_id) AS pedido
-         FROM orden_compra_items oci
-         JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id AND oc.deleted_at IS NULL`
+      // Desde la 2b cada línea de OC apunta a su línea de requisición; sin enlace
+      // solo los cargos adicionales (no inventariables: flete, transporte).
+      const ordenes = await leer(
+        `SELECT oc.numero_oc AS codigo, oc.estado,
+           COALESCE(oc.aprobado_en, oc.created_at) < DATE_SUB(NOW(), INTERVAL ? DAY) AS antigua,
+           MAX(oci.requisicion_item_id IS NULL AND oci.no_inventariable = 0) AS sin_enlace,
+           MAX(oci.inventario_item_id IS NOT NULL) AS con_codigo,
+           MAX(oci.inventario_item_id IS NOT NULL AND oci.cantidad >
+             (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
+               WHERE m.orden_compra_item_id = oci.id AND m.tipo = 'entrada')) AS por_recibir
+         FROM ordenes_compra oc
+         JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
+         WHERE oc.deleted_at IS NULL
+         GROUP BY oc.id, oc.numero_oc, oc.estado, oc.aprobado_en, oc.created_at`,
+        [DIAS_POR_RECIBIR]
       );
       const requisiciones = await leer(
         `SELECT r.numero_requisicion AS codigo, r.estado,
@@ -255,17 +275,15 @@ const DESCONEXIONES = [
              WHERE oc.requisicion_id = r.id AND oc.deleted_at IS NULL) AS ordenes
          FROM requisiciones r WHERE r.deleted_at IS NULL`
       );
-      const pedido = (f) =>
-        new Set(
-          String(f.pedido || "")
-            .split("\n")
-            .map(normal)
-        );
+      const aprobadasConCodigo = ordenes.filter(
+        (o) => OC_APROBADAS.includes(o.estado) && Number(o.con_codigo)
+      );
       return [
         {
-          texto: "Ítems de orden de compra que no coinciden con ningún ítem de su requisición",
-          casos: codigos(items.filter((f) => !pedido(f).has(normal(f.descripcion)))),
-          total: items.length,
+          texto:
+            "Órdenes de compra con líneas sin enlace a su requisición (sin contar cargos adicionales)",
+          casos: codigos(ordenes.filter((o) => Number(o.sin_enlace))),
+          total: ordenes.length,
         },
         {
           texto: "Requisiciones convertidas o cerradas sin orden de compra",
@@ -282,9 +300,11 @@ const DESCONEXIONES = [
           total: requisiciones.length,
         },
         {
-          texto: "Órdenes de compra sin registro de recepción en almacén",
-          casos: [...new Set(codigos(items))],
-          estructural: true,
+          texto: `Órdenes de compra aprobadas hace más de ${DIAS_POR_RECIBIR} días con líneas por recibir en almacén`,
+          casos: codigos(
+            aprobadasConCodigo.filter((o) => Number(o.antigua) && Number(o.por_recibir))
+          ),
+          total: aprobadasConCodigo.length,
         },
       ];
     },
@@ -301,20 +321,24 @@ const DESCONEXIONES = [
          JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
          WHERE p.deleted_at IS NULL`
       );
+      // Costo real (Fase 2b): consumido de almacén + compras directas aprobadas.
       const gastos = await leer(
         `SELECT p.codigo_pry AS codigo, p.presupuesto_estimado AS presupuesto,
-           (${gastoRealDe("p.id")}) AS gasto
+           ${costoRealDe("p.id")} AS gasto
          FROM proyectos p WHERE p.deleted_at IS NULL`
       );
       const conGasto = gastos.filter((g) => Number(g.gasto) > 0);
+      // Desde la 2b el costo solo cuenta OC aprobadas (src/repositorios/costoProyecto.js):
+      // queda en 0 mientras la regla no cuente las pendientes de aprobar.
+      const cuentaPendientes = OC_APROBADAS.includes(ESTADOS_OC.PTE_APROBAR);
       return [
         {
-          texto: "Proyectos cuyo gasto incluye órdenes de compra sin aprobar",
-          casos: codigos(conPendientes),
+          texto: "Proyectos cuyo costo incluye órdenes de compra sin aprobar",
+          casos: cuentaPendientes ? codigos(conPendientes) : [],
           total: conGasto.length,
         },
         {
-          texto: "Proyectos con gasto mayor al presupuesto",
+          texto: "Proyectos con costo real mayor al presupuesto",
           casos: codigos(
             conGasto.filter(
               (g) => Number(g.presupuesto) > 0 && Number(g.gasto) > Number(g.presupuesto)
@@ -323,7 +347,7 @@ const DESCONEXIONES = [
           total: conGasto.length,
         },
         {
-          texto: "Proyectos con gasto pero sin presupuesto",
+          texto: "Proyectos con costo real pero sin presupuesto",
           casos: codigos(conGasto.filter((g) => !(Number(g.presupuesto) > 0))),
           total: conGasto.length,
         },

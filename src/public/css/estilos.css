@@ -946,6 +946,52 @@ body.app-body::before {
   width: 34%;
 }
 
+/* Líneas de requisición y OC (Fase 2b): más columnas; la del ítem es la ancha. */
+.tabla-items.tabla-lineas {
+  min-width: 760px;
+}
+
+.tabla-items.tabla-lineas th:first-child,
+.tabla-items.tabla-lineas td:first-child {
+  width: auto;
+}
+
+/* Anchos fijos por columna; la de la descripción toma el resto. */
+.tabla-items.tabla-lineas th.col-xxs { width: 70px; }
+.tabla-items.tabla-lineas th.col-xs { width: 84px; }
+.tabla-items.tabla-lineas th.col-s { width: 100px; }
+.tabla-items.tabla-lineas th.col-m { width: 124px; }
+.tabla-items.tabla-lineas th.col-l { width: 160px; }
+.tabla-items.tabla-lineas th.col-xl { width: 200px; }
+
+.tabla-items.tabla-lineas--oc {
+  min-width: 900px;
+}
+
+.tarjeta-ancha .tabla-lineas input,
+.tarjeta-ancha .tabla-lineas select {
+  min-width: 0;
+}
+
+.tabla-lineas td {
+  overflow-wrap: anywhere;
+}
+
+.tabla-lineas .boton {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.tabla-lineas th.num,
+.tabla-lineas td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.selector-item input {
+  width: 100%;
+}
+
 /* ------------------------------------------------------------
    Pill / badge de estado — uso opcional en columnas de estado
    ------------------------------------------------------------ */

@@ -83,7 +83,9 @@ function renderSeccionPresupuestoProyecto(proyecto) {
     proyecto.presupuesto_estimado === null || proyecto.presupuesto_estimado === undefined
       ? null
       : Number(proyecto.presupuesto_estimado);
-  const gastoReal = Number(proyecto.gasto_real || 0);
+  // Costo del proyecto, antes de IVA (Fase 2b, src/repositorios/costoProyecto.js):
+  // costo real = consumido de almacén + compras directas (servicios y cargos).
+  const costoReal = Number(proyecto.costo_real || 0);
 
   const fila = document.createElement("div");
   fila.style.display = "flex";
@@ -104,25 +106,23 @@ function renderSeccionPresupuestoProyecto(proyecto) {
   fila.append(
     dato("Estimado", presupuesto !== null ? `$${formatearMoneda(presupuesto)}` : "— Sin definir —")
   );
-  fila.append(dato("Gastado (vía OC)", `$${formatearMoneda(gastoReal)}`));
-  // Lo que salió del almacén hacia el proyecto, al costo promedio (Fase 2a). Aún
-  // no entra en la diferencia: lo comprado por OC y luego entregado contaría dos veces.
-  if (proyecto.consumido_almacen !== undefined) {
-    const bloque = dato(
-      "Consumido de almacén",
-      `$${formatearMoneda(Number(proyecto.consumido_almacen))}`
-    );
-    const enlace = document.createElement("a");
-    enlace.href = `#/almacen/movimientos?proyecto=${proyecto.id}`;
-    enlace.textContent = "Ver movimientos";
-    enlace.style.display = "block";
-    enlace.style.marginTop = "4px";
-    bloque.append(enlace);
-    fila.append(bloque);
-  }
+  const pesos = (valor) => `$${formatearMoneda(Number(valor) || 0)}`;
+  fila.append(dato("Comprometido (OC aprobadas)", pesos(proyecto.comprometido)));
+  fila.append(dato("Pagado", pesos(proyecto.pagado)));
+  // Lo que salió del almacén hacia el proyecto, al costo promedio.
+  const consumido = dato("Consumido de almacén", pesos(proyecto.consumido_almacen));
+  const enlace = document.createElement("a");
+  enlace.href = `#/almacen/movimientos?proyecto=${proyecto.id}`;
+  enlace.textContent = "Ver movimientos";
+  enlace.style.display = "block";
+  enlace.style.marginTop = "4px";
+  consumido.append(enlace);
+  fila.append(consumido);
+  fila.append(dato("Compras directas", pesos(proyecto.compras_directas)));
+  fila.append(dato("Costo real", pesos(costoReal)));
 
   if (presupuesto !== null) {
-    const diferencia = presupuesto - gastoReal;
+    const diferencia = presupuesto - costoReal;
     fila.append(
       dato(
         "Diferencia",
@@ -132,7 +132,12 @@ function renderSeccionPresupuestoProyecto(proyecto) {
     );
   }
 
-  tarjeta.append(fila);
+  const nota = document.createElement("p");
+  nota.className = "subtitulo";
+  nota.style.margin = "12px 0 0";
+  nota.textContent =
+    "Cifras antes de IVA. Costo real = consumido de almacén + compras directas (servicios y cargos sin código). Lo comprado con código entra al almacén y cuenta cuando sale al proyecto.";
+  tarjeta.append(fila, nota);
   return tarjeta;
 }
 

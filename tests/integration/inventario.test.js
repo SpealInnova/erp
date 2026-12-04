@@ -3,6 +3,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -101,14 +102,13 @@ describirSiHayBD("Almacén (integración)", () => {
       [usuarios]
     );
     await pool.query("DELETE FROM requisiciones WHERE solicitante_id IN (?)", [usuarios]);
-    await pool.query("DELETE FROM notificaciones WHERE usuario_id IN (?)", [usuarios]);
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [usuarios]);
     await pool.query("DELETE FROM proyectos WHERE id IN (?, ?)", [
       ids.proyecto,
       ids.proyectoCerrado,
     ]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [usuarios]);
+    await borrarUsuariosConAvisos(pool, usuarios);
     await pool.end();
   });
 

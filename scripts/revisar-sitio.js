@@ -45,6 +45,8 @@ const PANTALLAS = [
   "almacen",
   "almacen/movimientos",
   "almacen/prestamos",
+  "almacen/por-recibir",
+  "almacen/por-entregar",
   "expedientes-diseno",
   "reportes-servicio",
   "equipos",

@@ -7,8 +7,9 @@ async function crear(conexion, datos) {
   const [resultado] = await conexion.query(
     `INSERT INTO inventario_movimientos
        (item_id, tipo, fecha, cantidad, costo_unitario, saldo, costo_promedio, proyecto_id,
-        entregado_a_id, entregado_a, prestamo_id, devolucion_prevista, observaciones, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        entregado_a_id, entregado_a, prestamo_id, recepcion_id, orden_compra_item_id,
+        requisicion_item_id, devolucion_prevista, observaciones, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.item_id,
       datos.tipo,
@@ -21,6 +22,9 @@ async function crear(conexion, datos) {
       datos.entregado_a_id || null,
       datos.entregado_a || null,
       datos.prestamo_id || null,
+      datos.recepcion_id || null,
+      datos.orden_compra_item_id || null,
+      datos.requisicion_item_id || null,
       datos.devolucion_prevista || null,
       datos.observaciones || null,
       datos.created_by,
@@ -104,20 +108,6 @@ async function listarPrestamosAbiertos(pool, { limite, offset, q, soloVencidos }
   });
 }
 
-// Consumido de almacén por un proyecto, al costo de cada movimiento: lo que
-// salió hacia él menos lo que devolvió (entradas con el proyecto).
-async function consumidoDeProyecto(pool, proyectoId) {
-  const [filas] = await pool.query(
-    `SELECT COALESCE(SUM(CASE m.tipo
-        WHEN 'salida' THEN m.cantidad * m.costo_unitario
-        WHEN 'entrada' THEN -m.cantidad * m.costo_unitario
-        ELSE 0 END), 0) AS total
-     FROM inventario_movimientos m WHERE m.proyecto_id = ?`,
-    [proyectoId]
-  );
-  return Math.round(Number(filas[0].total) * 100) / 100;
-}
-
 module.exports = {
   crear,
   obtenerPorId,
@@ -125,5 +115,4 @@ module.exports = {
   sumarDevuelto,
   listar,
   listarPrestamosAbiertos,
-  consumidoDeProyecto,
 };

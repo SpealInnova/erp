@@ -2,6 +2,8 @@
    alerta, api, boton, botonCancelar, celda, confirmarCreacion, construirCampo, contenido,
    encabezado, estadoPill, marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, obtenerProyectos, renderSeccionEvidencias */
+/* Las líneas usan el selector del inventario (selectorInventario.js) y la entrega,
+   la ventana de almacenCompras.js (Fase 2b). */
 /* exported vistaRequisicionForm, vistaRequisiciones */
 // Requisiciones: lista, formulario e ítems.
 
@@ -93,40 +95,144 @@ function tablaRequisiciones(requisiciones) {
   return tarjeta;
 }
 
-function construirFilaItemSimple(item, campos, editable, onEliminar) {
+// Línea nueva: por defecto, un ítem del inventario.
+function lineaRequisicionVacia() {
+  return { tipo_linea: "inventario", inventario_item_id: null, codigo: "", descripcion: "", cantidad: "1", unidad: "" };
+}
+
+// Fila editable: tipo de línea, ítem (o descripción), cantidad y unidad.
+// alRedibujar(): cuando cambia el tipo de la línea.
+function filaLineaRequisicion(item, { alQuitar, alRedibujar }) {
+  const { TIPOS_LINEA, campoBuscarItem } = window.selectorInventario;
   const fila = document.createElement("tr");
 
-  campos.forEach((campo) => {
-    const td = document.createElement("td");
-    if (!editable) {
-      td.textContent = item[campo.nombre] ?? "";
-      fila.append(td);
-      return;
-    }
-    const input = document.createElement("input");
-    input.type = campo.tipo || "text";
-    input.name = campo.nombre;
-    input.setAttribute("aria-label", campo.etiqueta);
-    input.value = item[campo.nombre] ?? "";
-    if (campo.tipo === "number") {
-      input.step = "1";
-      input.min = "1";
-    }
-    input.required = true;
-    input.addEventListener("input", () => {
-      item[campo.nombre] = input.value;
-    });
-    td.append(input);
-    fila.append(td);
+  const tdTipo = document.createElement("td");
+  const tipo = document.createElement("select");
+  tipo.setAttribute("aria-label", "Tipo de línea");
+  TIPOS_LINEA.forEach((t) => {
+    const opcion = document.createElement("option");
+    opcion.value = t.valor;
+    opcion.textContent = t.texto;
+    tipo.append(opcion);
   });
+  tipo.value = item.tipo_linea;
+  tipo.addEventListener("change", () => {
+    item.tipo_linea = tipo.value;
+    item.inventario_item_id = null;
+    item.codigo = "";
+    if (tipo.value === "inventario") {
+      item.descripcion = "";
+      item.unidad = "";
+    }
+    alRedibujar();
+  });
+  tdTipo.append(tipo);
+
+  const tdItem = document.createElement("td");
+  const tdUnidad = document.createElement("td");
+  if (item.tipo_linea === "inventario") {
+    const detalle = document.createElement("div");
+    detalle.className = "subtitulo";
+    detalle.style.margin = "4px 0 0";
+    const pintarDetalle = () => {
+      detalle.textContent = item.inventario_item_id ? item.descripcion : "Escribe el código y elígelo de la lista.";
+      tdUnidad.textContent = item.unidad || "—";
+    };
+    tdItem.append(
+      campoBuscarItem({
+        etiqueta: "Ítem del inventario",
+        elegido: item.inventario_item_id ? { id: item.inventario_item_id, codigo: item.codigo } : null,
+        alElegir: (elegido) => {
+          item.inventario_item_id = elegido?.id || null;
+          item.codigo = elegido?.codigo || "";
+          item.descripcion = elegido?.descripcion || "";
+          item.unidad = elegido?.unidad || "";
+          pintarDetalle();
+        },
+      }),
+      detalle
+    );
+    pintarDetalle();
+  } else {
+    const descripcion = document.createElement("input");
+    descripcion.type = "text";
+    descripcion.setAttribute("aria-label", "Descripción");
+    descripcion.value = item.descripcion || "";
+    descripcion.addEventListener("input", () => (item.descripcion = descripcion.value));
+    tdItem.append(descripcion);
+    const unidad = document.createElement("input");
+    unidad.type = "text";
+    unidad.setAttribute("aria-label", "Unidad");
+    unidad.value = item.unidad || "";
+    unidad.addEventListener("input", () => (item.unidad = unidad.value));
+    tdUnidad.append(unidad);
+  }
+
+  const tdCantidad = document.createElement("td");
+  const cantidad = document.createElement("input");
+  cantidad.type = "number";
+  cantidad.step = "0.01";
+  cantidad.min = "0.01";
+  cantidad.setAttribute("aria-label", "Cantidad");
+  cantidad.value = item.cantidad ?? "";
+  cantidad.addEventListener("input", () => (item.cantidad = cantidad.value));
+  tdCantidad.append(cantidad);
 
   const tdAccion = document.createElement("td");
-  if (editable) {
-    tdAccion.append(boton("Quitar", onEliminar, true));
-  }
-  fila.append(tdAccion);
-
+  tdAccion.append(boton("Quitar", alQuitar, true));
+  fila.append(tdTipo, tdItem, tdCantidad, tdUnidad, tdAccion);
   return fila;
+}
+
+// Fila de solo lectura con lo comprado, recibido y entregado de la línea.
+function filaLineaRequisicionLectura(item) {
+  const { TEXTO_TIPO_LINEA, numero } = window.selectorInventario;
+  const fila = document.createElement("tr");
+  const conCodigo = Boolean(item.inventario_item_id);
+  [
+    item.codigo || "—",
+    item.descripcion,
+    TEXTO_TIPO_LINEA[item.tipo_linea] || "",
+    numero(item.cantidad),
+    item.unidad,
+    numero(item.comprado),
+    conCodigo ? numero(item.recibido) : "—",
+    conCodigo ? numero(item.entregado) : "—",
+  ].forEach((valor) => {
+    const td = document.createElement("td");
+    td.textContent = valor ?? "";
+    fila.append(td);
+  });
+  return fila;
+}
+
+// Valida y arma las líneas para el API; devuelve { error } o { lineas }.
+function lineasParaEnviar(items, procedencia) {
+  for (const [indice, item] of items.entries()) {
+    const n = `Línea ${indice + 1}`;
+    if (item.tipo_linea === "inventario" && !item.inventario_item_id) {
+      return { error: `${n}: elige el ítem del inventario (escribe su código y elígelo de la lista).` };
+    }
+    if (item.tipo_linea !== "inventario" && (!item.descripcion?.trim() || !item.unidad?.trim())) {
+      return { error: `${n}: completa la descripción y la unidad.` };
+    }
+    if (!(Number(item.cantidad) > 0)) return { error: `${n}: escribe la cantidad.` };
+    if (procedencia === "almacen" && item.tipo_linea !== "inventario") {
+      return { error: `${n}: una requisición desde almacén solo lleva ítems del inventario (con código).` };
+    }
+  }
+  return {
+    lineas: items.map((item) =>
+      item.tipo_linea === "inventario"
+        ? { inventario_item_id: item.inventario_item_id, cantidad: Number(item.cantidad) }
+        : {
+            descripcion: item.descripcion.trim(),
+            unidad: item.unidad.trim(),
+            cantidad: Number(item.cantidad),
+            no_inventariable: item.tipo_linea === "servicio",
+          }
+    ),
+  };
 }
 
 async function vistaRequisicionForm(id) {
@@ -159,7 +265,11 @@ async function vistaRequisicionForm(id) {
     return;
   }
 
-  const editable = !id || requisicion.estado === "solicitada";
+  // Con órdenes de compra o entregas, sus líneas ya no cambian (409 en el servidor).
+  const conEnlaces = Boolean(
+    requisicion?.items.some((i) => Number(i.comprado) > 0 || Number(i.entregado) > 0)
+  );
+  const editable = !id || (requisicion.estado === "solicitada" && !conEnlaces);
   const opcionesProyectos = proyectos.map((p) => ({
     valor: String(p.id),
     texto: p.nombre_proyecto + marcaProyectoInactivo(p),
@@ -233,7 +343,9 @@ async function vistaRequisicionForm(id) {
   if (!editable) {
     const aviso = document.createElement("p");
     aviso.className = "subtitulo";
-    aviso.textContent = "Solo se puede editar una requisición en estado solicitada.";
+    aviso.textContent = conEnlaces
+      ? "Ya tiene órdenes de compra o entregas de almacén: sus líneas no cambian."
+      : "Solo se puede editar una requisición en estado solicitada.";
     grid.append(aviso);
   }
 
@@ -241,32 +353,45 @@ async function vistaRequisicionForm(id) {
   subtituloItems.textContent = "Ítems";
   subtituloItems.style.marginTop = "24px";
 
-  const camposItem = [
-    { nombre: "descripcion", etiqueta: "Descripción" },
-    { nombre: "cantidad", etiqueta: "Cantidad", tipo: "number" },
-    { nombre: "unidad", etiqueta: "Unidad" },
-  ];
-
+  // Ancho de cada columna (estilos.css); la descripción toma el resto.
+  const ANCHOS_EDITABLE = { Tipo: "col-xl", Cantidad: "col-s", Unidad: "col-m", "": "col-m" };
+  const ANCHOS_LECTURA = {
+    Código: "col-l",
+    Tipo: "col-m",
+    Cantidad: "col-xs",
+    Unidad: "col-xxs",
+    Comprado: "col-xs",
+    Recibido: "col-xs",
+    Entregado: "col-xs",
+  };
   const tablaItems = document.createElement("table");
-  tablaItems.className = "tabla-items";
+  tablaItems.className = "tabla-items tabla-lineas";
   const theadItems = document.createElement("thead");
   const filaCabeceraItems = document.createElement("tr");
-  ["Descripción", "Cantidad", "Unidad", ""].forEach((texto) => {
+  (editable
+    ? ["Tipo", "Ítem o descripción", "Cantidad", "Unidad", ""]
+    : ["Código", "Descripción", "Tipo", "Cantidad", "Unidad", "Comprado", "Recibido", "Entregado"]
+  ).forEach((texto) => {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = texto;
+    th.className = (editable ? ANCHOS_EDITABLE : ANCHOS_LECTURA)[texto] || "";
     filaCabeceraItems.append(th);
   });
   theadItems.append(filaCabeceraItems);
   const tbodyItems = document.createElement("tbody");
   tablaItems.append(theadItems, tbodyItems);
 
-  let items = [{ descripcion: "", cantidad: "1", unidad: "" }];
-  if (requisicion) items = requisicion.items.map((i) => ({ ...i }));
-  else if (itemAlmacen) {
+  let items = [lineaRequisicionVacia()];
+  if (requisicion) {
+    items = requisicion.items.map((i) => ({ ...i, cantidad: String(Number(i.cantidad)) }));
+  } else if (itemAlmacen) {
     items = [
       {
-        descripcion: `${itemAlmacen.codigo} — ${itemAlmacen.descripcion}`,
+        tipo_linea: "inventario",
+        inventario_item_id: itemAlmacen.id,
+        codigo: itemAlmacen.codigo,
+        descripcion: itemAlmacen.descripcion,
         cantidad: String(itemAlmacen.cantidad_sugerida),
         unidad: itemAlmacen.unidad,
       },
@@ -276,32 +401,42 @@ async function vistaRequisicionForm(id) {
   function redibujarItems() {
     tbodyItems.replaceChildren();
     items.forEach((item, indice) => {
-      const fila = construirFilaItemSimple(item, camposItem, editable, () => {
-        items.splice(indice, 1);
-        if (items.length === 0) {
-          items.push({ descripcion: "", cantidad: "1", unidad: "" });
-        }
-        redibujarItems();
-      });
-      tbodyItems.append(fila);
+      if (!editable) {
+        tbodyItems.append(filaLineaRequisicionLectura(item));
+        return;
+      }
+      tbodyItems.append(
+        filaLineaRequisicion(item, {
+          alQuitar: () => {
+            items.splice(indice, 1);
+            if (items.length === 0) items.push(lineaRequisicionVacia());
+            redibujarItems();
+          },
+          alRedibujar: redibujarItems,
+        })
+      );
     });
   }
 
   redibujarItems();
 
   const bloqueItems = document.createElement("div");
-  bloqueItems.className = "tarjeta-ancha";
+  bloqueItems.className = "tarjeta-ancha tabla-desplazable";
   bloqueItems.style.boxShadow = "none";
   bloqueItems.style.padding = "0";
   bloqueItems.append(tablaItems);
 
   if (editable) {
     const agregar = boton("Agregar ítem", () => {
-      items.push({ descripcion: "", cantidad: "1", unidad: "" });
+      items.push(lineaRequisicionVacia());
       redibujarItems();
     }, true);
     agregar.style.marginTop = "12px";
-    bloqueItems.append(agregar);
+    const nota = document.createElement("p");
+    nota.className = "subtitulo";
+    nota.textContent =
+      "Del inventario: escribe el código o la descripción y elige el ítem. Desde almacén solo van ítems del inventario, y al crearla se avisa a almacén.";
+    bloqueItems.append(agregar, nota);
   }
 
   const guardar = document.createElement("button");
@@ -329,16 +464,13 @@ async function vistaRequisicionForm(id) {
           if (valor !== "") datos[config.nombre] = valor;
         });
 
-      const itemsInvalidos = items.some((item) => !item.descripcion || !item.cantidad || !item.unidad);
-      if (itemsInvalidos) {
-        mensaje.append(alerta("error", "Completa descripción, cantidad y unidad de cada ítem."));
+      const procedencia = datos.procedencia || requisicion?.procedencia;
+      const { error, lineas } = lineasParaEnviar(items, procedencia);
+      if (error) {
+        mensaje.append(alerta("error", error));
         return;
       }
-      datos.items = items.map((item) => ({
-        descripcion: item.descripcion,
-        cantidad: Number(item.cantidad),
-        unidad: item.unidad,
-      }));
+      datos.items = lineas;
 
       if (casillaReposicion?.checked) {
         delete datos.proyecto_id;
@@ -415,6 +547,17 @@ async function vistaRequisicionForm(id) {
     });
 
     bloqueEstado.append(filaEstado, botonEstado, mensajeEstado);
+
+    // Entrega desde almacén al proyecto (con permiso; el servidor también lo exige).
+    const { puedeRegistrarInventario } = window.selectorInventario;
+    const porEntregar = window.comprasAlmacen.lineasPorEntregar(requisicion);
+    if (requisicion.proyecto_id && requisicion.estado !== "cerrada" && puedeRegistrarInventario() && porEntregar.length > 0) {
+      const entregar = boton("Entregar desde almacén", () =>
+        window.comprasAlmacen.dialogoEntrega(requisicion, () => vistaRequisicionForm(id))
+      );
+      entregar.style.marginTop = "16px";
+      bloqueEstado.append(entregar);
+    }
     tarjeta.append(bloqueEstado);
     tarjeta.append(renderSeccionEvidencias("requisiciones", id, "Evidencias / soportes"));
   }

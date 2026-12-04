@@ -62,8 +62,12 @@ vacía en cada corrida). Llevan conteos y códigos
   - cuántas veces se escribe o se elige el mismo dato: producto, seriales, materiales, cantidades,
     cliente y proyecto;
   - lo que hoy no se puede registrar.
-- **Desconexiones provocadas:** el escenario provoca seis a propósito (D1.a, D4.a, D4.c, D5.a,
-  D6.b y D10.a). Si el auditor no encuentra alguna, el script sale con código 1.
+- **Desconexiones provocadas:** el escenario provoca cinco a propósito (D1.a, D2.c, D4.c, D6.b y
+  D10.a). Si el auditor no encuentra alguna, el script sale con código 1.
+- **Acciones prevenidas (desde la 2b):** el escenario intenta tres cosas que antes se podían y
+  comprueba que el ERP las rechaza: OC sin enlace a la requisición (antes D4.a, 400), OC que pasa
+  lo pedido (D4.c, 409) y recibir una OC sin aprobar (D5.a, 409). Si alguna no se rechaza, o el
+  costo real no cuadra con consumido + compras directas, sale con código 1.
 - **Al repetir el escenario:** desde la segunda corrida aparece D6.a, porque cada unidad del mismo
   modelo abre otro expediente.
 
@@ -75,10 +79,10 @@ cuentan todos los registros y no suman al total de casos.
 | Clave | Indicadores |
 |---|---|
 | D1 Cotización y proyecto | a. Aceptadas sin proyecto · b. En marcha sin cotización · c. En marcha sin presupuesto · d. Presupuesto distinto del valor cotizado, con y sin IVA |
-| D2 Producto en texto libre | a. Producto del expediente que no está en la cotización · b. Equipo entregado que no nombra el producto · c. [E] Ítems de compra sin código de producto |
+| D2 Producto en texto libre | a. Producto del expediente que no está en la cotización · b. Equipo entregado que no nombra el producto · c. Requisiciones y OC con líneas sin código (sin contar servicios) |
 | D3 BOM y requisiciones | a. Requisición sin expediente liberado · b. Requisición creada antes de liberar · c. [E] Requisición sin enlace a la BOM |
-| D4 Requisición, OC y recepción | a. Ítem de OC que no coincide con la requisición · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. [E] OC sin recepción |
-| D5 Costos | a. Gasto con OC sin aprobar · b. Gasto mayor al presupuesto · c. Gasto sin presupuesto |
+| D4 Requisición, OC y recepción | a. OC con líneas sin enlace a su requisición (sin contar cargos adicionales) · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. OC aprobada hace más de 30 días con líneas por recibir |
+| D5 Costos (costo real) | a. Costo con OC sin aprobar (0 desde la 2b) · b. Costo real mayor al presupuesto · c. Costo real sin presupuesto |
 | D6 Modelo y unidad | a. Expediente que repite un modelo · b. Equipo sin expediente · c. Expediente liberado sin serial |
 | D7 Verificaciones | a. Verificación que no coincide con ningún requisito |
 | D8 Cambios sin propagar | a. Cambio aprobado después de comprar · b. Cambio aprobado después de entregar |
@@ -140,8 +144,9 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
 - **Stock mínimo:** al cruzarlo, aviso en la campana a almacén y al Coordinador de Compras (y al
   de gases si es gas) con una requisición de reposición ya llena. Una requisición sin proyecto es
   una **reposición de almacén** (migración 067) y hay que marcarla; el auditor (D3) no la cuenta.
-- **Costo del proyecto:** la ficha muestra "Consumido de almacén". Aún no entra en la diferencia
-  del presupuesto: lo comprado por OC y luego entregado contaría dos veces (se resuelve en la 2b).
+- **Costo del proyecto:** la ficha muestra "Consumido de almacén". En la 2a aún no entraba en la
+  diferencia del presupuesto: lo comprado por OC y luego entregado contaba dos veces (resuelto en
+  la 2b).
 - **Medición (2026-12-04, `erp_eval`):**
   - el escenario crea dos ítems, registra lo comprado a mano y lo saca al proyecto: consumido
     $10.234.285,72, que cuadra con el promedio ponderado. Siguen las 6 desconexiones provocadas.
@@ -153,6 +158,41 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     préstamos 5 ms. Las demás rutas siguen en su línea base;
   - revisión de sitio en local: 59 de 59 pantallas OK (se agregaron las cuatro de Almacén y la
     ficha de un ítem).
+
+## Fase 2b: Compras conectadas
+
+- **Requisición → OC → recepción → entrega** (migraciones 068 a 071):
+  - la línea de requisición es ítem del inventario, servicio o material nuevo (sin código);
+  - cada línea de OC va ligada a su línea de requisición y no pasa lo pedido (409; la requisición
+    se bloquea con `FOR UPDATE`). Un material nuevo toma su código en la OC; lo crean almacén o el
+    Coordinador de Compras (este, sin cantidad). Los cargos adicionales (flete) van sin requisición;
+  - la recepción (solo OC aprobadas) crea una entrada por línea al neto sin IVA; la entrega crea la
+    salida al proyecto al promedio ponderado. Almacén tiene las pestañas "Por recibir" y "Por
+    entregar".
+- **Valor de la OC:** una sola regla (`src/dominio/valorOrdenCompra.js` y su par en SQL) con
+  descuento e IVA por línea. Las OC anteriores quedan con descuento e IVA en 0: su valor no cambia.
+- **Costo del proyecto (antes de IVA):** comprometido = líneas de OC aprobadas; pagado = OC pagadas;
+  compras directas = líneas aprobadas sin código; **costo real = consumido de almacén + compras
+  directas**; diferencia = presupuesto − costo real. D5 usa el costo real.
+- **Desvío del plan:** D4.a y D5.a ya no se pueden provocar por la API, así que el escenario
+  comprueba que se rechazan (ver "Acciones prevenidas") y provoca D2.c en su lugar (un material
+  nuevo que no se compra).
+- **Medición (2026-12-04, `erp_eval`):**
+  - escenario: consumido $38.212.571,44 (200 kg de tamiz a $44.000, 4 válvulas a $353.142,86 y el
+    compresor a $28.000.000), compras directas $1.850.000, costo real $40.062.571,44, comprometido
+    $40.294.000 y pagado $10.444.000; cuadran con el cálculo a mano. Aparecen las 5 provocadas y
+    se rechazan las 3 prevenidas. 60 peticiones, 193 campos digitados y 94 elegidos;
+  - "Materiales de la BOM" baja de 11 a 7 veces: la requisición elige el ítem y la OC lo hereda.
+    Se reduce de nuevo cuando la BOM use los ítems (2c);
+  - "Ligar cada ítem de la OC con su requisición", "Registrar que la OC es parcial" y "Registrar la
+    recepción" salen de lo no soportado;
+  - rendimiento (p50): `/proyectos` 27 → 29-30 ms (suma las subconsultas de costo),
+    `/tableros/gerencial` 42 → 42-48 ms, `/tableros/compras` 10 → 9 ms, `/inventario/por-recibir`
+    8 ms, `/inventario/por-entregar` 11 ms. `/tableros/general` (32 → 42 ms) y
+    `/actividades/pendientes` (19 → 23 ms) subieron sin cambios de código en la 2b: los datos de
+    `erp_eval` crecen con cada corrida del escenario (avisos y actividades);
+  - revisión de sitio en local: 61 de 61 pantallas OK (se agregaron "Por recibir" y "Por
+    entregar").
 
 ## Pruebas
 
@@ -167,5 +207,10 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   `tests/e2e/almacen.spec.js`: la Fase 2a (promedio ponderado, stock que no baja de cero, dos
   salidas a la vez, permisos por cargo, aviso de stock mínimo una sola vez, préstamos y
   reposición sin proyecto).
+- `tests/unit/comprasConectadas.test.js`, `tests/integration/comprasConectadas.test.js` y
+  `tests/e2e/compras-conectadas.spec.js`: la Fase 2b (valor de la OC con descuento e IVA, OC que
+  pasa lo pedido y dos OC a la vez, código distinto al de la línea, recepción parcial y de más,
+  permisos de Compras y de gases, versiones que conservan enlaces, entrega y cierre automático,
+  costo real del proyecto).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

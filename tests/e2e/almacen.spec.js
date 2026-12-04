@@ -92,16 +92,17 @@ test("ítem con stock, salida al proyecto, Solicitar y reposición; préstamo y 
   await page.getByRole("link", { name: "Crear requisición de reposición" }).click();
   await expect(page.locator("#reposicion")).toBeChecked();
   await expect(page.locator("#proyecto_id")).toBeHidden();
-  await expect(page.locator('input[name="descripcion"]').first()).toHaveValue(
-    `${cable} — Cable E2E`
-  );
-  await expect(page.locator('input[name="cantidad"]').first()).toHaveValue("6");
+  // La línea queda ligada al ítem (Fase 2b): su código, descripción y unidad.
+  await expect(page.getByLabel("Ítem del inventario").first()).toHaveValue(cable);
+  await expect(page.locator(".tabla-items tbody tr").first()).toContainText("Cable E2E");
+  await expect(page.getByLabel("Cantidad").first()).toHaveValue("6");
 
   // El costo llega al proyecto: 2 m × $1.000
   await page.goto(`/inicio#/proyectos/${proyectoId}`);
   await page.getByRole("tab", { name: "Datos y versiones" }).click();
-  await expect(page.getByText("Consumido de almacén")).toBeVisible();
-  await expect(page.getByText("$2.000,00")).toBeVisible();
+  await expect(page.getByText("Consumido de almacén", { exact: true })).toBeVisible();
+  // Consumido de almacén y costo real (Fase 2b: costo real = consumido + compras directas)
+  await expect(page.getByText("$2.000,00")).toHaveCount(2);
 
   // Movimientos del proyecto
   await page.getByRole("link", { name: "Ver movimientos" }).click();

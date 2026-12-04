@@ -29,6 +29,10 @@ const PERMISOS = {
   versionar_proyecto: [DIR_OPERACIONES, JEFE_PROYECTOS],
   versionar_cotizacion: ["Gerente Comercial", "Coordinador Comercial"],
   versionar_oc: [DIR_ADMINISTRATIVO, "Coordinador de Compras"],
+  // Crear ítems del inventario sin cantidad (el material nuevo de una
+  // requisición; decisión del usuario, 2026-12-04, Fase 2b). Almacén también
+  // los crea con su permiso de registrar.
+  crear_item_inventario: ["Coordinador de Compras"],
   versionar_acta: [DIR_OPERACIONES, JEFE_PROYECTOS, "Jefe de Produccion e Instalaciones", JEFE_SIG],
   versionar_reporte: [DIR_OPERACIONES, "Jefe de Soporte Tecnico y mantenimiento", JEFE_SIG],
   // Tablero gerencial y tiempos de los procesos: solo cargos directivos

@@ -383,11 +383,10 @@ async function obtenerTableroCompras(pool, { hoy = hoyEnColombia() } = {}) {
     tablerosRepositorio.listarOrdenesCompra(pool),
     tablerosRepositorio.listarProveedoresCalificados(pool),
     tablerosRepositorio.contarProveedores(pool),
-    tablerosRepositorio.listarPresupuestoProyectos(
-      pool,
-      [...ESTADOS_TERMINADOS, ESTADOS_PROYECTO.PROSPECTO],
-      [ESTADOS_OC.PAGA, ESTADOS_OC.CONTABILIZADA]
-    ),
+    tablerosRepositorio.listarPresupuestoProyectos(pool, [
+      ...ESTADOS_TERMINADOS,
+      ESTADOS_PROYECTO.PROSPECTO,
+    ]),
   ]);
   const [cambiosReq, cambiosOC] = await Promise.all([
     tablerosRepositorio.listarCambiosDeEstado(

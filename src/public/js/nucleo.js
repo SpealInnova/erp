@@ -237,6 +237,8 @@ const SECCIONES_POR_MODULO = {
     { seccion: "almacen-inventario", texto: "Inventario", ruta: "#/almacen" },
     { seccion: "almacen-movimientos", texto: "Movimientos", ruta: "#/almacen/movimientos" },
     { seccion: "almacen-prestamos", texto: "Préstamos", ruta: "#/almacen/prestamos" },
+    { seccion: "almacen-por-recibir", texto: "Por recibir", ruta: "#/almacen/por-recibir" },
+    { seccion: "almacen-por-entregar", texto: "Por entregar", ruta: "#/almacen/por-entregar" },
   ],
   diseno: [
     { seccion: "resumen-diseno", texto: "Resumen", ruta: "#/diseno" },

@@ -1,9 +1,11 @@
 const requisicionesServicio = require("../servicios/requisiciones");
+const entregasRequisicion = require("../servicios/entregasRequisicion");
 const {
   crearRequisicionSchema,
   actualizarRequisicionSchema,
   cambiarEstadoSchema,
   listarRequisicionesQuerySchema,
+  entregarSchema,
 } = require("../validaciones/requisicionesSchemas");
 
 function crearRequisicionesControlador(pool) {
@@ -60,7 +62,15 @@ function crearRequisicionesControlador(pool) {
     res.status(204).send();
   }
 
-  return { crear, listar, obtener, actualizar, cambiarEstado, eliminar };
+  // Entrega desde almacén al proyecto (Fase 2b): la exige el permiso de almacén.
+  async function entregar(req, res) {
+    const id = Number(req.params.id);
+    const datos = entregarSchema.parse(req.body);
+    const resultado = await entregasRequisicion.entregar(pool, id, datos, req.usuario.id);
+    res.status(201).json(resultado);
+  }
+
+  return { crear, listar, obtener, actualizar, cambiarEstado, eliminar, entregar };
 }
 
 module.exports = { crearRequisicionesControlador };

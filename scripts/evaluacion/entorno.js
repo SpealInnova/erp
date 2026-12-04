@@ -120,9 +120,21 @@ async function crearClienteApi(base) {
     return { datos, ms, principal: Object.values(datos)[0] };
   }
 
+  // Una acción que el ERP debe rechazar: devuelve el estado HTTP y no cuenta como paso.
+  async function intentar(metodo, ruta, cuerpo) {
+    const respuesta = await fetch(`${base}${ruta}`, {
+      method: metodo,
+      headers: { ...autorizacion, "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    });
+    const texto = await respuesta.text();
+    return { estado: respuesta.status, error: texto ? JSON.parse(texto).error || "" : "" };
+  }
+
   return {
     usuario,
     pasos,
+    intentar,
     get: (ruta) => pedir("GET", ruta),
     post: (ruta, cuerpo, paso) => pedir("POST", ruta, cuerpo, { paso }),
     put: (ruta, cuerpo, paso) => pedir("PUT", ruta, cuerpo, { paso }),

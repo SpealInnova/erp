@@ -18,6 +18,7 @@ const ACCIONES = {
   ver_auditoria: "Ver la auditoría del ERP",
   registrar_inventario: "Registrar ítems y movimientos de almacén",
   registrar_inventario_gases: "Registrar ítems y movimientos de gases",
+  crear_item_inventario: "Crear ítems del inventario",
 };
 
 function mensajeSinPermiso(clave, otras = []) {

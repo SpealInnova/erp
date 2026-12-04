@@ -32,21 +32,21 @@ const {
 const TABLA_ITEMS = "inventario_items";
 const TABLA_MOVIMIENTOS = "inventario_movimientos";
 
+// Cargos de almacén: reciben los avisos de lo que hay que entregar.
+const AVISAR_ALMACEN = ["Coordinador de Almacén / Almacenista", "Auxiliar de compras y almacen"];
 // Quiénes reciben el aviso de stock mínimo (más el de gases, si el ítem es gas).
-const AVISAR_STOCK_MINIMO = [
-  "Coordinador de Almacén / Almacenista",
-  "Auxiliar de compras y almacen",
-  "Coordinador de Compras",
-];
+const AVISAR_STOCK_MINIMO = [...AVISAR_ALMACEN, "Coordinador de Compras"];
 const COORDINADOR_GASES = "Coordinador de Inventarios de gases";
 
 // Almacén registra todo; el Coordinador de Inventarios de gases, solo gases.
+function clavesDeTipo(tipo) {
+  return tipo === TIPOS_ITEM.GAS
+    ? ["registrar_inventario", "registrar_inventario_gases"]
+    : ["registrar_inventario"];
+}
+
 function exigirPermisoDeTipo(pool, usuarioId, tipo) {
-  const claves =
-    tipo === TIPOS_ITEM.GAS
-      ? ["registrar_inventario", "registrar_inventario_gases"]
-      : ["registrar_inventario"];
-  return exigirAlgunPermiso(pool, usuarioId, claves);
+  return exigirAlgunPermiso(pool, usuarioId, clavesDeTipo(tipo));
 }
 
 function textoFecha(fecha) {
@@ -142,84 +142,94 @@ async function prepararMovimiento(pool, item, datos) {
   };
 }
 
+// Avisa en la campana a los usuarios activos con alguno de esos cargos.
+// Se llama después de guardar (recepción, entrega, requisición): si un aviso
+// falla (p. ej. el usuario se borró en ese instante) se anota y se sigue, para
+// no responder con error algo que ya quedó registrado.
+async function avisarACargos(pool, cargos, { tipo, mensaje, enlace }) {
+  const normalizados = cargos.map(normalizarCargo);
+  const usuarios = await usuariosRepositorio.listarActivos(pool);
+  for (const usuario of usuarios.filter((u) => normalizados.includes(normalizarCargo(u.cargo)))) {
+    try {
+      await notificaciones.notificar(pool, { usuarioId: usuario.id, tipo, mensaje, enlace });
+    } catch (error) {
+      console.error(`No se pudo avisar al usuario ${usuario.id} (${tipo}):`, error.message);
+    }
+  }
+}
+
 // Avisa en la campana cuando el movimiento deja el ítem en su mínimo o por debajo.
 async function avisarStockMinimo(pool, item, cantidad) {
   const cargos = [
     ...AVISAR_STOCK_MINIMO,
     ...(item.tipo === TIPOS_ITEM.GAS ? [COORDINADOR_GASES] : []),
-  ].map(normalizarCargo);
-  const usuarios = await usuariosRepositorio.listarActivos(pool);
-  const destinatarios = usuarios.filter((u) => cargos.includes(normalizarCargo(u.cargo)));
-  const mensaje = `Stock mínimo: ${item.codigo} ${item.descripcion} quedó en ${textoCantidad(
-    cantidad,
-    item.unidad
-  )} (mínimo ${textoCantidad(item.stock_minimo, item.unidad)}). Solicita la reposición.`;
-  for (const usuario of destinatarios) {
-    await notificaciones.notificar(pool, {
-      usuarioId: usuario.id,
-      tipo: "stock_minimo",
-      mensaje,
-      enlace: `#/requisiciones/nuevo?reposicion=1&item=${item.id}`,
-    });
-  }
+  ];
+  await avisarACargos(pool, cargos, {
+    tipo: "stock_minimo",
+    mensaje: `Stock mínimo: ${item.codigo} ${item.descripcion} quedó en ${textoCantidad(
+      cantidad,
+      item.unidad
+    )} (mínimo ${textoCantidad(item.stock_minimo, item.unidad)}). Solicita la reposición.`,
+    enlace: `#/requisiciones/nuevo?reposicion=1&item=${item.id}`,
+  });
 }
 
 /**
- * Registra un movimiento. En una transacción con el ítem bloqueado (FOR UPDATE):
- * dos salidas a la vez no dejan el stock en negativo.
- * datos: { tipo, cantidad, costo_unitario?, fecha?, proyecto_id?, entregado_a_id?,
- *          entregado_a?, prestamo_id?, devolucion_prevista?, observaciones? }
+ * Aplica un movimiento dentro de una transacción abierta: bloquea el ítem (FOR
+ * UPDATE), aplica la regla del kardex y guarda la fila. Lo usan
+ * registrarMovimiento, la recepción de una OC y la entrega de una requisición
+ * (varias líneas en una sola transacción). Devuelve { movimientoId, antes, despues };
+ * después de confirmar, llamar a despuesDeMover.
+ * base: lo que devuelve prepararMovimiento, más los enlaces de la 2b
+ *       (recepcion_id, orden_compra_item_id, requisicion_item_id).
  */
-async function registrarMovimiento(pool, itemId, datos, usuarioId) {
-  const previo = await obtenerItem(pool, itemId);
-  await exigirPermisoDeTipo(pool, usuarioId, previo.tipo);
-  const base = await prepararMovimiento(pool, previo, datos);
-
-  const { movimientoId, antes, despues } = await enTransaccion(pool, async (conexion) => {
-    const item = await itemsRepositorio.obtenerParaMovimiento(conexion, itemId);
-    if (!item) throw new ErrorItemInventarioNoEncontrado();
-    let prestamo = null;
-    if (base.tipo === TIPOS_MOVIMIENTO.DEVOLUCION) {
-      prestamo = await movimientosRepositorio.obtenerPrestamoParaDevolucion(
-        conexion,
-        base.prestamo_id
-      );
-      if (!prestamo || prestamo.item_id !== item.id) {
-        throw new ErrorMovimientoIncompleto("El préstamo no existe o es de otro ítem.");
-      }
-      // La devolución queda en el proyecto y con la persona del préstamo.
-      base.proyecto_id = prestamo.proyecto_id;
-      base.entregado_a_id = prestamo.entregado_a_id;
-      base.entregado_a = prestamo.entregado_a;
+async function moverEnConexion(conexion, itemId, base, datos, usuarioId) {
+  const item = await itemsRepositorio.obtenerParaMovimiento(conexion, itemId);
+  if (!item) throw new ErrorItemInventarioNoEncontrado();
+  let prestamo = null;
+  if (base.tipo === TIPOS_MOVIMIENTO.DEVOLUCION) {
+    prestamo = await movimientosRepositorio.obtenerPrestamoParaDevolucion(
+      conexion,
+      base.prestamo_id
+    );
+    if (!prestamo || prestamo.item_id !== item.id) {
+      throw new ErrorMovimientoIncompleto("El préstamo no existe o es de otro ítem.");
     }
-    const resultado = aplicarMovimiento(item, {
-      tipo: base.tipo,
-      cantidad: datos.cantidad,
-      costo_unitario: datos.costo_unitario,
-      prestamo: prestamo && {
-        cantidad: Number(prestamo.cantidad),
-        devuelto: Number(prestamo.devuelto),
-      },
-    });
-    const id = await movimientosRepositorio.crear(conexion, {
-      ...base,
-      cantidad: resultado.cantidad_movimiento,
-      costo_unitario: resultado.costo_unitario,
-      saldo: resultado.cantidad,
-      costo_promedio: resultado.costo_promedio,
-      created_by: usuarioId,
-    });
-    await itemsRepositorio.fijarSaldo(conexion, item.id, resultado, usuarioId);
-    if (prestamo) {
-      await movimientosRepositorio.sumarDevuelto(
-        conexion,
-        prestamo.id,
-        resultado.cantidad_movimiento
-      );
-    }
-    return { movimientoId: id, antes: item, despues: resultado };
+    // La devolución queda en el proyecto y con la persona del préstamo.
+    base.proyecto_id = prestamo.proyecto_id;
+    base.entregado_a_id = prestamo.entregado_a_id;
+    base.entregado_a = prestamo.entregado_a;
+  }
+  const resultado = aplicarMovimiento(item, {
+    tipo: base.tipo,
+    cantidad: datos.cantidad,
+    costo_unitario: datos.costo_unitario,
+    prestamo: prestamo && {
+      cantidad: Number(prestamo.cantidad),
+      devuelto: Number(prestamo.devuelto),
+    },
   });
+  const id = await movimientosRepositorio.crear(conexion, {
+    ...base,
+    cantidad: resultado.cantidad_movimiento,
+    costo_unitario: resultado.costo_unitario,
+    saldo: resultado.cantidad,
+    costo_promedio: resultado.costo_promedio,
+    created_by: usuarioId,
+  });
+  await itemsRepositorio.fijarSaldo(conexion, item.id, resultado, usuarioId);
+  if (prestamo) {
+    await movimientosRepositorio.sumarDevuelto(
+      conexion,
+      prestamo.id,
+      resultado.cantidad_movimiento
+    );
+  }
+  return { movimientoId: id, antes: item, despues: resultado };
+}
 
+// Después de confirmar la transacción: auditoría y aviso de stock mínimo.
+async function despuesDeMover(pool, { movimientoId, antes, despues }, usuarioId) {
   const movimiento = await movimientosRepositorio.obtenerPorId(pool, movimientoId);
   await auditoria.registrar(pool, {
     tabla: TABLA_MOVIMIENTOS,
@@ -232,16 +242,42 @@ async function registrarMovimiento(pool, itemId, datos, usuarioId) {
   if (cruzaMinimo(antes.cantidad, despues.cantidad, antes.stock_minimo)) {
     await avisarStockMinimo(pool, antes, despues.cantidad);
   }
+  return movimiento;
+}
+
+/**
+ * Registra un movimiento. En una transacción con el ítem bloqueado (FOR UPDATE):
+ * dos salidas a la vez no dejan el stock en negativo.
+ * datos: { tipo, cantidad, costo_unitario?, fecha?, proyecto_id?, entregado_a_id?,
+ *          entregado_a?, prestamo_id?, devolucion_prevista?, observaciones? }
+ */
+async function registrarMovimiento(pool, itemId, datos, usuarioId) {
+  const previo = await obtenerItem(pool, itemId);
+  await exigirPermisoDeTipo(pool, usuarioId, previo.tipo);
+  const base = await prepararMovimiento(pool, previo, datos);
+  const hecho = await enTransaccion(pool, (conexion) =>
+    moverEnConexion(conexion, itemId, base, datos, usuarioId)
+  );
+  const movimiento = await despuesDeMover(pool, hecho, usuarioId);
   return { movimiento, item: await obtenerItem(pool, itemId) };
 }
 
 // --------------------------------------------------------------------- ítems
 
 // Crea el ítem; si trae cantidad inicial, queda como la primera entrada del kardex.
+// El Coordinador de Compras también crea ítems (el material nuevo de una
+// requisición, Fase 2b), pero sin cantidad inicial: los movimientos son de almacén.
 async function crearItem(pool, datos, usuarioId) {
-  await exigirPermisoDeTipo(pool, usuarioId, datos.tipo);
-  await exigirCodigoLibre(pool, datos.codigo);
   const { cantidad_inicial: cantidadInicial, costo_inicial: costoInicial, ...campos } = datos;
+  if (cantidadInicial > 0) {
+    await exigirPermisoDeTipo(pool, usuarioId, datos.tipo);
+  } else {
+    await exigirAlgunPermiso(pool, usuarioId, [
+      ...clavesDeTipo(datos.tipo),
+      "crear_item_inventario",
+    ]);
+  }
+  await exigirCodigoLibre(pool, datos.codigo);
 
   const id = await itemsRepositorio.crear(pool, { ...campos, created_by: usuarioId });
   const creado = await itemsRepositorio.obtenerPorId(pool, id);
@@ -340,11 +376,13 @@ async function listarPrestamos(pool, { pagina, tamanoPagina, q, vencidos }) {
   });
 }
 
-async function consumidoDeProyecto(pool, proyectoId) {
-  return movimientosRepositorio.consumidoDeProyecto(pool, proyectoId);
-}
-
 module.exports = {
+  AVISAR_ALMACEN,
+  avisarACargos,
+  exigirPermisoDeTipo,
+  prepararMovimiento,
+  moverEnConexion,
+  despuesDeMover,
   crearItem,
   obtenerItem,
   actualizarItem,
@@ -353,5 +391,4 @@ module.exports = {
   registrarMovimiento,
   listarMovimientos,
   listarPrestamos,
-  consumidoDeProyecto,
 };

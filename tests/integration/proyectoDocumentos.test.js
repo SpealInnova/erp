@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { crearItemInventario, crearLineaRequisicion, borrarCompras } = require("../helpers/compras");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -101,6 +102,13 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
         [`REQ-DOC-${sufijo}`, ids.proyecto, ids.usuario]
       )
     ).insertId;
+    // Línea de requisición con código (Fase 2b) para la OC que se crea por el API.
+    ids.itemInventario = await crearItemInventario(pool, { descripcion: "Válvulas" });
+    ids.lineaValvulas = await crearLineaRequisicion(pool, ids.requisicion, {
+      inventario_item_id: ids.itemInventario,
+      descripcion: "Válvulas",
+      cantidad: 2,
+    });
     // OC ya pagada (registro directo) para el total pagado
     ids.ocPagada = (
       await q(
@@ -153,12 +161,7 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
     );
     await q("DELETE FROM actas_entrega_equipos WHERE proyecto_id = ?", [ids.proyecto]);
     await q("DELETE FROM reportes_servicio_tecnico WHERE equipo_numero_serie = ?", [serie]);
-    await q(
-      "DELETE oci FROM orden_compra_items oci JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id WHERE oc.requisicion_id = ?",
-      [ids.requisicion]
-    );
-    await q("DELETE FROM ordenes_compra WHERE requisicion_id = ?", [ids.requisicion]);
-    await q("DELETE FROM requisiciones WHERE id = ?", [ids.requisicion]);
+    await borrarCompras(pool, [ids.requisicion], [ids.itemInventario]);
     await q("DELETE FROM proveedores WHERE id = ?", [ids.proveedor]);
     await q("DELETE FROM equipos WHERE expediente_id = ?", [ids.expediente]);
     await q("DELETE FROM expedientes_diseno WHERE id = ?", [ids.expediente]);
@@ -184,7 +187,7 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
       .send({
         requisicion_id: ids.requisicion,
         proveedor_id: ids.proveedor,
-        items: [{ descripcion: "Válvulas", cantidad: 2, precio_unitario: 300 }],
+        items: [{ requisicion_item_id: ids.lineaValvulas, cantidad: 2, precio_unitario: 300 }],
       });
     expect(oc.status).toBe(201);
     ids.ocNueva = oc.body.orden;
@@ -219,9 +222,10 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
     expect(documentos.expedientes.map((e) => e.numero_serie)).toEqual([serie]);
     expect(documentos.requisiciones.map((x) => x.id)).toEqual([ids.requisicion]);
     expect(documentos.ordenes_compra).toHaveLength(2);
+    // Fase 2b: la OC nueva, pendiente de aprobar, no cuenta en lo comprometido.
     expect(documentos.resumen).toEqual({
       valor_cotizado: 1000,
-      comprometido_oc: 1000,
+      comprometido_oc: 400,
       pagado_oc: 400,
     });
 

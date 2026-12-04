@@ -1,9 +1,11 @@
 const ordenesCompraServicio = require("../servicios/ordenesCompra");
+const recepcionesOc = require("../servicios/recepcionesOc");
 const {
   crearOrdenCompraSchema,
   actualizarOrdenCompraSchema,
   cambiarEstadoSchema,
   listarOrdenesCompraQuerySchema,
+  recibirSchema,
 } = require("../validaciones/ordenesCompraSchemas");
 const { conMotivo } = require("../validaciones/versionesSchemas");
 
@@ -27,7 +29,7 @@ function crearOrdenesCompraControlador(pool) {
 
   async function obtener(req, res) {
     const id = Number(req.params.id);
-    const orden = await ordenesCompraServicio.obtenerConItems(pool, id);
+    const orden = await ordenesCompraServicio.obtenerDetalle(pool, id);
     res.status(200).json({ orden });
   }
 
@@ -73,7 +75,15 @@ function crearOrdenesCompraControlador(pool) {
     res.status(200).json({ orden });
   }
 
-  return { crear, listar, obtener, actualizar, cambiarEstado, eliminar, crearVersion };
+  // Recepción en almacén (Fase 2b): la exige el permiso de almacén en el servicio.
+  async function recibir(req, res) {
+    const id = Number(req.params.id);
+    const datos = recibirSchema.parse(req.body);
+    const resultado = await recepcionesOc.recibir(pool, id, datos, req.usuario.id);
+    res.status(201).json(resultado);
+  }
+
+  return { crear, listar, obtener, actualizar, cambiarEstado, eliminar, crearVersion, recibir };
 }
 
 module.exports = { crearOrdenesCompraControlador };

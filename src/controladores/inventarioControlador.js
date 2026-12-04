@@ -1,4 +1,7 @@
 const inventario = require("../servicios/inventario");
+const ordenesCompra = require("../servicios/ordenesCompra");
+const requisiciones = require("../servicios/requisiciones");
+const { esquemaListado } = require("../validaciones/listados");
 const {
   crearItemSchema,
   actualizarItemSchema,
@@ -82,6 +85,30 @@ function crearInventarioControlador(pool) {
     });
   }
 
+  // Colas de trabajo de almacén (Fase 2b): OC aprobadas por recibir y
+  // requisiciones con algo por entregar.
+  async function porRecibir(req, res) {
+    const query = esquemaListado().parse(req.query);
+    const { filas, total } = await ordenesCompra.listarPorRecibir(pool, query);
+    res.status(200).json({
+      ordenes: filas,
+      total,
+      pagina: query.pagina,
+      tamanoPagina: query.tamanoPagina,
+    });
+  }
+
+  async function porEntregar(req, res) {
+    const query = esquemaListado().parse(req.query);
+    const { filas, total } = await requisiciones.listarPorEntregar(pool, query);
+    res.status(200).json({
+      requisiciones: filas,
+      total,
+      pagina: query.pagina,
+      tamanoPagina: query.tamanoPagina,
+    });
+  }
+
   // Listas de ubicación del formato, para los selectores.
   function ubicaciones(req, res) {
     res.status(200).json({ areas: AREAS, bloques: BLOQUES, niveles: NIVELES });
@@ -96,6 +123,8 @@ function crearInventarioControlador(pool) {
     registrarMovimiento,
     listarMovimientos,
     listarPrestamos,
+    porRecibir,
+    porEntregar,
     ubicaciones,
   };
 }

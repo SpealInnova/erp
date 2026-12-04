@@ -219,7 +219,8 @@ ${cliente}`;
   }
 
   function celdaPresupuesto(p) {
-    const gastado = Number(p.gasto_real) || 0;
+    // Costo real antes de IVA (consumido de almacén + compras directas, Fase 2b).
+    const gastado = Number(p.costo_real) || 0;
     const sinDefinir = p.presupuesto_estimado === null || p.presupuesto_estimado === undefined;
     const estimado = Number(p.presupuesto_estimado) || 0;
     const c = celda("pcard-presupuesto");
@@ -228,10 +229,10 @@ ${cliente}`;
         crear("div", "pcard-dato", gastado ? pesosCortos(gastado) : "—"),
         crear("div", "pcard-nota", "Sin presupuesto")
       );
-      c.title = `Gastado vía OC: ${pesosCompletos(gastado)}. Presupuesto sin definir.`;
+      c.title = `Costo real: ${pesosCompletos(gastado)}. Presupuesto sin definir.`;
       return c;
     }
-    c.title = `Gastado vía OC: ${pesosCompletos(gastado)} de ${pesosCompletos(estimado)}`;
+    c.title = `Costo real: ${pesosCompletos(gastado)} de ${pesosCompletos(estimado)}`;
     c.append(crear("div", "pcard-dato", pesosCortos(gastado)));
     if (gastado > estimado) {
       c.append(pill(`Excedido ${pesosCortos(gastado - estimado)}`, "crit"));

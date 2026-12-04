@@ -4,6 +4,7 @@ const { esConforme } = require("../dominio/liberacionExpediente");
 const { ESTADOS: ESTADOS_EXPEDIENTE } = require("../dominio/estadoExpedienteDiseno");
 const { ESTADOS: ESTADOS_OC } = require("../dominio/estadoOrdenCompra");
 const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
+const { subtotalSql, totalSql } = require("./valorOrdenCompra");
 
 const ESTADO_COTIZACION_ACEPTADA = ESTADOS_COTIZACION.ACEPTADA;
 
@@ -56,7 +57,8 @@ async function listarOrdenesCompra(pool, proyectoId) {
     `SELECT oc.id, oc.numero_oc, oc.estado, pr.razon_social AS proveedor,
             r.id AS requisicion_id, r.numero_requisicion,
             DATE_FORMAT(oc.created_at, '%Y-%m-%d') AS creada,
-            COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS valor
+            COALESCE(SUM(${totalSql("oci")}), 0) AS valor,
+            COALESCE(SUM(${subtotalSql("oci")}), 0) AS subtotal
      FROM ordenes_compra oc
      JOIN requisiciones r ON r.id = oc.requisicion_id AND r.deleted_at IS NULL
      JOIN proveedores pr ON pr.id = oc.proveedor_id
@@ -66,7 +68,7 @@ async function listarOrdenesCompra(pool, proyectoId) {
      ORDER BY oc.created_at, oc.id`,
     [proyectoId]
   );
-  return filas.map((f) => ({ ...f, valor: Number(f.valor) }));
+  return filas.map((f) => ({ ...f, valor: Number(f.valor), subtotal: Number(f.subtotal) }));
 }
 
 // Reportes del proyecto y también los de sus equipos registrados en otro

@@ -42,6 +42,51 @@ async function listar(pool, { limite, offset, q, estado }) {
   });
 }
 
+// Bloquea la requisición mientras se crea o edita una OC suya o se entrega:
+// dos OC a la vez no pasan lo pedido (Fase 2b).
+async function bloquear(conexion, id) {
+  const [filas] = await conexion.query(
+    "SELECT * FROM requisiciones WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+    [id]
+  );
+  return filas[0] || null;
+}
+
+// Líneas con código que faltan por entregar al proyecto: las de una requisición
+// desde almacén, y las compradas que ya llegaron (recibido > entregado).
+const ENTREGADO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
+     WHERE m.requisicion_item_id = ri.id AND m.tipo = 'salida')`;
+const RECIBIDO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
+     JOIN orden_compra_items oci ON oci.id = m.orden_compra_item_id
+     WHERE oci.requisicion_item_id = ri.id AND m.tipo = 'entrada')`;
+const LINEA_POR_ENTREGAR = `ri.inventario_item_id IS NOT NULL AND ri.cantidad > ${ENTREGADO}
+  AND (r.procedencia = 'almacen' OR ${RECIBIDO} > ${ENTREGADO})`;
+
+// Requisiciones de proyecto con algo por entregar (pestaña "Por entregar" de Almacén).
+async function listarPorEntregar(pool, { limite, offset, q }) {
+  return listarPaginado(pool, {
+    columnas: `r.id, r.numero_requisicion, r.procedencia, r.estado,
+      DATE_FORMAT(r.created_at, '%Y-%m-%d') AS creada, p.id AS proyecto_id, p.codigo_pry,
+      p.nombre_proyecto, u.nombre AS solicitante_nombre,
+      (SELECT COUNT(*) FROM requisicion_items ri WHERE ri.requisicion_id = r.id
+         AND ${LINEA_POR_ENTREGAR}) AS lineas_por_entregar`,
+    desde: `FROM requisiciones r
+       JOIN proyectos p ON p.id = r.proyecto_id
+       LEFT JOIN usuarios u ON u.id = r.solicitante_id`,
+    condiciones: [
+      "r.deleted_at IS NULL",
+      "r.estado <> 'cerrada'",
+      `EXISTS (SELECT 1 FROM requisicion_items ri WHERE ri.requisicion_id = r.id
+         AND ${LINEA_POR_ENTREGAR})`,
+    ],
+    q,
+    buscarEn: ["r.numero_requisicion", "p.codigo_pry", "p.nombre_proyecto"],
+    orden: "r.id",
+    limite,
+    offset,
+  });
+}
+
 async function actualizar(pool, id, datos) {
   const campos = Object.keys(datos);
   if (campos.length === 0) {
@@ -61,6 +106,8 @@ async function softDelete(pool, id) {
 }
 
 module.exports = {
+  bloquear,
+  listarPorEntregar,
   buscarPorNumero,
   crear,
   obtenerPorId,

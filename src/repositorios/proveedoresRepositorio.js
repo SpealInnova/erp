@@ -1,4 +1,5 @@
 const { listarPaginado } = require("./consultaListado");
+const { totalSql } = require("./valorOrdenCompra");
 
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
@@ -56,7 +57,7 @@ async function obtenerPorId(pool, id) {
 const DE_SUS_OC = "FROM ordenes_compra oc WHERE oc.proveedor_id = p.id AND oc.deleted_at IS NULL";
 const COLUMNAS_TARJETA = [
   `(SELECT COUNT(*) ${DE_SUS_OC}) AS oc_total`,
-  `(SELECT COALESCE(SUM(i.cantidad * i.precio_unitario), 0)
+  `(SELECT COALESCE(SUM(${totalSql("i")}), 0)
       FROM orden_compra_items i JOIN ordenes_compra oc ON oc.id = i.orden_compra_id
      WHERE oc.proveedor_id = p.id AND oc.deleted_at IS NULL) AS oc_valor`,
   `(SELECT oc.id ${DE_SUS_OC} ORDER BY oc.id DESC LIMIT 1) AS ultima_oc_id`,
