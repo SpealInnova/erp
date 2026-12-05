@@ -2,6 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo, responderProximoDialogo } = require("./helpers");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
+const { crearPool } = require("../../src/config/db");
 
 // Lista de materiales (Fase 2c): BOM con un ítem del inventario y un material
 // nuevo → expediente liberado (API) → requisición desde la BOM con un extra
@@ -161,4 +162,53 @@ test("BOM del expediente, requisición desde la BOM y cambio de diseño", async 
   await bom.getByRole("button", { name: `Quitar ${codigo} Tamiz E2E` }).click();
   await quitarConfirmado;
   await expect(bom.getByText(/ya se pidieron 150 kg en requisiciones/)).toBeVisible();
+});
+
+// Datos de antes de la 2b: una requisición cuyo proyecto quedó eliminado (hoy no
+// se puede eliminar un proyecto con documentos). Se abre sin consultar su BOM (404).
+test("requisición de un proyecto eliminado se abre sin pedir su BOM", async ({ page }) => {
+  const sufijo = Date.now().toString().slice(-8);
+  await iniciarSesionComo(page, USUARIO_PRINCIPAL, PASSWORD);
+  const token = await page.evaluate(() => sessionStorage.getItem("erp_token"));
+  const encabezados = { Authorization: `Bearer ${token}` };
+  const crear = async (ruta, data) => {
+    const r = await page.request.post(ruta, { headers: encabezados, data });
+    expect(r.status(), `${ruta}: ${await r.text()}`).toBe(201);
+    return r.json();
+  };
+  const perfil = await (await page.request.get("/auth/perfil", { headers: encabezados })).json();
+  const { cliente } = await crear("/clientes", {
+    nombre_razon_social: `E2E BOM Eliminado ${sufijo}`,
+    tipo_identificacion: "NIT",
+    numero_identificacion: `E2E-BOMX-${sufijo}`,
+    ...DATOS_CLIENTE,
+  });
+  const { proyecto } = await crear("/proyectos", {
+    cliente_id: cliente.id,
+    responsable_id: perfil.usuario.id,
+    nombre_proyecto: `E2E BOM Eliminado ${sufijo}`,
+  });
+  const { requisicion } = await crear("/requisiciones", {
+    numero_requisicion: `E2E-BOMX-${sufijo}`,
+    proyecto_id: proyecto.id,
+    procedencia: "nacional",
+    items: [{ descripcion: "Material E2E", cantidad: 1, unidad: "und" }],
+  });
+  const pool = crearPool();
+  try {
+    await pool.query("UPDATE proyectos SET deleted_at = NOW() WHERE id = ?", [proyecto.id]);
+  } finally {
+    await pool.end();
+  }
+
+  const fallas = [];
+  page.on("response", (r) => {
+    if (r.status() >= 400) fallas.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
+  await page.goto(`/inicio#/requisiciones/${requisicion.id}`);
+  await expect(
+    page.getByRole("heading", { name: `Requisición ${requisicion.numero_requisicion}` })
+  ).toBeVisible();
+  await expect(page.locator(".tabla-items tbody tr")).toHaveCount(1);
+  expect(fallas).toEqual([]);
 });

@@ -565,7 +565,8 @@ async function vistaRequisicionForm(id) {
 
   async function cargarBom(proyectoId) {
     bomProyecto = [];
-    if (proyectoId) {
+    // Un proyecto eliminado no sale en el selector y no tiene BOM que consultar (404).
+    if (proyectoId && proyectos.some((p) => Number(p.id) === Number(proyectoId))) {
       const r = await api("GET", `/proyectos/${proyectoId}/bom`);
       if (r.status === 200) bomProyecto = r.cuerpo.lineas;
     }

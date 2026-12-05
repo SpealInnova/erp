@@ -82,4 +82,37 @@ describe("tiempos de los procesos", () => {
     );
     expect(medida).toMatchObject({ finalizada: false, plan: 4, real: null, vencida: false });
   });
+
+  test("de noche en Colombia (ya es mañana en UTC) cuenta en días de Colombia", () => {
+    // 19 nov a las 20:00 en Colombia = 20 nov a la 01:00 UTC
+    const noche = new Date(Date.UTC(2026, 10, 20, 1, 0, 0));
+    const abierta = medir({ estado: "pendiente", fecha_inicio: dia(13, 0) }, [], noche);
+    expect(abierta.real).toBe(7); // del 13 al 19
+    // iniciada el 18 a las 20:00 de Colombia (19 nov 01:00 UTC): lleva el 18 y el 19
+    const iniciada = medir(
+      {
+        estado: "pendiente",
+        fecha_inicio: dia(18, 0),
+        iniciada_en: new Date(Date.UTC(2026, 10, 19, 1, 0, 0)),
+      },
+      [],
+      noche
+    );
+    expect(iniciada).toMatchObject({ real: 2, retraso_inicio: 0 });
+    // la fase abierta desde el 10 lleva 10 días (no 11)
+    const [tramo] = tramosDeFase(
+      [
+        {
+          proyecto_id: 3,
+          codigo_pry: "PRY-3",
+          nombre_proyecto: "Tres",
+          estado_proyecto: "diseno",
+          estado_nuevo: "diseno",
+          created_at: dia(10),
+        },
+      ],
+      noche
+    );
+    expect(tramo.dias).toBe(10);
+  });
 });
