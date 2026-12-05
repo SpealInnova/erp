@@ -10,13 +10,16 @@ async function insertarMuchos(pool, requisicionId, items) {
     requisicionId,
     item.inventario_item_id || null,
     item.no_inventariable ? 1 : 0,
+    item.bom_item_id || null,
     item.descripcion,
     item.cantidad,
     item.unidad,
+    item.motivo_fuera_bom || null,
   ]);
   await pool.query(
     `INSERT INTO requisicion_items
-       (requisicion_id, inventario_item_id, no_inventariable, descripcion, cantidad, unidad)
+       (requisicion_id, inventario_item_id, no_inventariable, bom_item_id, descripcion, cantidad,
+        unidad, motivo_fuera_bom)
      VALUES ?`,
     [valores]
   );
@@ -33,9 +36,10 @@ const RECIBIDO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimient
 const ENTREGADO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
      WHERE m.requisicion_item_id = ri.id AND m.tipo = 'salida')`;
 
+// bom_expediente: el expediente de la línea de la BOM de donde viene (Fase 2c).
 const COLUMNAS = `ri.*, ii.codigo, ii.tipo AS tipo_item, ii.cantidad AS en_almacen,
   ii.deleted_at AS item_eliminado, ${COMPRADO} AS comprado, ${RECIBIDO} AS recibido,
-  ${ENTREGADO} AS entregado`;
+  ${ENTREGADO} AS entregado, be.codigo_expediente AS bom_expediente`;
 
 const aNumeros = (f) => ({
   ...f,
@@ -50,6 +54,8 @@ async function listarPorRequisicion(pool, requisicionId, { excluirOrdenId = 0 } 
   const [filas] = await pool.query(
     `SELECT ${COLUMNAS} FROM requisicion_items ri
      LEFT JOIN inventario_items ii ON ii.id = ri.inventario_item_id
+     LEFT JOIN bom_items b ON b.id = ri.bom_item_id
+     LEFT JOIN expedientes_diseno be ON be.id = b.expediente_id
      WHERE ri.requisicion_id = ? ORDER BY ri.id`,
     [excluirOrdenId, requisicionId]
   );

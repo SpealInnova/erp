@@ -1152,3 +1152,72 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
     bottom: auto;
   }
 }
+
+/* Lista de materiales (BOM) del expediente (Fase 2c) */
+.seccion-bom .bom-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.seccion-bom .bom-cabecera h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.seccion-bom .bom-cabecera .boton {
+  margin-left: auto;
+}
+
+.seccion-bom .bom-form {
+  margin-top: 16px;
+}
+
+.seccion-bom .bom-form h4 {
+  margin: 0 0 8px;
+}
+
+.seccion-bom .bom-material {
+  display: grid;
+  gap: 8px;
+}
+
+.tabla-items.tabla-bom {
+  min-width: 760px;
+}
+
+.tabla-items.tabla-bom th.col-acciones-bom {
+  width: 188px;
+}
+
+.tabla-bom .bom-notas {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+/* Requisición: líneas de la BOM y motivo de lo que está fuera de ella (Fase 2c) */
+.controles-bom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.controles-bom p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.controles-bom select {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.tabla-lineas .motivo-fuera-bom {
+  width: 100%;
+  margin-top: 6px;
+}

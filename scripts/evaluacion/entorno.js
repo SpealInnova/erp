@@ -83,12 +83,13 @@ async function iniciarServidor() {
 }
 
 // Cliente de la API que registra cada petición: paso, tiempo y campos que se digitan.
-async function crearClienteApi(base) {
+// Entra con el usuario de la evaluación, salvo que se den otras credenciales (datos ficticios).
+async function crearClienteApi(base, credenciales = USUARIO) {
   const pasos = [];
   const entrada = await fetch(`${base}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ correo: USUARIO.correo, password: USUARIO.password }),
+    body: JSON.stringify({ correo: credenciales.correo, password: credenciales.password }),
   });
   if (!entrada.ok) throw new Error(`No se pudo entrar: ${entrada.status}`);
   const { token, usuario } = await entrada.json();
@@ -139,6 +140,7 @@ async function crearClienteApi(base) {
     post: (ruta, cuerpo, paso) => pedir("POST", ruta, cuerpo, { paso }),
     put: (ruta, cuerpo, paso) => pedir("PUT", ruta, cuerpo, { paso }),
     patch: (ruta, cuerpo, paso) => pedir("PATCH", ruta, cuerpo, { paso }),
+    del: (ruta, cuerpo, paso) => pedir("DELETE", ruta, cuerpo, { paso }),
     subir: (ruta, formulario, paso) => pedir("POST", ruta, undefined, { paso, formulario }),
   };
 }

@@ -19,6 +19,7 @@ const { crearOrdenesCompraRutas } = require("./rutas/ordenesCompraRutas");
 const { crearExpedientesDisenoRutas } = require("./rutas/expedientesDisenoRutas");
 const { crearRequisitosEntradaRutas } = require("./rutas/requisitosEntradaRutas");
 const { crearSalidasDisenoRutas } = require("./rutas/salidasDisenoRutas");
+const { crearBomExpedienteRutas, crearBomProyectoRutas } = require("./rutas/bomRutas");
 const { crearVerificacionesRutas } = require("./rutas/verificacionesRutas");
 const { crearValidacionesRutas } = require("./rutas/validacionesRutas");
 const { crearRevisionesDisenoRutas } = require("./rutas/revisionesDisenoRutas");
@@ -104,6 +105,7 @@ function crearApp() {
   );
   app.use("/proyectos/:proyectoId/documentos", requireAuth, crearProyectoDocumentosRutas(pool));
   app.use("/proyectos/:proyectoId/resumen-etapas", requireAuth, crearResumenEtapasRutas(pool));
+  app.use("/proyectos/:proyectoId/bom", requireAuth, crearBomProyectoRutas(pool));
   app.use("/cotizaciones", requireAuth, crearCotizacionesRutas(pool));
   app.use("/proveedores", requireAuth, crearProveedoresRutas(pool));
   app.use("/requisiciones", requireAuth, crearRequisicionesRutas(pool));
@@ -119,6 +121,7 @@ function crearApp() {
     requireAuth,
     crearSalidasDisenoRutas(pool)
   );
+  app.use("/expedientes-diseno/:expedienteId/bom", requireAuth, crearBomExpedienteRutas(pool));
   app.use(
     "/expedientes-diseno/:expedienteId/verificaciones",
     requireAuth,

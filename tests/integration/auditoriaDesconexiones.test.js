@@ -57,6 +57,8 @@ describe("auditor de desconexiones", () => {
     pryF5: `PRY-F5-${s}`,
     reqF5: `REQ-F5-${s}`,
     pryF6: `PRY-F6-${s}`,
+    pryF7: `PRY-F7-${s}`,
+    expF7: `EXP-F7-${s}`,
   };
 
   beforeAll(async () => {
@@ -129,13 +131,21 @@ describe("auditor de desconexiones", () => {
       descripcion: "Válvula de alivio",
       unidad: "und",
     });
-    const lineaConCodigo = (requisicionId) =>
+    // extra.bom_item_id: la línea viene de la BOM del expediente (Fase 2c).
+    const lineaConCodigo = (requisicionId, extra = {}) =>
       insertar("requisicion_items", {
         requisicion_id: requisicionId,
         inventario_item_id: itemInventario,
         descripcion: "Válvula de alivio",
         cantidad: 1,
         unidad: "und",
+        ...extra,
+      });
+    const lineaBom = (expedienteId, cantidad = 1) =>
+      insertar("bom_items", {
+        expediente_id: expedienteId,
+        inventario_item_id: itemInventario,
+        cantidad,
       });
     // extra.linea: enlace y código de la línea de la OC; extra.oc: datos de la OC.
     const orden = async (numero, requisicionId, estado, descripcion, precio, extra = {}) => {
@@ -209,6 +219,7 @@ describe("auditor de desconexiones", () => {
       estado_liberacion: "aprobado",
     });
     await liberadoEl(expS, dias(-2));
+    const bomS = await lineaBom(expS);
     await insertar("requisitos_entrada", { expediente_id: expS, requisito: "Caudal mínimo" });
     await insertar("verificaciones", {
       expediente_id: expS,
@@ -228,7 +239,7 @@ describe("auditor de desconexiones", () => {
     const reqS = await requisicion(C.reqS, pryS, { created_at: dias(-1), estado: "convertida_oc" });
     await orden(C.ocS, reqS, "aprobada_pte_pago", "Válvula de alivio", 5000, {
       linea: {
-        requisicion_item_id: await lineaConCodigo(reqS),
+        requisicion_item_id: await lineaConCodigo(reqS, { bom_item_id: bomS }),
         inventario_item_id: itemInventario,
       },
     });
@@ -367,6 +378,11 @@ describe("auditor de desconexiones", () => {
       },
     });
 
+    // F7: en Producción con la BOM liberada sin pedir (D3.d)
+    const pryF7 = await proyecto(C.pryF7, { estado: "produccion" });
+    const expF7 = await expediente(C.expF7, pryF7, { estado_liberacion: "aprobado" });
+    await lineaBom(expF7, 2);
+
     // F5: requisición viva de un proyecto eliminado; F6: proyecto de un cliente eliminado
     const pryF5 = await proyecto(C.pryF5, { estado: "planeacion" });
     await requisicion(C.reqF5, pryF5);
@@ -404,6 +420,8 @@ describe("auditor de desconexiones", () => {
     ["D2.c", "ocF2a"],
     ["D3.a", "reqF2"],
     ["D3.b", "reqF4"],
+    ["D3.c", "reqF2"],
+    ["D3.d", "pryF7"],
     ["D4.a", "ocF2a"],
     ["D4.b", "reqF3"],
     ["D4.c", "reqF2"],
@@ -462,10 +480,10 @@ describe("auditor de desconexiones", () => {
   });
 
   test("los indicadores estructurales cuentan todo y no suman casos", () => {
-    const d3 = medicion.desconexiones.find((d) => d.clave === "D3");
-    expect(indicador("D3.c").estructural).toBe(true);
-    expect(d3.casos).toBe(
-      d3.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
+    const d9 = medicion.desconexiones.find((d) => d.clave === "D9");
+    expect(indicador("D9.c").estructural).toBe(true);
+    expect(d9.casos).toBe(
+      d9.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
     );
     expect(medicion.registros.proyectos).toBeGreaterThan(0);
   });

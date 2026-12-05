@@ -17,7 +17,8 @@ vacía en cada corrida). Llevan conteos y códigos
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
 | `npm run volumen [-- --proyectos N]` | solo `erp_eval` local | Repite el escenario N veces (50 por omisión) |
-| `npm run rendimiento [-- --veces N]` | solo `erp_eval` local | p50/p95 de listas y tableros (20 por omisión) |
+| `npm run rendimiento [-- --veces N]` | solo `erp_eval` local | p50/p95 de listas, tableros y la BOM (20 por omisión) |
+| `npm run datos-ficticios -- local\|staging [--borrar]` | `erp_eval` o `erp-test.speal-pad.com` | Carga (o quita) los datos ficticios de la BOM (Fase 2c) |
 
 ### Auditor (`scripts/auditar-desconexiones.js`)
 
@@ -62,12 +63,14 @@ vacía en cada corrida). Llevan conteos y códigos
   - cuántas veces se escribe o se elige el mismo dato: producto, seriales, materiales, cantidades,
     cliente y proyecto;
   - lo que hoy no se puede registrar.
-- **Desconexiones provocadas:** el escenario provoca cinco a propósito (D1.a, D2.c, D4.c, D6.b y
-  D10.a). Si el auditor no encuentra alguna, el script sale con código 1.
+- **Desconexiones provocadas:** el escenario provoca seis a propósito (D1.a, D2.c, D3.c, D4.c, D6.b
+  y D10.a). Si el auditor no encuentra alguna, el script sale con código 1.
 - **Acciones prevenidas (desde la 2b):** el escenario intenta tres cosas que antes se podían y
   comprueba que el ERP las rechaza: OC sin enlace a la requisición (antes D4.a, 400), OC que pasa
   lo pedido (D4.c, 409) y recibir una OC sin aprobar (D5.a, 409). Si alguna no se rechaza, o el
-  costo real no cuadra con consumido + compras directas, sale con código 1.
+  costo real no cuadra con consumido + compras directas, sale con código 1. Desde la 2c intenta
+  tres más: una requisición que pasa la BOM (409), cambiar la BOM liberada sin cambio de diseño
+  (409) y un material fuera de la BOM sin motivo (400).
 - **Al repetir el escenario:** desde la segunda corrida aparece D6.a, porque cada unidad del mismo
   modelo abre otro expediente.
 
@@ -80,7 +83,7 @@ cuentan todos los registros y no suman al total de casos.
 |---|---|
 | D1 Cotización y proyecto | a. Aceptadas sin proyecto · b. En marcha sin cotización · c. En marcha sin presupuesto · d. Presupuesto distinto del valor cotizado, con y sin IVA |
 | D2 Producto en texto libre | a. Producto del expediente que no está en la cotización · b. Equipo entregado que no nombra el producto · c. Requisiciones y OC con líneas sin código (sin contar servicios) |
-| D3 BOM y requisiciones | a. Requisición sin expediente liberado · b. Requisición creada antes de liberar · c. [E] Requisición sin enlace a la BOM |
+| D3 BOM y requisiciones | a. Requisición sin expediente liberado · b. Requisición creada antes de liberar · c. Requisición de proyecto con materiales fuera de la BOM, con o sin motivo (estructural hasta la 2b) · d. Proyecto en Producción o después con líneas de la BOM por pedir |
 | D4 Requisición, OC y recepción | a. OC con líneas sin enlace a su requisición (sin contar cargos adicionales) · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. OC aprobada hace más de 30 días con líneas por recibir |
 | D5 Costos (costo real) | a. Costo con OC sin aprobar (0 desde la 2b) · b. Costo real mayor al presupuesto · c. Costo real sin presupuesto |
 | D6 Modelo y unidad | a. Expediente que repite un modelo · b. Equipo sin expediente · c. Expediente liberado sin serial |
@@ -194,6 +197,56 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   - revisión de sitio en local: 61 de 61 pantallas OK (se agregaron "Por recibir" y "Por
     entregar").
 
+## Fase 2c: BOM con ítems
+
+- **La lista de materiales del expediente** (migraciones 072 y 073):
+  - cada línea es un ítem del inventario o un material nuevo (sin código: lo toma cuando la OC le
+    pone el código a su línea de requisición); cantidad por equipo; lo pedido y lo que falta por
+    pedir salen de las requisiciones ligadas;
+  - con el expediente pendiente se edita libremente; liberado, solo con un cambio de diseño
+    aprobado del mismo expediente, sin bajar de lo pedido ni quitar lo pedido (409). La pantalla
+    está en el paso Salidas del expediente.
+- **Requisición desde la BOM:** sus líneas llegan hasta lo que falta por pedir (409), solo de
+  expedientes liberados del mismo proyecto. Se crea y edita con las líneas de la BOM bloqueadas
+  (`FOR UPDATE`): dos requisiciones a la vez no pasan la BOM. En un proyecto con BOM, un material
+  fuera de ella lleva motivo (400); los servicios no.
+- **Auditor:** D3.c deja de ser estructural (requisiciones con materiales fuera de la BOM, con o
+  sin motivo) y se agrega D3.d (proyectos en Producción o después con líneas por pedir).
+- **Datos ficticios** (`npm run datos-ficticios`, `scripts/datos-ficticios/`): 80 ítems `FIC-…`
+  (44 con existencias) y un cliente "[Ficticio] Hospital de pruebas BOM" con 4 proyectos y su
+  expediente: generador de oxígeno PSA 10 Nm³/h (liberado, con un cambio de diseño aprobado),
+  PSA 30 Nm³/h (liberado con restricciones), generador de nitrógeno PSA 20 Nm³/h y analizador de
+  oxígeno (pendientes). 81 líneas de BOM, 10 de ellas materiales nuevos.
+  - Sin correos ni avisos a otras personas: todo responsable es el usuario que carga y los
+    proyectos quedan en Prospecto (cambiar de fase envía correo).
+  - No duplica: si los proyectos ficticios existen, no carga. `--borrar` los quita (BOM,
+    expedientes, proyectos, cliente e ítems); lo que el equipo usó (requisiciones de esos proyectos,
+    ítems con movimientos o en una requisición o BOM) se informa y no se toca.
+  - `staging` solo apunta a `https://erp-test.speal-pad.com` y entra con una cuenta admin de
+    `~/.erp-datos-ficticios.env` (`DATOS_CORREO`, `DATOS_PASSWORD`). Excepción autorizada por el
+    usuario el 2026-12-04, solo para estos datos.
+- **Medición (2026-12-04, `erp_eval`):**
+  - escenario: aparecen las 6 provocadas y se rechazan las 6 prevenidas; el compresor toma en la
+    BOM el código que le pone la OC. 65 peticiones, 204 campos digitados y 99 elegidos (la 2b: 60,
+    193 y 94): la BOM se escribe una vez (5 peticiones, 13 campos) y la requisición baja de 17 a 15
+    campos digitados;
+  - "Materiales de la BOM" baja de 7 a 6 veces. Quedan dos: el compresor y el tablero se escriben
+    en la BOM como materiales nuevos y otra vez cuando Compras crea su ítem;
+  - "Ligar la lista de materiales (BOM) del expediente con la requisición" sale de lo no
+    soportado;
+  - datos ficticios: cargar, volver a cargar (no duplica), borrar y cargar otra vez, sin errores;
+    `--borrar` deja lo que una requisición de prueba usaba;
+  - rendimiento (p50, 60 peticiones por ruta, 68 proyectos): `/expedientes-diseno/:id/bom` 3 ms,
+    `/proyectos/:id/bom` 3 ms, `/requisiciones` 3 ms (igual), `/proyectos` 29 → 23 ms. Sin cambios
+    de código en los tableros: gerencial 42 → 49 ms, tiempos 23 → 28 ms y compras 9 → 12 ms crecen
+    con los datos (53 → 68 proyectos);
+  - en la primera medición, `/inventario/por-recibir` y `/inventario/por-entregar` dieron 70 y 107
+    ms: MariaDB tenía desactualizadas las estadísticas del índice de `inventario_movimientos`
+    (cardinalidad 4 con 3.900 filas, casi todas sin requisición) y recorría la tabla completa. Con
+    `ANALYZE TABLE` volvieron a 4 ms. No es un cambio de la 2c;
+  - revisión de sitio en local: 62 de 62 pantallas OK (se agregó el paso Salidas del expediente,
+    que trae la BOM).
+
 ## Pruebas
 
 - `tests/integration/auditoriaDesconexiones.test.js`:
@@ -212,5 +265,10 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   pasa lo pedido y dos OC a la vez, código distinto al de la línea, recepción parcial y de más,
   permisos de Compras y de gases, versiones que conservan enlaces, entrega y cierre automático,
   costo real del proyecto).
+- `tests/unit/bom.test.js`, `tests/integration/bom.test.js` y `tests/e2e/bom.spec.js`: la Fase 2c
+  (saldos y tipo de línea, BOM liberada que solo cambia con un cambio aprobado, no bajar de lo
+  pedido, requisición que pasa la BOM y dos a la vez, línea de otro proyecto o de un expediente sin
+  liberar, extra sin motivo, proyecto sin BOM igual que antes, el código de la OC que llega a la
+  BOM y la auditoría escrita).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

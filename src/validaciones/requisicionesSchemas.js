@@ -9,13 +9,17 @@ const fechaTexto = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha AAAA-MM-DD");
 // Fase 2b: una línea es un ítem del inventario (inventario_item_id: la
 // descripción y la unidad las pone el inventario), un servicio o compra no
 // inventariable, o un material nuevo sin código (descripción y unidad a mano).
+// Fase 2c: una línea de la BOM (bom_item_id) toma todo de la BOM; un material
+// fuera de la BOM, en un proyecto con BOM, lleva motivo_fuera_bom.
 const itemSchema = z
   .object({
     inventario_item_id: idOpcional,
     no_inventariable: z.boolean().optional().default(false),
+    bom_item_id: idOpcional,
     descripcion: z.string().trim().optional().default(""),
     cantidad,
     unidad: z.string().trim().optional().default(""),
+    motivo_fuera_bom: z.string().trim().max(255).optional().default(""),
   })
   .superRefine((item, ctx) => {
     const problema = (path, message) =>
@@ -23,7 +27,10 @@ const itemSchema = z
     if (item.inventario_item_id && item.no_inventariable) {
       problema("no_inventariable", "Una línea del inventario no es un servicio.");
     }
-    if (!item.inventario_item_id) {
+    if (item.bom_item_id && item.no_inventariable) {
+      problema("no_inventariable", "Una línea de la lista de materiales no es un servicio.");
+    }
+    if (!item.inventario_item_id && !item.bom_item_id) {
       if (!item.descripcion) problema("descripcion", "Describe la línea.");
       if (!item.unidad) problema("unidad", "Indica la unidad.");
     }

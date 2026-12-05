@@ -36,6 +36,19 @@ const RUTAS = [
   "/tableros/entregas",
 ];
 
+// Rutas con id (Fase 2c): la BOM de un expediente liberado y la de su proyecto. Se reportan
+// con :id para comparar entre mediciones.
+async function rutasConId(api) {
+  const { expedientes } = (await api.get("/expedientes-diseno?estado=aprobado&tamanoPagina=1"))
+    .datos;
+  if (!expedientes.length) return [];
+  const [e] = expedientes;
+  return [
+    ["/expedientes-diseno/:id/bom", `/expedientes-diseno/${e.id}/bom`],
+    ["/proyectos/:id/bom", `/proyectos/${e.proyecto_id}/bom`],
+  ];
+}
+
 const percentil = (ordenados, p) =>
   ordenados[Math.min(ordenados.length - 1, Math.ceil((p / 100) * ordenados.length) - 1)];
 
@@ -50,13 +63,14 @@ async function principal() {
   try {
     const api = await entorno.crearClienteApi(servidor.base);
     const { total: proyectos } = (await api.get("/proyectos?tamanoPagina=1")).datos;
-    for (const ruta of RUTAS) {
+    const rutas = [...RUTAS.map((r) => [r, r]), ...(await rutasConId(api))];
+    for (const [etiqueta, ruta] of rutas) {
       await api.get(ruta); // calentamiento
       const tiempos = [];
       for (let n = 0; n < veces; n += 1) tiempos.push((await api.get(ruta)).ms);
       tiempos.sort((a, b) => a - b);
       resultados.push({
-        ruta,
+        ruta: etiqueta,
         p50: Math.round(percentil(tiempos, 50)),
         p95: Math.round(percentil(tiempos, 95)),
         max: Math.round(tiempos[tiempos.length - 1]),

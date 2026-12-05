@@ -129,6 +129,7 @@ const {
   ErrorItemConStock,
 } = require("../dominio/erroresInventario");
 const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("../dominio/erroresCompras");
+const { ErrorLineaBomNoEncontrada } = require("../dominio/erroresBom");
 const { ErrorTareaNoEncontrada } = require("../dominio/erroresTareas");
 const { ErrorCopiaEnCurso } = require("../dominio/erroresCopias");
 
@@ -331,6 +332,9 @@ function manejadorErrores(error, req, res, next) {
 
   if (error instanceof ErrorEnlaceInconsistente) {
     return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorLineaBomNoEncontrada) {
+    return res.status(404).json({ error: error.message });
   }
   if (error instanceof ErrorCompraIncompleta) {
     return res.status(400).json({ error: error.message });

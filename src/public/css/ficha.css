@@ -888,6 +888,11 @@ td.celda-acciones .boton + .boton {
   background: var(--accent-tint);
 }
 
+.rel-sigla--bom {
+  color: var(--good);
+  background: var(--good-tint);
+}
+
 .consecuencias {
   padding: 12px 14px;
   font-size: 0.875rem;

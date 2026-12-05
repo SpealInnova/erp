@@ -65,6 +65,21 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   - Costo del proyecto, antes de IVA: comprometido = líneas de OC aprobadas; pagado = OC pagadas;
     compras directas = líneas aprobadas sin código; **costo real = consumido de almacén + compras
     directas**; diferencia = presupuesto − costo real.
+- Lista de materiales (BOM, Fase 2c): `src/dominio/bom.js` es la única fuente de las reglas.
+  - Cada línea de `bom_items` es un ítem del inventario o un material nuevo (sin código), con
+    cantidad por equipo. Pedido = suma de las líneas de requisición ligadas (`bom_item_id`); por
+    pedir = cantidad − pedido.
+  - Expediente pendiente: la BOM se edita libremente. Liberado: crear, editar o quitar una línea
+    exige `cambio_id` de un cambio de diseño aprobado del mismo expediente (409). Nunca se baja de
+    lo pedido ni se quita una línea pedida.
+  - Una línea de requisición ligada a la BOM toma código, descripción y unidad de ella y llega
+    hasta lo que falta por pedir (409); solo de expedientes liberados del mismo proyecto. Crear y
+    editar la requisición bloquea esas líneas (`FOR UPDATE`, primera lectura de la transacción).
+  - En un proyecto con BOM, un material fuera de ella lleva `motivo_fuera_bom` (400); los
+    servicios no. Cuando la OC le pone código a un material nuevo, su línea de la BOM lo toma.
+  - Datos ficticios para probar: `npm run datos-ficticios -- local|staging [--borrar]`
+    (`docs/EVALUACION.md`). En staging solo se cargan cuando el usuario lo pide; las credenciales
+    están en `~/.erp-datos-ficticios.env` y un agente nunca abre ni repite ese archivo.
 
 ## Pruebas (no negociable)
 
@@ -159,6 +174,9 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
 - Compras conectadas (cargan después de `almacen.js`): `selectorInventario.js` (buscar un ítem por
   código o descripción, tipo de línea, diálogo "Crear ítem") y `almacenCompras.js` (diálogos de
   recepción y entrega, `#/almacen/por-recibir` y `#/almacen/por-entregar`).
+- BOM (Fase 2c): `bomExpediente.js` (carga después de `selectorInventario.js`) expone
+  `window.seccionBomExpediente`, que el expediente guiado pinta en el paso Salidas. La requisición
+  se llena desde la BOM con `#/requisiciones/nuevo?expediente=ID` o eligiendo el proyecto.
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con

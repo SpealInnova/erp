@@ -100,9 +100,62 @@ function lineaRequisicionVacia() {
   return { tipo_linea: "inventario", inventario_item_id: null, codigo: "", descripcion: "", cantidad: "1", unidad: "" };
 }
 
+// Línea que viene de la BOM (Fase 2c): código, descripción y unidad de la BOM;
+// la cantidad llega hasta lo que falta por pedir ("maximo").
+function lineaDesdeBom(lineaBom, cantidad, maximo) {
+  return {
+    tipo_linea: "bom",
+    bom_item_id: lineaBom.id,
+    inventario_item_id: lineaBom.inventario_item_id,
+    codigo: lineaBom.codigo || "",
+    descripcion: lineaBom.descripcion,
+    unidad: lineaBom.unidad,
+    bom_expediente: lineaBom.codigo_expediente,
+    cantidad: String(cantidad),
+    maximo,
+  };
+}
+
+// Fila de una línea de la BOM: no cambia de tipo ni de ítem, solo la cantidad.
+function filaLineaBom(item, { alQuitar }) {
+  const { numero } = window.selectorInventario;
+  const fila = document.createElement("tr");
+  fila.className = "fila-bom";
+  const tdTipo = document.createElement("td");
+  tdTipo.textContent = "De la BOM";
+  const tdItem = document.createElement("td");
+  const titulo = document.createElement("b");
+  titulo.textContent = item.codigo ? `${item.codigo} · ${item.descripcion}` : item.descripcion;
+  const detalle = document.createElement("div");
+  detalle.className = "subtitulo";
+  detalle.style.margin = "4px 0 0";
+  detalle.textContent = `${item.bom_expediente || "BOM"} · hasta ${numero(item.maximo)} ${item.unidad}${
+    item.codigo ? "" : " · material nuevo, sin código"
+  }`;
+  tdItem.append(titulo, detalle);
+  const tdCantidad = document.createElement("td");
+  const cantidad = document.createElement("input");
+  cantidad.type = "number";
+  cantidad.step = "0.01";
+  cantidad.min = "0.01";
+  cantidad.max = String(item.maximo);
+  cantidad.setAttribute("aria-label", `Cantidad de ${item.codigo || item.descripcion}`);
+  cantidad.value = item.cantidad ?? "";
+  cantidad.addEventListener("input", () => (item.cantidad = cantidad.value));
+  tdCantidad.append(cantidad);
+  const tdUnidad = document.createElement("td");
+  tdUnidad.textContent = item.unidad;
+  const tdAccion = document.createElement("td");
+  tdAccion.append(boton("Quitar", alQuitar, true));
+  fila.append(tdTipo, tdItem, tdCantidad, tdUnidad, tdAccion);
+  return fila;
+}
+
 // Fila editable: tipo de línea, ítem (o descripción), cantidad y unidad.
-// alRedibujar(): cuando cambia el tipo de la línea.
-function filaLineaRequisicion(item, { alQuitar, alRedibujar }) {
+// alRedibujar(): cuando cambia el tipo de la línea. conBom: el proyecto tiene BOM,
+// así que un material fuera de ella pide el motivo (Fase 2c).
+function filaLineaRequisicion(item, { alQuitar, alRedibujar, conBom = false }) {
+  if (item.tipo_linea === "bom") return filaLineaBom(item, { alQuitar });
   const { TIPOS_LINEA, campoBuscarItem } = window.selectorInventario;
   const fila = document.createElement("tr");
 
@@ -167,6 +220,16 @@ function filaLineaRequisicion(item, { alQuitar, alRedibujar }) {
     unidad.addEventListener("input", () => (item.unidad = unidad.value));
     tdUnidad.append(unidad);
   }
+  if (conBom && item.tipo_linea !== "servicio") {
+    const motivo = document.createElement("input");
+    motivo.type = "text";
+    motivo.className = "motivo-fuera-bom";
+    motivo.placeholder = "Motivo (fuera de la BOM)";
+    motivo.setAttribute("aria-label", "Motivo fuera de la BOM");
+    motivo.value = item.motivo_fuera_bom || "";
+    motivo.addEventListener("input", () => (item.motivo_fuera_bom = motivo.value));
+    tdItem.append(motivo);
+  }
 
   const tdCantidad = document.createElement("td");
   const cantidad = document.createElement("input");
@@ -184,7 +247,8 @@ function filaLineaRequisicion(item, { alQuitar, alRedibujar }) {
   return fila;
 }
 
-// Fila de solo lectura con lo comprado, recibido y entregado de la línea.
+// Fila de solo lectura con lo comprado, recibido y entregado de la línea. Bajo la
+// descripción, de dónde viene: la BOM o el motivo de pedirla fuera de ella (Fase 2c).
 function filaLineaRequisicionLectura(item) {
   const { TEXTO_TIPO_LINEA, numero } = window.selectorInventario;
   const fila = document.createElement("tr");
@@ -198,18 +262,43 @@ function filaLineaRequisicionLectura(item) {
     numero(item.comprado),
     conCodigo ? numero(item.recibido) : "—",
     conCodigo ? numero(item.entregado) : "—",
-  ].forEach((valor) => {
+  ].forEach((valor, indice) => {
     const td = document.createElement("td");
     td.textContent = valor ?? "";
+    let origen = "";
+    if (item.bom_item_id) origen = `De la BOM (${item.bom_expediente || "expediente"})`;
+    else if (item.motivo_fuera_bom) origen = `Fuera de la BOM: ${item.motivo_fuera_bom}`;
+    if (indice === 1 && origen) {
+      const nota = document.createElement("div");
+      nota.className = "subtitulo origen-linea";
+      nota.style.margin = "2px 0 0";
+      nota.textContent = origen;
+      td.append(nota);
+    }
     fila.append(td);
   });
   return fila;
 }
 
 // Valida y arma las líneas para el API; devuelve { error } o { lineas }.
-function lineasParaEnviar(items, procedencia) {
+// conBom: el proyecto tiene BOM (un material fuera de ella lleva motivo).
+function lineasParaEnviar(items, procedencia, conBom = false) {
+  const { numero } = window.selectorInventario;
   for (const [indice, item] of items.entries()) {
     const n = `Línea ${indice + 1}`;
+    if (item.tipo_linea === "bom") {
+      if (!(Number(item.cantidad) > 0)) return { error: `${n}: escribe la cantidad.` };
+      if (Number(item.cantidad) > Number(item.maximo)) {
+        return { error: `${n}: de la BOM falta por pedir ${numero(item.maximo)} ${item.unidad}.` };
+      }
+      if (procedencia === "almacen" && !item.inventario_item_id) {
+        return { error: `${n}: una requisición desde almacén solo lleva ítems del inventario (con código).` };
+      }
+      continue;
+    }
+    if (conBom && item.tipo_linea !== "servicio" && !item.motivo_fuera_bom?.trim()) {
+      return { error: `${n}: no está en la lista de materiales del proyecto. Escribe el motivo (fuera de la BOM).` };
+    }
     if (item.tipo_linea === "inventario" && !item.inventario_item_id) {
       return { error: `${n}: elige el ítem del inventario (escribe su código y elígelo de la lista).` };
     }
@@ -221,17 +310,22 @@ function lineasParaEnviar(items, procedencia) {
       return { error: `${n}: una requisición desde almacén solo lleva ítems del inventario (con código).` };
     }
   }
+  const motivo = (item) =>
+    conBom && item.tipo_linea !== "servicio" ? { motivo_fuera_bom: item.motivo_fuera_bom.trim() } : {};
   return {
-    lineas: items.map((item) =>
-      item.tipo_linea === "inventario"
-        ? { inventario_item_id: item.inventario_item_id, cantidad: Number(item.cantidad) }
-        : {
-            descripcion: item.descripcion.trim(),
-            unidad: item.unidad.trim(),
-            cantidad: Number(item.cantidad),
-            no_inventariable: item.tipo_linea === "servicio",
-          }
-    ),
+    lineas: items.map((item) => {
+      if (item.tipo_linea === "bom") return { bom_item_id: item.bom_item_id, cantidad: Number(item.cantidad) };
+      if (item.tipo_linea === "inventario") {
+        return { inventario_item_id: item.inventario_item_id, cantidad: Number(item.cantidad), ...motivo(item) };
+      }
+      return {
+        descripcion: item.descripcion.trim(),
+        unidad: item.unidad.trim(),
+        cantidad: Number(item.cantidad),
+        no_inventariable: item.tipo_linea === "servicio",
+        ...motivo(item),
+      };
+    }),
   };
 }
 
@@ -256,6 +350,13 @@ async function vistaRequisicionForm(id) {
   if (consulta.get("item")) {
     const r = await api("GET", `/inventario/items/${encodeURIComponent(consulta.get("item"))}`);
     if (r.status === 200) itemAlmacen = r.cuerpo.item;
+  }
+  // "#/requisiciones/nuevo?expediente=ID": la abre la BOM de un expediente liberado,
+  // con lo que falta por pedir (Fase 2c).
+  let bomExpediente = null;
+  if (consulta.get("expediente")) {
+    const r = await api("GET", `/expedientes-diseno/${encodeURIComponent(consulta.get("expediente"))}/bom`);
+    if (r.status === 200 && r.cuerpo.expediente.liberado) bomExpediente = r.cuerpo;
   }
 
   // proyectos activos y, al editar, el de la requisición aunque ya esté cerrado
@@ -316,6 +417,8 @@ async function vistaRequisicionForm(id) {
       } else if (config.nombre === "procedencia" || config.nombre === "procedencia_txt") {
         valor = config.tipo === "estatico" ? textoProcedencia(requisicion.procedencia) : requisicion.procedencia;
       }
+    } else if (bomExpediente && config.nombre === "proyecto_id") {
+      valor = String(bomExpediente.expediente.proyecto_id);
     }
     grid.append(construirCampo(config, valor));
   });
@@ -382,9 +485,28 @@ async function vistaRequisicionForm(id) {
   const tbodyItems = document.createElement("tbody");
   tablaItems.append(theadItems, tbodyItems);
 
+  // Lista de materiales del proyecto (Fase 2c): sus líneas se piden hasta lo que
+  // falta; un material fuera de ella lleva motivo.
+  let bomProyecto = [];
+  const conBom = () => bomProyecto.length > 0;
+  // Lo que ya pide esta requisición cuenta como pedido: al editarla vuelve a estar disponible.
+  const propias = new Map();
+  (requisicion?.items || [])
+    .filter((i) => i.bom_item_id)
+    .forEach((i) => propias.set(i.bom_item_id, (propias.get(i.bom_item_id) || 0) + Number(i.cantidad)));
+  const maximoDe = (l) => Number(l.por_pedir) + (propias.get(l.id) || 0);
+
   let items = [lineaRequisicionVacia()];
   if (requisicion) {
-    items = requisicion.items.map((i) => ({ ...i, cantidad: String(Number(i.cantidad)) }));
+    items = requisicion.items.map((i) => ({
+      ...i,
+      tipo_linea: i.bom_item_id ? "bom" : i.tipo_linea,
+      cantidad: String(Number(i.cantidad)),
+      maximo: Number(i.cantidad), // se corrige al cargar la BOM
+    }));
+  } else if (bomExpediente) {
+    const conSaldo = bomExpediente.lineas.filter((l) => l.por_pedir > 0);
+    if (conSaldo.length) items = conSaldo.map((l) => lineaDesdeBom(l, l.por_pedir, l.por_pedir));
   } else if (itemAlmacen) {
     items = [
       {
@@ -396,6 +518,65 @@ async function vistaRequisicionForm(id) {
         unidad: itemAlmacen.unidad,
       },
     ];
+  }
+
+  const controlesBom = document.createElement("div");
+  controlesBom.className = "controles-bom";
+
+  // Una línea vacía (la del inicio) sobra al traer líneas de la BOM.
+  function quitarVacias() {
+    items = items.filter((i) => i.tipo_linea === "bom" || i.inventario_item_id || i.descripcion?.trim());
+  }
+
+  function pintarControlesBom() {
+    controlesBom.replaceChildren();
+    if (!editable || !conBom()) return;
+    const { numero } = window.selectorInventario;
+    const usadas = new Set(items.filter((i) => i.tipo_linea === "bom").map((i) => Number(i.bom_item_id)));
+    const libres = bomProyecto.filter((l) => !usadas.has(Number(l.id)) && maximoDe(l) > 0);
+    const texto = document.createElement("p");
+    texto.className = "subtitulo";
+    texto.textContent = libres.length
+      ? `Lista de materiales del proyecto: ${libres.length} ${libres.length === 1 ? "línea" : "líneas"} por pedir. Lo que no esté en ella necesita un motivo.`
+      : "Lo de la lista de materiales ya está pedido o en esta requisición. Lo que no esté en ella necesita un motivo.";
+    controlesBom.append(texto);
+    if (!libres.length) return;
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Línea de la BOM");
+    libres.forEach((l) => {
+      const opcion = document.createElement("option");
+      opcion.value = String(l.id);
+      opcion.textContent = `${l.codigo || "Nuevo"} · ${l.descripcion} · faltan ${numero(maximoDe(l))} ${l.unidad} · ${l.codigo_expediente}`;
+      select.append(opcion);
+    });
+    const agregarUna = boton("Agregar de la BOM", () => {
+      const l = libres.find((x) => String(x.id) === select.value);
+      quitarVacias();
+      items.push(lineaDesdeBom(l, maximoDe(l), maximoDe(l)));
+      redibujarItems();
+    }, true);
+    const agregarTodo = boton("Agregar todo lo que falta por pedir", () => {
+      quitarVacias();
+      libres.forEach((l) => items.push(lineaDesdeBom(l, maximoDe(l), maximoDe(l))));
+      redibujarItems();
+    }, true);
+    controlesBom.append(select, agregarUna, agregarTodo);
+  }
+
+  async function cargarBom(proyectoId) {
+    bomProyecto = [];
+    if (proyectoId) {
+      const r = await api("GET", `/proyectos/${proyectoId}/bom`);
+      if (r.status === 200) bomProyecto = r.cuerpo.lineas;
+    }
+    items.forEach((i) => {
+      if (i.tipo_linea !== "bom") return;
+      const l = bomProyecto.find((x) => Number(x.id) === Number(i.bom_item_id));
+      if (l) {
+        i.maximo = maximoDe(l);
+        i.bom_expediente = l.codigo_expediente;
+      }
+    });
   }
 
   function redibujarItems() {
@@ -413,11 +594,30 @@ async function vistaRequisicionForm(id) {
             redibujarItems();
           },
           alRedibujar: redibujarItems,
+          conBom: conBom(),
         })
       );
     });
+    pintarControlesBom();
   }
 
+  if (editable) {
+    const selectProyecto = grid.querySelector("#proyecto_id");
+    const proyectoActual = () =>
+      requisicion ? requisicion.proyecto_id : casillaReposicion.checked ? null : selectProyecto?.value;
+    await cargarBom(proyectoActual());
+    if (!id) {
+      // Otro proyecto: sus líneas de la BOM son otras.
+      const alCambiarProyecto = async () => {
+        items = items.filter((i) => i.tipo_linea !== "bom");
+        if (items.length === 0) items.push(lineaRequisicionVacia());
+        await cargarBom(proyectoActual());
+        redibujarItems();
+      };
+      selectProyecto?.addEventListener("change", alCambiarProyecto);
+      casillaReposicion.addEventListener("change", alCambiarProyecto);
+    }
+  }
   redibujarItems();
 
   const bloqueItems = document.createElement("div");
@@ -427,6 +627,7 @@ async function vistaRequisicionForm(id) {
   bloqueItems.append(tablaItems);
 
   if (editable) {
+    bloqueItems.append(controlesBom);
     const agregar = boton("Agregar ítem", () => {
       items.push(lineaRequisicionVacia());
       redibujarItems();
@@ -465,7 +666,7 @@ async function vistaRequisicionForm(id) {
         });
 
       const procedencia = datos.procedencia || requisicion?.procedencia;
-      const { error, lineas } = lineasParaEnviar(items, procedencia);
+      const { error, lineas } = lineasParaEnviar(items, procedencia, conBom());
       if (error) {
         mensaje.append(alerta("error", error));
         return;

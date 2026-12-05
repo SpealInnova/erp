@@ -220,11 +220,30 @@ const DESCONEXIONES = [
              WHERE au.tabla = 'expedientes_diseno' AND e.proyecto_id = r.proyecto_id
                AND e.deleted_at IS NULL
                AND JSON_UNQUOTE(JSON_EXTRACT(au.datos_nuevos, '$.estado_liberacion')) IN (?)
-           ) AS liberado_en
+           ) AS liberado_en,
+           EXISTS(SELECT 1 FROM requisicion_items ri
+                  WHERE ri.requisicion_id = r.id AND ri.bom_item_id IS NULL
+                    AND ri.no_inventariable = 0) AS fuera_de_bom
          FROM requisiciones r
          WHERE r.deleted_at IS NULL AND r.proyecto_id IS NOT NULL`,
         [LIBERADOS, LIBERADOS]
       );
+      // Desde la 2c la BOM lleva ítems y la requisición se llena desde ella: lo que
+      // falta por pedir de los expedientes liberados, en proyectos que ya pasaron de Compras.
+      const porPedir = await leer(
+        `SELECT p.codigo_pry AS codigo, p.estado,
+           SUM(b.cantidad > (SELECT COALESCE(SUM(ri.cantidad), 0) FROM requisicion_items ri
+                JOIN requisiciones r ON r.id = ri.requisicion_id AND r.deleted_at IS NULL
+               WHERE ri.bom_item_id = b.id)) AS lineas_por_pedir
+         FROM proyectos p
+         JOIN expedientes_diseno e ON e.proyecto_id = p.id AND e.deleted_at IS NULL
+           AND e.estado_liberacion IN (?)
+         JOIN bom_items b ON b.expediente_id = e.id AND b.deleted_at IS NULL
+         WHERE p.deleted_at IS NULL
+         GROUP BY p.id, p.codigo_pry, p.estado`,
+        [LIBERADOS]
+      );
+      const despuesDeCompras = porPedir.filter((f) => enFaseDesde(f.estado, FASES.PRODUCCION));
       return [
         {
           texto: "Requisiciones de proyectos sin expediente liberado",
@@ -241,10 +260,14 @@ const DESCONEXIONES = [
           total: filas.length,
         },
         {
-          texto: "Requisiciones sin enlace a la salida de diseño (BOM)",
-          casos: codigos(filas),
+          texto: "Requisiciones de proyecto con materiales fuera de la BOM (con o sin motivo)",
+          casos: codigos(filas.filter((f) => Number(f.fuera_de_bom))),
           total: filas.length,
-          estructural: true,
+        },
+        {
+          texto: "Proyectos en Producción o después con líneas de la BOM por pedir",
+          casos: codigos(despuesDeCompras.filter((f) => Number(f.lineas_por_pedir) > 0)),
+          total: despuesDeCompras.length,
         },
       ];
     },

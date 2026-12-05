@@ -6,6 +6,7 @@ const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
 const equiposServicio = require("./equipos");
+const bomItemsRepositorio = require("../repositorios/bomItemsRepositorio");
 const { exigirPermiso } = require("./autorizacion");
 const { formatearCodigoExp } = require("../dominio/codigoExpedienteDiseno");
 const { transicionar, ESTADOS } = require("../dominio/estadoExpedienteDiseno");
@@ -109,7 +110,9 @@ async function obtenerConFaltantes(pool, id) {
     throw new ErrorExpedienteNoEncontrado();
   }
   const [expediente] = await conFaltantes(pool, [fila]);
-  return { ...expediente, efectos: EFECTOS_AL_COMPLETAR };
+  // Resumen de la lista de materiales (Fase 2c): líneas y cuántas faltan por pedir.
+  const bom = await bomItemsRepositorio.resumenPorExpediente(pool, id);
+  return { ...expediente, bom, efectos: EFECTOS_AL_COMPLETAR };
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.

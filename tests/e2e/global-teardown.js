@@ -106,6 +106,14 @@ module.exports = async function globalTeardown() {
       "DELETE FROM requisiciones WHERE proyecto_id IS NULL AND solicitante_id IN (?)",
       [idsUsuarios]
     );
+    // Líneas de la BOM (Fase 2c): después de las requisiciones que las piden y antes de
+    // los ítems, los cambios de diseño y los expedientes a los que apuntan.
+    await pool.query(
+      `DELETE FROM bom_items
+       WHERE expediente_id IN (SELECT id FROM expedientes_diseno WHERE proyecto_id IN (${proyectosE2E}))
+          OR inventario_item_id IN (${itemsE2E})`,
+      [...parametrosE2E, ...parametrosItems]
+    );
     await pool.query(
       "DELETE FROM inventario_items WHERE created_by IN (?) OR codigo LIKE ?",
       parametrosItems

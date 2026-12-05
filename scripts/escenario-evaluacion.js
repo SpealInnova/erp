@@ -20,7 +20,6 @@ const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 // Lo que hoy no se puede registrar en el ERP (se anota, no se inventa un atajo).
 const NO_SOPORTADO = [
   "Ligar la cotización adicional al proyecto (el proyecto admite una sola cotización).",
-  "Ligar la lista de materiales (BOM) del expediente con la requisición: se vuelve a digitar.",
   "Elegir los equipos del acta de entrega desde el registro de equipos: el serial se digita.",
   "Llevar el hallazgo del reporte de servicio al expediente como cambio de diseño.",
 ];
@@ -140,12 +139,51 @@ async function recorrer(api, s, evidencia) {
       "Expediente: requisitos"
     );
   }
-  // La BOM del expediente: hoy es una salida de texto, sin ítems ni cantidades.
+  // Los ítems se escriben una vez, en el inventario; dos ya tienen existencias (Fase 2a).
+  const item = async (codigo, descripcion, unidad, extra = {}) =>
+    (
+      await api.post(
+        "/inventario/items",
+        {
+          tipo: "material",
+          codigo: `${codigo}-${s}`,
+          descripcion,
+          unidad,
+          area: "ALMACEN 1 PISO",
+          bloque: "BLOQUE A1",
+          nivel: "NIVEL 1",
+          ...extra,
+        },
+        "Almacén: ítems"
+      )
+    ).principal;
+  const tamiz = await item("MAT-TAMIZ", "Tamiz molecular 13X", "kg", {
+    cantidad_inicial: 50,
+    costo_inicial: 40000,
+    stock_minimo: 20,
+  });
+  const valvula = await item("MAT-VALV", "Válvula solenoide 1/2 pulgada", "und", {
+    cantidad_inicial: 10,
+    costo_inicial: 350000,
+    stock_minimo: 2,
+  });
+
+  // La BOM del expediente (Fase 2c): ítems del inventario y materiales nuevos (sin código: lo
+  // toman cuando Compras los compra). La requisición se llena desde ella.
+  const bom = {};
+  for (const [clave, linea] of [
+    ["tamiz", { inventario_item_id: tamiz.id, cantidad: 200, observaciones: "Columnas A y B" }],
+    ["valvula", { inventario_item_id: valvula.id, cantidad: 4, observaciones: "Manifold" }],
+    ["compresor", { descripcion: "Compresor de tornillo 7.5 kW", unidad: "und", cantidad: 1 }],
+    ["manometro", { descripcion: "Manómetro de glicerina", unidad: "und", cantidad: 2 }],
+    ["tablero", { descripcion: "Tablero eléctrico de control", unidad: "und", cantidad: 2 }],
+  ]) {
+    bom[clave] = (await api.post(`${exp}/bom`, linea, "Expediente: BOM")).principal;
+  }
   await api.post(
     `${exp}/salidas-diseno`,
     {
-      salida:
-        "Lista de materiales (BOM): tamiz 13X 200 kg, 4 válvulas solenoide, compresor, tablero x2",
+      salida: "Planos y lista de materiales (BOM del expediente)",
       codigo_version: "BOM rev A",
       responsable_id: yo,
       fecha: hoy(),
@@ -238,35 +276,6 @@ async function recorrer(api, s, evidencia) {
       ).principal
     );
   }
-  // Los ítems se escriben una vez, en el inventario; dos ya tienen existencias (Fase 2a).
-  const item = async (codigo, descripcion, unidad, extra = {}) =>
-    (
-      await api.post(
-        "/inventario/items",
-        {
-          tipo: "material",
-          codigo: `${codigo}-${s}`,
-          descripcion,
-          unidad,
-          area: "ALMACEN 1 PISO",
-          bloque: "BLOQUE A1",
-          nivel: "NIVEL 1",
-          ...extra,
-        },
-        "Almacén: ítems"
-      )
-    ).principal;
-  const tamiz = await item("MAT-TAMIZ", "Tamiz molecular 13X", "kg", {
-    cantidad_inicial: 50,
-    costo_inicial: 40000,
-    stock_minimo: 20,
-  });
-  const valvula = await item("MAT-VALV", "Válvula solenoide 1/2 pulgada", "und", {
-    cantidad_inicial: 10,
-    costo_inicial: 350000,
-    stock_minimo: 2,
-  });
-
   const requisicion = async (n, procedencia, items) =>
     (
       await api.post(
@@ -275,10 +284,11 @@ async function recorrer(api, s, evidencia) {
         "Requisiciones"
       )
     ).principal;
+  // Las líneas salen de la BOM (código, descripción y unidad los pone ella).
   const req1 = await requisicion(1, "nacional", [
-    { inventario_item_id: tamiz.id, cantidad: 200 },
-    { inventario_item_id: valvula.id, cantidad: 4 },
-    { descripcion: "Compresor de aire", cantidad: 1, unidad: "und" },
+    { bom_item_id: bom.tamiz.id, cantidad: 200 },
+    { bom_item_id: bom.valvula.id, cantidad: 4 },
+    { bom_item_id: bom.compresor.id, cantidad: 1 },
     {
       descripcion: "Instalación neumática",
       cantidad: 1,
@@ -286,11 +296,16 @@ async function recorrer(api, s, evidencia) {
       no_inventariable: true,
     },
     // A propósito: un material nuevo que aún no se compra queda sin código (D2.c).
-    { descripcion: "Manómetro de glicerina", cantidad: 2, unidad: "und" },
+    { bom_item_id: bom.manometro.id, cantidad: 2 },
+    // A propósito: un consumible fuera de la BOM, con su motivo (D3.c).
+    {
+      descripcion: "Cinta de teflón 1/2 pulgada",
+      cantidad: 10,
+      unidad: "und",
+      motivo_fuera_bom: "Consumible de montaje",
+    },
   ]);
-  const req2 = await requisicion(2, "importacion", [
-    { descripcion: "Tablero eléctrico de control", cantidad: 2, unidad: "und" },
-  ]);
+  const req2 = await requisicion(2, "importacion", [{ bom_item_id: bom.tablero.id, cantidad: 2 }]);
   codigos.requisiciones = [req1.numero_requisicion, req2.numero_requisicion];
   for (const r of [req1, req2]) {
     await api.patch(`/requisiciones/${r.id}/estado`, { estado: "en_cotizacion" }, "Requisiciones");
@@ -353,11 +368,18 @@ async function recorrer(api, s, evidencia) {
     },
   ]);
   codigos.ordenes = [oc1.numero_oc, oc2.numero_oc, oc3.numero_oc];
+  const { lineas: lineasBom } = (await api.get(`${exp}/bom`)).datos;
+  const compresorEnBom = lineasBom.find((l) => l.id === bom.compresor.id);
+  codigos.bom = {
+    lineas: lineasBom.length,
+    por_pedir: lineasBom.filter((l) => l.por_pedir > 0).length,
+    compresor_con_codigo: compresorEnBom.codigo === compresor.codigo,
+  };
 
   // Lo que antes se podía y desde la 2b el ERP rechaza (no cuenta como paso).
   const prevenidas = [];
-  const intento = async (que, antes, ruta, cuerpo, esperado) => {
-    const { estado, error } = await api.intentar("POST", ruta, cuerpo);
+  const intento = async (que, antes, ruta, cuerpo, esperado, metodo = "POST") => {
+    const { estado, error } = await api.intentar(metodo, ruta, cuerpo);
     prevenidas.push({ que, antes, esperado, estado, error, ok: estado === esperado });
   };
   await intento(
@@ -392,6 +414,36 @@ async function recorrer(api, s, evidencia) {
     `/ordenes-compra/${oc3.id}/recepciones`,
     { items: [{ orden_compra_item_id: oc3.items[0].id, cantidad: 1 }] },
     409
+  );
+  // Desde la 2c: la requisición no pasa la BOM, la BOM liberada solo cambia con un cambio de
+  // diseño aprobado y lo que está fuera de ella lleva motivo.
+  const requisicionDePrueba = (n, items) => ({
+    numero_requisicion: `REQ-E-${s}-X${n}`,
+    proyecto_id: proyecto.id,
+    procedencia: "nacional",
+    items,
+  });
+  await intento(
+    "Requisición que pasa la BOM (1 kg más de tamiz)",
+    "D3.c",
+    "/requisiciones",
+    requisicionDePrueba(1, [{ bom_item_id: bom.tamiz.id, cantidad: 1 }]),
+    409
+  );
+  await intento(
+    "Cambiar la BOM del expediente liberado sin cambio de diseño",
+    "D3.c",
+    `${exp}/bom/${bom.tamiz.id}`,
+    { inventario_item_id: tamiz.id, cantidad: 250 },
+    409,
+    "PUT"
+  );
+  await intento(
+    "Material fuera de la BOM sin motivo",
+    "D3.c",
+    "/requisiciones",
+    requisicionDePrueba(2, [{ descripcion: "Cinta aislante", cantidad: 5, unidad: "und" }]),
+    400
   );
 
   for (const [oc, estados] of [
@@ -583,6 +635,7 @@ async function recorrer(api, s, evidencia) {
 const ESPERADAS = [
   ["D1.a", (c) => c.cotizaciones[1]],
   ["D2.c", (c) => c.requisiciones[0]],
+  ["D3.c", (c) => c.requisiciones[0]],
   ["D4.c", (c) => c.requisiciones[0]],
   ["D6.b", (c) => c.seriales[1]],
   ["D10.a", (c) => c.actaEntrega],
@@ -758,7 +811,11 @@ async function principal() {
   const cuadra =
     Math.round((costo.consumido + costo.directas) * 100) === Math.round(costo.costo_real * 100);
   console.log(`  ${cuadra ? "✓" : "✗"} costo real = consumido de almacén + compras directas`);
-  console.log("\nPrevenidas desde la 2b (el ERP las rechaza):");
+  const b = c.bom;
+  console.log(
+    `\nBOM del expediente: ${b.lineas} líneas, ${b.por_pedir} por pedir. ${b.compresor_con_codigo ? "✓" : "✗"} el compresor tomó en la BOM el código que le puso la OC`
+  );
+  console.log("\nPrevenidas desde la 2b y la 2c (el ERP las rechaza):");
   c.prevenidas.forEach((p) =>
     console.log(
       `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`

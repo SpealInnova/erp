@@ -220,6 +220,21 @@
           : "Cambios de diseño al día",
         "Los decide Dirección de Operaciones o Jefe de I+D+i."
       );
+      if (actual.bom) {
+        fila(
+          "BOM",
+          "bom",
+          actual.bom.lineas
+            ? `Lista de materiales: ${plural(actual.bom.lineas, "línea", "líneas")}, ${
+                actual.bom.por_pedir
+              } por pedir`
+            : "Sin lista de materiales",
+          liberado
+            ? "La requisición del proyecto se llena desde la BOM."
+            : "Se pide en requisiciones cuando el diseño esté liberado.",
+          null
+        );
+      }
       if (requisicionesProyecto !== null) {
         fila(
           "REQ",
@@ -227,7 +242,7 @@
           requisicionesProyecto
             ? `${plural(requisicionesProyecto, "requisición", "requisiciones")} del proyecto`
             : "Sin requisiciones aún",
-          "Las requisiciones de materiales salen de las salidas aprobadas.",
+          "Las requisiciones de materiales salen de la BOM liberada.",
           rutaProyecto
         );
       }
@@ -321,7 +336,13 @@
       if (pasoVisible !== i) return; // ya se eligió otro
       seccion.style.marginTop = "0";
       seccion.prepend(cab);
-      centro.replaceChildren(seccion);
+      // En Salidas va también la lista de materiales con ítems (Fase 2c).
+      const bom =
+        clave === "salidas"
+          ? await window.seccionBomExpediente({ expedienteId: id, alCambiar: recargar })
+          : null;
+      if (pasoVisible !== i) return;
+      centro.replaceChildren(seccion, ...(bom ? [bom] : []));
       if (!faltante) return;
       if (faltante.registros.length) acciones.editar(faltante.registros[0], faltante.campo);
       else window.datosFaltantes.enfocar(seccion.querySelector("form .campo :is(input, select)"));

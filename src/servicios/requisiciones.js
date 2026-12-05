@@ -2,13 +2,16 @@ const requisicionesRepositorio = require("../repositorios/requisicionesRepositor
 const requisicionItemsRepositorio = require("../repositorios/requisicionItemsRepositorio");
 const inventarioItemsRepositorio = require("../repositorios/inventarioItemsRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const bomItemsRepositorio = require("../repositorios/bomItemsRepositorio");
+const { enTransaccion } = require("./transaccion");
 const { exigirProyectoActivo } = require("./coherenciaProyecto");
 const auditoria = require("./auditoria");
 const inventario = require("./inventario");
 const { aLimites } = require("../repositorios/consultaListado");
 const { transicionar, ESTADOS } = require("../dominio/estadoRequisicion");
 const { TIPOS_ITEM } = require("../dominio/inventario");
-const { tipoLinea, saldosLinea } = require("../dominio/lineasCompra");
+const { TIPOS_LINEA, tipoLinea, saldosLinea } = require("../dominio/lineasCompra");
+const bom = require("../dominio/bom");
 const { ErrorEliminacionBloqueada } = require("../dominio/erroresVersiones");
 const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("../dominio/erroresCompras");
 const {
@@ -35,35 +38,94 @@ async function obtenerConItems(pool, id) {
   return { ...requisicion, items };
 }
 
+const idsBom = (items) => (items || []).map((i) => i.bom_item_id).filter(Boolean);
+
+const sinCodigoDesdeAlmacen = (indice) =>
+  new ErrorCompraIncompleta(
+    `Línea ${indice + 1}: una requisición desde almacén solo lleva ítems del inventario (con código).`
+  );
+
+// Una línea que viene de la BOM: código, descripción y unidad de la BOM; la cantidad
+// cabe en lo que falta por pedir (sumando las otras líneas de esta requisición).
+function lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, proyectoId, procedencia }) {
+  const id = Number(item.bom_item_id);
+  const lineaBom = lineasBom.get(id);
+  const yaAqui = pedidoAqui.get(id) || 0;
+  bom.validarLineaDesdeBom(lineaBom && { ...lineaBom, pedido: lineaBom.pedido + yaAqui }, {
+    proyectoId,
+    cantidad: item.cantidad,
+    indice,
+  });
+  pedidoAqui.set(id, yaAqui + Number(item.cantidad));
+  if (!lineaBom.inventario_item_id && procedencia === "almacen") {
+    throw sinCodigoDesdeAlmacen(indice);
+  }
+  return {
+    inventario_item_id: lineaBom.inventario_item_id || null,
+    no_inventariable: false,
+    bom_item_id: id,
+    descripcion: lineaBom.descripcion,
+    unidad: lineaBom.unidad,
+    cantidad: item.cantidad,
+    motivo_fuera_bom: null,
+    tipo_item: lineaBom.tipo_item,
+  };
+}
+
 /**
  * Prepara las líneas: las del inventario toman descripción y unidad del ítem;
- * una requisición desde almacén solo lleva líneas con código (Fase 2b).
+ * una requisición desde almacén solo lleva líneas con código (Fase 2b). Las de
+ * la BOM se validan contra ella; en un proyecto con BOM, un material fuera de
+ * ella lleva motivo (Fase 2c). Con líneas de la BOM, el llamador ya las bloqueó.
  */
-async function prepararLineas(pool, items, procedencia) {
+async function prepararLineas(conexion, items, procedencia, contexto = {}) {
+  const { proyectoId = null, excluirRequisicionId = 0 } = contexto;
+  if (idsBom(items).length > 0 && !proyectoId) {
+    throw new ErrorCompraIncompleta(
+      "Una reposición de almacén no sale de la lista de materiales de un proyecto."
+    );
+  }
+  const lineasBom = await bomItemsRepositorio.obtenerVarias(conexion, idsBom(items), {
+    excluirRequisicionId,
+  });
+  const proyectoConBom = proyectoId
+    ? await bomItemsRepositorio.proyectoTieneBom(conexion, proyectoId, bom.LIBERADOS)
+    : false;
+  const pedidoAqui = new Map();
   const lineas = [];
   for (const [indice, item] of items.entries()) {
-    if (!item.inventario_item_id) {
-      if (procedencia === "almacen") {
-        throw new ErrorCompraIncompleta(
-          `Línea ${indice + 1}: una requisición desde almacén solo lleva ítems del inventario (con código).`
-        );
-      }
-      lineas.push({ ...item, inventario_item_id: null });
+    if (item.bom_item_id) {
+      lineas.push(lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, proyectoId, procedencia }));
       continue;
     }
-    const delInventario = await inventarioItemsRepositorio.obtenerPorId(
-      pool,
-      item.inventario_item_id
-    );
-    if (!delInventario) {
-      throw new ErrorCompraIncompleta(`Línea ${indice + 1}: el ítem del inventario no existe.`);
+    let linea;
+    if (!item.inventario_item_id) {
+      if (procedencia === "almacen") {
+        throw sinCodigoDesdeAlmacen(indice);
+      }
+      linea = { ...item, inventario_item_id: null };
+    } else {
+      const delInventario = await inventarioItemsRepositorio.obtenerPorId(
+        conexion,
+        item.inventario_item_id
+      );
+      if (!delInventario) {
+        throw new ErrorCompraIncompleta(`Línea ${indice + 1}: el ítem del inventario no existe.`);
+      }
+      linea = {
+        ...item,
+        no_inventariable: false,
+        descripcion: delInventario.descripcion,
+        unidad: delInventario.unidad,
+        tipo_item: delInventario.tipo,
+      };
     }
+    bom.exigirMotivoFueraBom(linea, { proyectoConBom, indice });
+    const conMotivo = proyectoConBom && tipoLinea(linea) !== TIPOS_LINEA.SERVICIO;
     lineas.push({
-      ...item,
-      no_inventariable: false,
-      descripcion: delInventario.descripcion,
-      unidad: delInventario.unidad,
-      tipo_item: delInventario.tipo,
+      ...linea,
+      bom_item_id: null,
+      motivo_fuera_bom: conMotivo ? linea.motivo_fuera_bom : null,
     });
   }
   return lineas;
@@ -120,16 +182,23 @@ async function crearRequisicion(pool, datos, usuarioId) {
   if (existente) {
     throw new ErrorNumeroRequisicionDuplicado();
   }
-  const lineas = await prepararLineas(pool, datos.items, datos.procedencia);
-
-  const id = await requisicionesRepositorio.crear(pool, {
-    numero_requisicion: datos.numero_requisicion,
-    proyecto_id: datos.proyecto_id || null,
-    solicitante_id: usuarioId,
-    procedencia: datos.procedencia,
-    estado: ESTADOS.SOLICITADA,
+  // En una transacción con las líneas de la BOM bloqueadas (primera lectura): dos
+  // requisiciones a la vez no pasan lo que falta por pedir.
+  const { id, lineas } = await enTransaccion(pool, async (conexion) => {
+    await bomItemsRepositorio.bloquear(conexion, idsBom(datos.items));
+    const preparadas = await prepararLineas(conexion, datos.items, datos.procedencia, {
+      proyectoId: datos.proyecto_id || null,
+    });
+    const nuevaId = await requisicionesRepositorio.crear(conexion, {
+      numero_requisicion: datos.numero_requisicion,
+      proyecto_id: datos.proyecto_id || null,
+      solicitante_id: usuarioId,
+      procedencia: datos.procedencia,
+      estado: ESTADOS.SOLICITADA,
+    });
+    await requisicionItemsRepositorio.insertarMuchos(conexion, nuevaId, preparadas);
+    return { id: nuevaId, lineas: preparadas };
   });
-  await requisicionItemsRepositorio.insertarMuchos(pool, id, lineas);
 
   const requisicion = await obtenerConItems(pool, id);
 
@@ -185,24 +254,32 @@ async function actualizarRequisicion(pool, id, datos, usuarioId) {
 
   const { items, ...cabecera } = datos;
   const procedencia = cabecera.procedencia || anterior.procedencia;
-  let lineas = null;
-  if (items) {
-    if (items.length === 0) {
-      throw new ErrorItemsVacios();
-    }
-    lineas = await prepararLineas(pool, items, procedencia);
-  } else if (procedencia === "almacen" && anterior.items.some((l) => !l.inventario_item_id)) {
+  if (items && items.length === 0) {
+    throw new ErrorItemsVacios();
+  }
+  if (!items && procedencia === "almacen" && anterior.items.some((l) => !l.inventario_item_id)) {
     throw new ErrorCompraIncompleta(
       "Una requisición desde almacén solo lleva ítems del inventario (con código)."
     );
   }
-  if (Object.keys(cabecera).length > 0) {
-    await requisicionesRepositorio.actualizar(pool, id, cabecera);
-  }
-  if (lineas) {
-    await requisicionItemsRepositorio.eliminarPorRequisicion(pool, id);
-    await requisicionItemsRepositorio.insertarMuchos(pool, id, lineas);
-  }
+  await enTransaccion(pool, async (conexion) => {
+    await requisicionesRepositorio.bloquear(conexion, id);
+    await bomItemsRepositorio.bloquear(conexion, idsBom(items));
+    // Lo pedido de la BOM sin contar esta requisición: sus líneas se reemplazan.
+    const lineas = items
+      ? await prepararLineas(conexion, items, procedencia, {
+          proyectoId: anterior.proyecto_id,
+          excluirRequisicionId: id,
+        })
+      : null;
+    if (Object.keys(cabecera).length > 0) {
+      await requisicionesRepositorio.actualizar(conexion, id, cabecera);
+    }
+    if (lineas) {
+      await requisicionItemsRepositorio.eliminarPorRequisicion(conexion, id);
+      await requisicionItemsRepositorio.insertarMuchos(conexion, id, lineas);
+    }
+  });
 
   const actualizada = await obtenerConItems(pool, id);
 

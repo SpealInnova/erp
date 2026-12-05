@@ -2,6 +2,7 @@ const ordenesCompraRepositorio = require("../repositorios/ordenesCompraRepositor
 const ordenCompraItemsRepositorio = require("../repositorios/ordenCompraItemsRepositorio");
 const requisicionesRepositorio = require("../repositorios/requisicionesRepositorio");
 const requisicionItemsRepositorio = require("../repositorios/requisicionItemsRepositorio");
+const bomItemsRepositorio = require("../repositorios/bomItemsRepositorio");
 const inventarioItemsRepositorio = require("../repositorios/inventarioItemsRepositorio");
 const recepcionesRepositorio = require("../repositorios/recepcionesOcRepositorio");
 const proveedoresRepositorio = require("../repositorios/proveedoresRepositorio");
@@ -247,9 +248,13 @@ function exigirRecibidoIntacto(vigentes, lineas) {
   }
 }
 
+// La línea de requisición toma el código; si viene de la BOM y esta no tenía
+// código, la BOM también lo toma (Fase 2c). Lo heredado queda en "bomHeredadas"
+// de cada código para auditarlo.
 async function fijarCodigosNuevos(conexion, codigosNuevos) {
-  for (const { id, inventarioItemId } of codigosNuevos) {
-    await requisicionItemsRepositorio.fijarCodigo(conexion, id, inventarioItemId);
+  for (const codigo of codigosNuevos) {
+    await requisicionItemsRepositorio.fijarCodigo(conexion, codigo.id, codigo.inventarioItemId);
+    codigo.bomHeredadas = await bomItemsRepositorio.heredarCodigos(conexion, [codigo]);
   }
 }
 
@@ -257,6 +262,16 @@ async function fijarCodigosNuevos(conexion, codigosNuevos) {
 // la auditoría de la requisición.
 async function auditarCodigosNuevos(pool, requisicionId, ordenId, codigosNuevos, usuarioId) {
   if (codigosNuevos.length === 0) return;
+  for (const linea of codigosNuevos.flatMap((c) => c.bomHeredadas || [])) {
+    await auditoria.registrar(pool, {
+      tabla: "bom_items",
+      registroId: linea.id,
+      accion: "actualizar",
+      usuarioId,
+      datosAnteriores: { inventario_item_id: null },
+      datosNuevos: { inventario_item_id: linea.inventario_item_id, orden_compra_id: ordenId },
+    });
+  }
   await auditoria.registrar(pool, {
     tabla: "requisiciones",
     registroId: requisicionId,
