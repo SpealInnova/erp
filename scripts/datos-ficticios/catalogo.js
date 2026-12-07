@@ -1,4 +1,7 @@
 // Catálogo ficticio del almacén (Fase 2c): ítems FIC-… para probar la lista de materiales.
+// SPEAL fabrica equipos (generadores PSA, analizadores) y produce y distribuye gases
+// medicinales e industriales: el catálogo cubre las dos líneas (cilindros y válvulas CGA, redes
+// de gases medicinales, criogenia, llenado de cilindros, soldadura y oxigenoterapia).
 //
 // - La mitad con existencias y costo (se entregan desde el almacén); la otra mitad sin
 //   existencias (se compran).
@@ -106,6 +109,76 @@ const FILAS = [
   ["GAS-P21", "gas", "Gases", "Cilindro de gas patrón O2 21 %", "cilindro", 0],
   ["GAS-PN2", "gas", "Gases", "Cilindro de gas patrón N2 99,999 %", "cilindro", 0],
   ["GAS-AR", "gas", "Gases", "Cilindro de argón 6 m3", "cilindro", 0],
+  ["GAS-O2I", "gas", "Gases", "Cilindro de oxígeno industrial 6 m3", "cilindro", 8, 70000, null, ["CASITA", "", ""]],
+  ["GAS-CO2", "gas", "Gases", "Cilindro de CO2 25 kg", "cilindro", 4, 120000, null, ["CASITA", "", ""]],
+  ["GAS-ACE", "gas", "Gases", "Cilindro de acetileno 6 kg", "cilindro", 0],
+  ["GAS-MEZ", "gas", "Gases", "Cilindro de mezcla argón/CO2 80/20 de 6 m3", "cilindro", 0],
+  // Cilindros y válvulas (distribución)
+  ["CIL-6M3", "equipo", "Cilindros", "Cilindro de acero 40 L (6 m3) para oxígeno, sin válvula", "und", 30, 780000, 5, ["CASITA", "", ""]],
+  ["CIL-ALU-E", "equipo", "Cilindros", "Cilindro de aluminio tipo E (0,68 m3) para oxígeno portátil", "und", 0],
+  ["VAL-540", "material", "Cilindros", "Válvula de cilindro CGA 540 para oxígeno", "und", 40, 185000, 8, [A2, "BLOQUE A3", "NIVEL 2"]],
+  ["VAL-870", "material", "Cilindros", "Válvula de cilindro tipo yugo CGA 870 (pin index)", "und", 0],
+  ["VAL-580", "material", "Cilindros", "Válvula de cilindro CGA 580 para nitrógeno y argón", "und", 0],
+  ["VAL-320", "material", "Cilindros", "Válvula de cilindro CGA 320 para CO2", "und", 0],
+  ["CAP-CIL", "material", "Cilindros", "Capuchón protector de válvula para cilindro de 6 m3", "und", 60, 38000, 10, [A2, "BLOQUE A3", "NIVEL 3"]],
+  ["SEL-TER", "material", "Cilindros", "Sello termoencogible de garantía para válvula", "und", 2000, 180, 300, [A1, "BLOQUE A1", "NIVEL 1"]],
+  ["ETI-GM", "material", "Cilindros", "Etiqueta de gas medicinal con lote y vencimiento", "und", 1500, 350, 200, [A1, "BLOQUE A1", "NIVEL 2"]],
+  ["CAR-CIL", "material", "Cilindros", "Carro portacilindros para cilindro de 6 m3", "und", 8, 320000, null, [A1, "BLOQUE A2", "NIVEL 1"]],
+  ["CAD-CIL", "material", "Cilindros", "Cadena con soporte de pared para cilindros", "und", 0],
+  // Red de gases medicinales (instalaciones en hospitales)
+  ["MANI-O2", "equipo", "Gases medicinales", "Manifold automático de oxígeno 2x5 cilindros", "und", 0],
+  ["PIG-540", "material", "Gases medicinales", "Latiguillo flexible de alta presión CGA 540 con check", "und", 20, 240000, 4, [A2, "BLOQUE B3", "NIVEL 2"]],
+  ["ALA-MAE", "material", "Gases medicinales", "Alarma maestra de gases medicinales (O2, aire y vacío)", "und", 0],
+  ["ALA-ZON", "material", "Gases medicinales", "Alarma de zona de 3 gases con display", "und", 0],
+  ["CVZ-3", "material", "Gases medicinales", "Caja de válvulas de zona de 3 gases con manómetros", "und", 0],
+  ["TOM-O2", "material", "Gases medicinales", "Toma de pared DISS para oxígeno", "und", 48, 165000, 10, [A2, "BLOQUE B3", "NIVEL 3"]],
+  ["TOM-AIR", "material", "Gases medicinales", "Toma de pared DISS para aire medicinal", "und", 30, 165000, 6, [A2, "BLOQUE B3", "NIVEL 4"]],
+  ["TOM-VAC", "material", "Gases medicinales", "Toma de pared DISS para vacío", "und", 0],
+  ["FLU-O2", "material", "Gases medicinales", "Flujómetro de oxígeno 0-15 L/min con conector DISS", "und", 30, 145000, 6, [A2, "BLOQUE B4", "NIVEL 1"]],
+  ["HUM-O2", "material", "Gases medicinales", "Humidificador de burbuja reutilizable", "und", 60, 28000, 10, [A2, "BLOQUE B4", "NIVEL 2"]],
+  ["VAC-REG", "material", "Gases medicinales", "Regulador de vacío continuo con frasco recolector", "und", 0],
+  ["TUB-CUK12", "material", "Tubería", 'Tubería de cobre 1/2" tipo K limpia para oxígeno', "m", 120, 61000, 20, [A2, "BLOQUE E3", "NIVEL 5"]],
+  ["TUB-CUK34", "material", "Tubería", 'Tubería de cobre 3/4" tipo K limpia para oxígeno', "m", 0],
+  ["TUB-CUK1", "material", "Tubería", 'Tubería de cobre 1" tipo K limpia para oxígeno', "m", 0],
+  ["COD-CU12", "material", "Accesorios", 'Codo de cobre 90° 1/2" para soldar', "und", 200, 4800, 30, [A2, "BLOQUE C4", "NIVEL 1"]],
+  ["TEE-CU12", "material", "Accesorios", 'Tee de cobre 1/2" para soldar', "und", 0],
+  ["VB-LAT34", "material", "Válvulas", 'Válvula de bola de latón 3/4" limpia para oxígeno', "und", 10, 135000, null, [A2, "BLOQUE C4", "NIVEL 2"]],
+  ["SOL-PLA", "material", "Consumibles", "Soldadura de plata 15 % en varilla", "kg", 4, 1450000, 1, [A2, "BLOQUE C4", "NIVEL 3"]],
+  ["FUN-FLX", "material", "Consumibles", "Fundente para soldadura de plata, frasco 250 g", "und", 6, 48000, null, [A2, "BLOQUE C4", "NIVEL 4"]],
+  ["SOP-TUB", "material", "Accesorios", 'Abrazadera para tubería de cobre 1/2"', "und", 300, 1200, 50, [A2, "BLOQUE C4", "NIVEL 5"]],
+  ["CIN-GAS", "material", "Consumibles", "Cinta de señalización de tubería por gas", "rollo", 0],
+  // Criogenia (oxígeno líquido)
+  ["TQC-3000", "equipo", "Criogenia", "Tanque criogénico estacionario 3000 L para oxígeno líquido", "und", 0],
+  ["VAP-60", "equipo", "Criogenia", "Vaporizador atmosférico 60 Nm3/h", "und", 0],
+  ["REG-LIN", "material", "Criogenia", 'Regulador de línea final 1" para oxígeno', "und", 0],
+  ["VC-12", "material", "Criogenia", 'Válvula criogénica de globo 1/2" en bronce', "und", 0],
+  ["VAL-CRI", "material", "Criogenia", 'Válvula de alivio criogénica 1/2" 17 bar', "und", 0],
+  ["TEL-NIV", "material", "Criogenia", "Telemetría de nivel y presión para tanque criogénico", "und", 0],
+  ["TER-180", "equipo", "Criogenia", "Termo criogénico (dewar) 180 L para oxígeno líquido", "und", 2, 14500000, null, [PSA, "BLOQUE E3", "NIVEL 1"]],
+  ["MAG-CRI", "material", "Criogenia", 'Manguera criogénica de trasvase 1" x 2 m', "und", 0],
+  // Llenado de cilindros (planta de gases)
+  ["BOO-O2", "equipo", "Llenado de cilindros", "Compresor booster de oxígeno 150 bar, 20 Nm3/h", "und", 0],
+  ["MAN-AP", "material", "Llenado de cilindros", "Manómetro 100 mm 0-315 bar limpio para oxígeno", "und", 6, 160000, null, [A2, "BLOQUE C1", "NIVEL 3"]],
+  ["VAG-AP", "material", "Llenado de cilindros", 'Válvula de aguja de alta presión 1/4" NPT 400 bar', "und", 0],
+  ["VS-AP", "material", "Llenado de cilindros", "Válvula de seguridad de alta presión 165 bar", "und", 0],
+  ["TUB-AP14", "material", "Llenado de cilindros", 'Tubería inox 316 sin costura 1/4" para alta presión', "m", 30, 38000, null, [A2, "BLOQUE E3", "NIVEL 4"]],
+  ["BAS-300", "equipo", "Llenado de cilindros", "Báscula de piso 300 kg para cilindros", "und", 1, 2900000, null, [PSA, "BLOQUE E2", "NIVEL 2"]],
+  ["BOM-VAC", "equipo", "Llenado de cilindros", "Bomba de vacío para purga de cilindros", "und", 0],
+  ["ANZ-PAR", "equipo", "Llenado de cilindros", "Analizador paramagnético de pureza de oxígeno", "und", 0],
+  // Gases industriales (soldadura y corte)
+  ["MANI-IND", "material", "Gases industriales", "Manifold manual 2x3 cilindros para gas industrial", "und", 0],
+  ["ARR-LLA", "material", "Gases industriales", "Válvula arrestallamas para oxígeno y acetileno", "und", 0],
+  ["REG-AR", "material", "Gases industriales", "Regulador de argón/CO2 con flujómetro CGA 580", "und", 10, 290000, null, [A1, "BLOQUE C3", "NIVEL 1"]],
+  ["REG-O2I", "material", "Gases industriales", "Regulador de oxígeno industrial CGA 540 de doble manómetro", "und", 0],
+  ["REG-ACE", "material", "Gases industriales", "Regulador de acetileno CGA 510", "und", 0],
+  ["MAG-OXA", "material", "Gases industriales", 'Manguera gemela oxiacetilénica 1/4"', "m", 100, 9800, null, [A1, "BLOQUE C3", "NIVEL 2"]],
+  ["TUB-AC34", "material", "Tubería", 'Tubería de acero al carbono SCH 40 3/4" para acetileno', "m", 0],
+  // Oxigenoterapia domiciliaria
+  ["REG-O2M", "material", "Oxigenoterapia", "Regulador de oxígeno CGA 540 con flujómetro 0-15 L/min", "und", 25, 210000, 5, [A1, "BLOQUE C4", "NIVEL 1"]],
+  ["REG-870", "material", "Oxigenoterapia", "Regulador de oxígeno tipo yugo CGA 870 con flujómetro", "und", 0],
+  ["CAN-NAS", "material", "Oxigenoterapia", "Cánula nasal adulto con tubo de 2 m", "und", 400, 2600, 80, [A1, "BLOQUE C4", "NIVEL 2"]],
+  ["MAS-NR", "material", "Oxigenoterapia", "Mascarilla de no reinhalación adulto", "und", 0],
+  ["BOL-POR", "material", "Oxigenoterapia", "Bolso portacilindro para cilindro portátil", "und", 0],
 ];
 
 const CATALOGO = FILAS.map(

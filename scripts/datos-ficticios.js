@@ -4,10 +4,11 @@
 //       npm run datos-ficticios -- staging            (solo https://erp-test.speal-pad.com)
 //       npm run datos-ficticios -- local --borrar     (quita lo cargado)
 //
-// Carga un catálogo de ítems FIC-… (scripts/datos-ficticios/catalogo.js) y un cliente
-// "[Ficticio] …" con 4 proyectos, cada uno con su expediente y su BOM
-// (scripts/datos-ficticios/modelos.js): dos expedientes liberados (uno con un cambio de diseño
-// aprobado) y dos pendientes. Sin requisiciones ni OC: las crea el equipo al probar.
+// Carga un catálogo de ítems FIC-… (scripts/datos-ficticios/catalogo.js) y 4 clientes
+// "[Ficticio] …" (hospital, IPS domiciliaria, metalmecánica y distribuidora de gases) con 9
+// proyectos de las dos líneas de SPEAL, equipos y gases, cada uno con su expediente y su BOM
+// (scripts/datos-ficticios/modelos.js): cinco expedientes liberados (uno con un cambio de diseño
+// aprobado) y cuatro pendientes. Sin requisiciones ni OC: las crea el equipo al probar.
 //
 // - staging: la excepción que el usuario autorizó (2026-12-04) para probar la 2c; se carga
 //   después de desplegarla y solo cuando el usuario lo pide. Entra con una cuenta admin cuyas
@@ -33,16 +34,89 @@ const { MODELOS } = require("./datos-ficticios/modelos");
 const STAGING = "https://erp-test.speal-pad.com";
 const ARCHIVO_CREDENCIALES = path.join(os.homedir(), ".erp-datos-ficticios.env");
 const MARCA = "[Ficticio]";
-const CLIENTE = `${MARCA} Hospital de pruebas BOM`;
+const CLIENTES = {
+  hospital: { nombre: `${MARCA} Hospital de pruebas BOM`, ciudad: "Bogotá", dominio: "hospital" },
+  ips: { nombre: `${MARCA} IPS domiciliaria de pruebas`, ciudad: "Villavicencio", dominio: "ips" },
+  industria: { nombre: `${MARCA} Metalmecánica de pruebas`, ciudad: "Medellín", dominio: "taller" },
+  distribuidora: {
+    nombre: `${MARCA} Distribuidora de gases de pruebas`,
+    ciudad: "Cali",
+    dominio: "gases",
+  },
+};
 const RETIRO = "Retiro de los datos ficticios de la Fase 2c";
 const CERRADOS = ["cerrado", "cancelado"];
 
-// Un proyecto por modelo; así queda su expediente.
+// Un proyecto por modelo: su cliente, su línea de negocio y cómo queda su expediente.
+const MEDICINALES = "Gases medicinales";
+const INDUSTRIALES = "Gases industriales";
 const PROYECTOS = [
-  { clave: "O2-10", liberacion: "aprobado", conCambio: true, presupuesto: 95000000 },
-  { clave: "O2-30", liberacion: "aprobado_con_restricciones", presupuesto: 240000000 },
-  { clave: "N2-20", liberacion: "pendiente", presupuesto: 180000000 },
-  { clave: "ANZ", liberacion: "pendiente", presupuesto: 9500000 },
+  // Equipos
+  {
+    clave: "O2-10",
+    cliente: "hospital",
+    linea: MEDICINALES,
+    liberacion: "aprobado",
+    conCambio: true,
+    presupuesto: 95000000,
+  },
+  {
+    clave: "O2-30",
+    cliente: "hospital",
+    linea: MEDICINALES,
+    liberacion: "aprobado_con_restricciones",
+    presupuesto: 240000000,
+  },
+  {
+    clave: "N2-20",
+    cliente: "industria",
+    linea: INDUSTRIALES,
+    liberacion: "pendiente",
+    presupuesto: 180000000,
+  },
+  {
+    clave: "ANZ",
+    cliente: "hospital",
+    linea: MEDICINALES,
+    liberacion: "pendiente",
+    presupuesto: 9500000,
+  },
+  // Gases: instalaciones, llenado y distribución
+  {
+    clave: "RED-24",
+    cliente: "hospital",
+    linea: MEDICINALES,
+    liberacion: "aprobado",
+    presupuesto: 320000000,
+  },
+  {
+    clave: "CRIO-3000",
+    cliente: "hospital",
+    linea: MEDICINALES,
+    liberacion: "pendiente",
+    presupuesto: 520000000,
+  },
+  {
+    clave: "LLE-10",
+    cliente: "distribuidora",
+    linea: "Producción de gases",
+    liberacion: "aprobado_con_restricciones",
+    presupuesto: 410000000,
+  },
+  {
+    clave: "IND-8",
+    cliente: "industria",
+    linea: INDUSTRIALES,
+    liberacion: "pendiente",
+    presupuesto: 85000000,
+  },
+  {
+    clave: "KIT-DOM",
+    cliente: "ips",
+    linea: MEDICINALES,
+    liberacion: "aprobado_con_restricciones",
+    presupuesto: 4200000,
+  },
 ];
 
 const q = (texto) => encodeURIComponent(texto);
@@ -64,9 +138,19 @@ async function todos(api, ruta, clave) {
   }
 }
 
-async function buscarCliente(api) {
+// Los clientes ficticios que ya existen, por clave de CLIENTES.
+async function buscarClientes(api) {
   const clientes = await todos(api, `/clientes?q=${q(MARCA)}`, "clientes");
-  return clientes.find((c) => c.nombre_razon_social === CLIENTE) || null;
+  const existentes = new Map();
+  for (const [clave, { nombre }] of Object.entries(CLIENTES)) {
+    const cliente = clientes.find((c) => c.nombre_razon_social === nombre);
+    if (cliente) existentes.set(clave, cliente);
+  }
+  return existentes;
+}
+
+async function proyectosDe(api, cliente) {
+  return todos(api, `/proyectos?cliente_id=${cliente.id}`, "proyectos");
 }
 
 async function itemsFicticios(api) {
@@ -149,16 +233,17 @@ async function completarExpediente(api, exp, modelo, yo) {
 
 async function cargar(api) {
   const yo = api.usuario.id;
-  const existente = await buscarCliente(api);
-  if (existente) {
-    const proyectos = await todos(api, `/proyectos?cliente_id=${existente.id}`, "proyectos");
-    const activos = proyectos.filter((p) => !CERRADOS.includes(p.estado));
-    if (activos.length > 0) {
-      console.log(
-        `Ya están cargados: ${activos.map((p) => p.codigo_pry).join(", ")}. No se carga nada.`
-      );
-      return;
-    }
+  const clientes = await buscarClientes(api);
+  const activos = [];
+  for (const cliente of clientes.values()) {
+    const proyectos = await proyectosDe(api, cliente);
+    activos.push(...proyectos.filter((p) => !CERRADOS.includes(p.estado)));
+  }
+  if (activos.length > 0) {
+    console.log(
+      `Ya están cargados: ${activos.map((p) => p.codigo_pry).join(", ")}. No se carga nada.`
+    );
+    return;
   }
 
   const items = await itemsFicticios(api);
@@ -169,22 +254,26 @@ async function cargar(api) {
     itemsCreados += 1;
   }
 
-  const cliente =
-    existente ||
-    (
+  let numeroCliente = 0;
+  for (const [clave, datos] of Object.entries(CLIENTES)) {
+    if (clientes.has(clave)) continue;
+    numeroCliente += 1;
+    const cliente = (
       await api.post("/clientes", {
-        nombre_razon_social: CLIENTE,
+        nombre_razon_social: datos.nombre,
         tipo_identificacion: "NIT",
         // Único aunque haya uno borrado de una carga anterior (la clave única los incluye).
-        numero_identificacion: `FIC-${Date.now()}`,
+        numero_identificacion: `FIC-${Date.now()}-${numeroCliente}`,
         pais: "Colombia",
-        ciudad: "Bogotá",
+        ciudad: datos.ciudad,
         direccion: "Calle Ficticia 1 # 2-3",
         contacto_nombre: "Contacto Ficticio",
         contacto_telefono: "3000000000",
-        contacto_email: "compras@hospital-ficticio.test",
+        contacto_email: `compras@${datos.dominio}-ficticio.test`,
       })
     ).principal;
+    clientes.set(clave, cliente);
+  }
 
   const resumen = [];
   let lineas = 0;
@@ -192,10 +281,10 @@ async function cargar(api) {
     const modelo = MODELOS.find((m) => m.clave === plan.clave);
     const proyecto = (
       await api.post("/proyectos", {
-        cliente_id: cliente.id,
+        cliente_id: clientes.get(plan.cliente).id,
         responsable_id: yo,
         nombre_proyecto: `${MARCA} ${modelo.producto}`,
-        linea_negocio: "Gases medicinales",
+        linea_negocio: plan.linea,
         presupuesto_estimado: plan.presupuesto,
       })
     ).principal;
@@ -232,11 +321,10 @@ async function cargar(api) {
       lineas += 1;
     }
     resumen.push(
-      `  ${proyecto.codigo_pry} · ${expediente.codigo_expediente} · ${plan.liberacion} · ${modelo.producto}`
+      `  ${proyecto.codigo_pry} · ${expediente.codigo_expediente} · ${plan.liberacion} · ${modelo.producto} (${CLIENTES[plan.cliente].nombre})`
     );
   }
 
-  console.log(`Cliente: ${CLIENTE}`);
   console.log(resumen.join("\n"));
   console.log(
     `Ítems ${PREFIJO}: ${itemsCreados} creados (${CATALOGO.length - itemsCreados} ya estaban). Líneas de BOM: ${lineas}.`
@@ -292,11 +380,14 @@ async function borrar(api, password) {
   const dejados = [];
   let proyectosBorrados = 0;
   let lineas = 0;
-  const cliente = await buscarCliente(api);
-  if (cliente) {
-    const proyectos = await todos(api, `/proyectos?cliente_id=${cliente.id}`, "proyectos");
-    const requisiciones = await todos(api, `/requisiciones?q=${q(MARCA)}`, "requisiciones");
-    const expedientes = await todos(api, `/expedientes-diseno?q=${q(MARCA)}`, "expedientes");
+  const clientes = await buscarClientes(api);
+  const requisiciones =
+    clientes.size > 0 ? await todos(api, `/requisiciones?q=${q(MARCA)}`, "requisiciones") : [];
+  const expedientes =
+    clientes.size > 0 ? await todos(api, `/expedientes-diseno?q=${q(MARCA)}`, "expedientes") : [];
+  for (const cliente of clientes.values()) {
+    const proyectos = await proyectosDe(api, cliente);
+    let borradosDelCliente = 0;
     for (const proyecto of proyectos) {
       const ligadas = requisiciones.filter((r) => r.proyecto_id === proyecto.id);
       if (ligadas.length > 0) {
@@ -313,10 +404,11 @@ async function borrar(api, password) {
         password,
         justificacion: RETIRO,
       });
-      if (intento.estado === 204) proyectosBorrados += 1;
+      if (intento.estado === 204) borradosDelCliente += 1;
       else dejados.push(`${proyecto.codigo_pry}: ${intento.error || `HTTP ${intento.estado}`}`);
     }
-    if (proyectosBorrados === proyectos.length) await api.del(`/clientes/${cliente.id}`);
+    proyectosBorrados += borradosDelCliente;
+    if (borradosDelCliente === proyectos.length) await api.del(`/clientes/${cliente.id}`);
   }
 
   const items = await itemsFicticios(api);

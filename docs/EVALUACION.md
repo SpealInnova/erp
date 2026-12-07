@@ -212,11 +212,17 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   fuera de ella lleva motivo (400); los servicios no.
 - **Auditor:** D3.c deja de ser estructural (requisiciones con materiales fuera de la BOM, con o
   sin motivo) y se agrega D3.d (proyectos en Producción o después con líneas por pedir).
-- **Datos ficticios** (`npm run datos-ficticios`, `scripts/datos-ficticios/`): 80 ítems `FIC-…`
-  (44 con existencias) y un cliente "[Ficticio] Hospital de pruebas BOM" con 4 proyectos y su
-  expediente: generador de oxígeno PSA 10 Nm³/h (liberado, con un cambio de diseño aprobado),
-  PSA 30 Nm³/h (liberado con restricciones), generador de nitrógeno PSA 20 Nm³/h y analizador de
-  oxígeno (pendientes). 81 líneas de BOM, 10 de ellas materiales nuevos.
+- **Datos ficticios** (`npm run datos-ficticios`, `scripts/datos-ficticios/`): 144 ítems `FIC-…`
+  (71 con existencias) de las dos líneas de SPEAL, equipos y gases medicinales e industriales
+  (cilindros y válvulas CGA, red de gases medicinales, criogenia, llenado de cilindros, soldadura y
+  oxigenoterapia). 4 clientes "[Ficticio] …" (hospital, IPS domiciliaria, metalmecánica y
+  distribuidora de gases) con 9 proyectos y su expediente:
+  - liberados: generador de oxígeno PSA 10 Nm³/h (con un cambio de diseño aprobado) y red de gases
+    medicinales de 24 camas (aprobados); PSA 30 Nm³/h, estación de llenado de cilindros de 10
+    puestos y kit de oxigenoterapia domiciliaria (con restricciones);
+  - pendientes: generador de nitrógeno PSA 20 Nm³/h, analizador de oxígeno, central criogénica de
+    3000 L y red de gases industriales de 8 puestos.
+  - 169 líneas de BOM, 20 de ellas materiales nuevos.
   - Sin correos ni avisos a otras personas: todo responsable es el usuario que carga y los
     proyectos quedan en Prospecto (cambiar de fase envía correo).
   - No duplica: si los proyectos ficticios existen, no carga. `--borrar` los quita (BOM,
