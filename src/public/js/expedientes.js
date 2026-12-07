@@ -217,7 +217,8 @@ function bloqueEstadoExpediente(expediente, { alCambiar }) {
   return bloque;
 }
 
-async function vistaExpedienteForm(id) {
+// opciones.paso: paso del expediente que se abre primero (?paso= en el enlace).
+async function vistaExpedienteForm(id, opciones = {}) {
   marcarMenu("expedientes-diseno");
   mostrarCargando();
 
@@ -265,6 +266,7 @@ async function vistaExpedienteForm(id) {
     usuarios,
     datos: tarjeta,
     alCambiarEstado: () => vistaExpedienteForm(id),
+    pasoInicial: opciones.paso,
   });
   contenido.append(...elementos);
 }

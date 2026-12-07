@@ -5,12 +5,21 @@
 //
 // hechos: { clave: id del documento | null }, de documentosDelProyecto
 // (repositorios/proyectoDocumentosRepositorio.js). El auditor pasa verdadero o falso.
+// Dónde se hace cada actividad (incluidas estas) está en dominio/destinosActividades.js.
 const { ESTADOS, TEXTO_ESTADO } = require("./estadoProyecto");
 
 // Documentos que respaldan una fase o una actividad. tipo: lo que se guarda en
 // proyecto_actividades.documento_tipo; ruta: el módulo de la pantalla (#/<ruta>/<id>).
 // La validación conforme vive dentro del expediente: se enlaza el expediente.
 const DOCUMENTOS = {
+  // El proyecto mismo: existe con código y cliente desde que se crea (decisión del usuario del
+  // 2026-12-07). Completa las actividades de creación del proyecto.
+  proyecto: {
+    tipo: "proyecto",
+    ruta: "proyectos",
+    texto: "el proyecto registrado con su código y cliente",
+    etiqueta: "Proyecto registrado",
+  },
   cotizacion_aceptada: {
     tipo: "cotizacion",
     ruta: "cotizaciones",
@@ -130,6 +139,13 @@ const REQUISITOS_DE_FASE = [
 // Actividades de la plantilla (dominio/actividadesCatalogoProyecto.js) que se marcan solas cuando
 // el proyecto tiene su documento. A mano no se completan sin él.
 const ACTIVIDADES_CON_DOCUMENTO = [
+  { fase: ESTADOS.PLANEACION, descripcion: "Crear proyecto en el sistema", clave: "proyecto" },
+  { fase: ESTADOS.PLANEACION, descripcion: "Asignar código del proyecto", clave: "proyecto" },
+  {
+    fase: ESTADOS.PLANEACION,
+    descripcion: "Registrar cliente / área solicitante",
+    clave: "proyecto",
+  },
   {
     fase: ESTADOS.PLANEACION,
     descripcion: "Revisar cotización / OC / contrato",

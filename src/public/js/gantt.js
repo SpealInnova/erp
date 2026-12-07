@@ -550,6 +550,47 @@
       caja.style.top = `${arriba}px`;
     }
 
+    // Dónde se hace la actividad (src/dominio/destinosActividades.js, llega en
+    // actividad.destino): el botón "Ir a…" o, si no tiene registro en el ERP, la nota
+    // y el botón de evidencias (también en el engranaje).
+    function dondeSeHace(actividad, tarea, barra) {
+      const zona = crear("div", "gantt-popup-destino");
+      const { destino } = actividad;
+      if (destino && destino.tipo !== "evidencias") {
+        if (actividad.estado === "completada" && actividad.documento) return zona;
+        zona.append(crear("span", "gantt-popup-nota", "Dónde se hace:"));
+        const ir = crear("button", "boton boton-pequeno", destino.texto);
+        ir.type = "button";
+        ir.addEventListener("click", () => {
+          cerrarPopup();
+          window.destinos.irADestino(actividad, opciones.proyecto || { id: proyectoId });
+        });
+        zona.append(ir);
+        return zona;
+      }
+      if (!actividad.documento && actividad.estado !== "completada") {
+        zona.append(
+          crear(
+            "p",
+            "gantt-popup-nota",
+            "Se hace fuera del ERP: al terminarla, márcala Finalizada y adjunta su evidencia."
+          )
+        );
+      }
+      const evidencias = crear(
+        "button",
+        "boton boton-secundario boton-pequeno gantt-popup-evidencias",
+        "Evidencias"
+      );
+      evidencias.type = "button";
+      evidencias.addEventListener("click", () => {
+        cerrarPopup();
+        abrirGestion(tarea, barra, { conEvidencias: true });
+      });
+      zona.append(evidencias);
+      return zona;
+    }
+
     function abrirPopup(tarea, barra) {
       cerrarPopup();
       const { actividad } = tarea;
@@ -631,7 +672,7 @@
         acciones.append(b);
       });
 
-      caja.append(cabecera, titulo, datos, acciones);
+      caja.append(cabecera, titulo, datos, acciones, dondeSeHace(actividad, tarea, barra));
       if (tarea.provisional) {
         caja.append(
           crear(
@@ -709,7 +750,8 @@
       return select;
     }
 
-    function abrirGestion(tarea, barra) {
+    // conEvidencias: abre la ventana con sus evidencias desplegadas.
+    function abrirGestion(tarea, barra, { conEvidencias = false } = {}) {
       const { actividad } = tarea;
       const idTitulo = `gantt-dialogo-${++secuenciaIds}`;
       const dialogo = crear("dialog", "dialogo-actividad");
@@ -952,6 +994,7 @@
       raiz.append(dialogo);
       dialogo.showModal();
       descripcion.focus();
+      if (conEvidencias) botonEvidencias.click();
     }
 
     dibujar();

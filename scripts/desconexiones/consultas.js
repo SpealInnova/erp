@@ -85,6 +85,8 @@ async function hechosDeProyectos(leer, contexto) {
     id: f.id,
     codigo: f.codigo,
     estado: f.estado,
+    // El proyecto existe con código y cliente: completa las actividades de su creación.
+    proyecto: true,
     cotizacion_aceptada: f.cotizacion === "aceptada",
     expediente_liberado: Boolean(f.liberado),
     requisicion: Number(f.requisiciones) > 0,
@@ -616,8 +618,20 @@ const DESCONEXIONES = [
         if (completada && !p[regla.clave]) sinDocumento.push(`${p.codigo} · ${a.descripcion}`);
         if (!completada && p[regla.clave]) sinMarcar.push(`${p.codigo} · ${a.descripcion}`);
       });
+      // La recepción existe desde la Fase 2b (recepciones_oc): ya no es estructural.
       const recibir = await leer(
         `SELECT p.codigo_pry AS codigo FROM proyecto_actividades a
+         JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
+         WHERE a.deleted_at IS NULL AND a.estado = 'completada'
+           AND a.descripcion = 'Recibir materiales'
+           AND NOT EXISTS (
+             SELECT 1 FROM recepciones_oc rc
+             JOIN ordenes_compra oc ON oc.id = rc.orden_compra_id AND oc.deleted_at IS NULL
+             JOIN requisiciones r ON r.id = oc.requisicion_id AND r.deleted_at IS NULL
+             WHERE r.proyecto_id = p.id)`
+      );
+      const conRecibir = await leer(
+        `SELECT COUNT(*) AS n FROM proyecto_actividades a
          JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
          WHERE a.deleted_at IS NULL AND a.estado = 'completada'
            AND a.descripcion = 'Recibir materiales'`
@@ -634,9 +648,9 @@ const DESCONEXIONES = [
           total: actividades.length,
         },
         {
-          texto: '"Recibir materiales" completada sin recepción registrada (no existe en el ERP)',
+          texto: '"Recibir materiales" completada sin recepción registrada en el almacén',
           casos: codigos(recibir),
-          estructural: true,
+          total: Number(conRecibir[0].n),
         },
       ];
     },

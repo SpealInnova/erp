@@ -88,8 +88,9 @@ test.describe("Gantt de actividades", () => {
   }) => {
     const { gantt } = await proyectoEnPlaneacion(page, "Ancho");
 
+    // Las 3 de creación del proyecto ya vienen completadas (otro color): se mide una pendiente.
     const colorBarra = await gantt
-      .locator(".gantt-barra")
+      .locator(".gantt-barra:not(.gantt-barra--completada)")
       .first()
       .evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(colorBarra).toBe("rgb(201, 147, 10)"); // #c9930a, color de marca
@@ -197,11 +198,14 @@ test.describe("Gantt de actividades", () => {
     const { actividades } = await (
       await page.request.get(`/proyectos/${proyectoId}/actividades`, { headers })
     ).json();
-    const primera = actividades.find((a) => a.fase === "planeacion");
+    // Las 3 de creación del proyecto ya vienen completadas: se gestiona la primera pendiente.
+    const dePlaneacion = actividades.filter((a) => a.fase === "planeacion");
+    const primera = dePlaneacion.find((a) => a.estado === "pendiente");
+    const completadasAntes = dePlaneacion.filter((a) => a.estado === "completada").length;
     const totalBarras = await gantt.locator(".gantt-barra").count();
 
     // Resumen
-    await gantt.locator(".gantt-barra").first().click();
+    await gantt.locator(`.gantt-barra[data-actividad-id="${primera.id}"]`).click();
     const popup = page.locator(".gantt-popup");
     await expect(popup).toBeVisible();
     await expect(popup.getByRole("heading", { name: primera.descripcion })).toBeVisible();
@@ -233,7 +237,9 @@ test.describe("Gantt de actividades", () => {
 
     const barra = gantt.locator(`.gantt-barra[data-actividad-id="${primera.id}"]`);
     await expect(barra).toHaveClass(/gantt-barra--completada/);
-    await expect(seccion.locator("details[open] > summary")).toContainText(`1/${totalBarras}`);
+    await expect(seccion.locator("details[open] > summary")).toContainText(
+      `${completadasAntes + 1}/${totalBarras}`
+    );
 
     const guardada = (
       await (await page.request.get(`/proyectos/${proyectoId}/actividades`, { headers })).json()

@@ -53,8 +53,12 @@ test("tarjetas, estados y prioridad desde el Gantt, siguiente paso, etapas y lí
   await expect(siguiente).toContainText("Siguiente paso: Avanzar:");
   await expect(siguiente).toContainText("Planeación");
 
+  // Las 3 de creación del proyecto se marcan solas: se trabaja con las pendientes.
+  const pendientes = gantt.locator(".gantt-barra:not(.gantt-barra--completada)");
+  await expect(gantt.locator(".gantt-barra--completada")).toHaveCount(3);
+
   // Iniciar y luego finalizar desde el resumen de la barra
-  const primera = gantt.locator(".gantt-barra").first();
+  const primera = pendientes.first();
   const id = await primera.getAttribute("data-actividad-id");
   const barra = () => gantt.locator(`.gantt-barra[data-actividad-id="${id}"]`);
   await primera.click();
@@ -67,7 +71,7 @@ test("tarjetas, estados y prioridad desde el Gantt, siguiente paso, etapas y lí
   await expect(barra()).toHaveClass(/gantt-barra--completada/);
 
   // Prioridad Urgente desde el engranaje de otra actividad
-  const otra = gantt.locator(".gantt-barra").nth(1);
+  const otra = pendientes.first();
   const idOtra = await otra.getAttribute("data-actividad-id");
   await otra.click();
   await page.getByRole("button", { name: "Gestionar actividad" }).click();

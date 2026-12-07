@@ -763,3 +763,30 @@ html[data-contraste="alto"] .gantt-marco {
   padding: 6px 12px;
   font-size: 0.8125rem;
 }
+
+/* Dónde se hace la actividad: "Ir a…" o la nota y el botón de evidencias */
+.gantt-popup-destino {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.gantt-popup-destino:empty {
+  display: none;
+}
+
+.gantt-popup-destino .gantt-popup-nota {
+  margin: 0;
+}
+
+.gantt-popup-destino p.gantt-popup-nota {
+  flex-basis: 100%;
+}
+
+.gantt-popup-destino .boton {
+  margin-top: 0;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+}

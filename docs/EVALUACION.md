@@ -93,7 +93,7 @@ cuentan todos los registros y no suman al total de casos.
 | D10 Entrega y equipos | a. Serial entregado que no está en el registro · b. Ítem entregado sin serial · c. Acta de cierre sin acta de entrega |
 | D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. [E] Hallazgos que no llegan al expediente |
 | D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin expediente liberado · Producción sin OC aprobada · Calidad/FAT sin equipo con serial · Logística sin validación conforme · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
-| D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. [E] "Recibir materiales" completada sin recepción |
+| D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. "Recibir materiales" completada sin recepción en el almacén (estructural hasta la 2b) |
 | D14 Personas | a. Filas en el "equipo del proyecto" (oculto) · b. Tareas sin proyecto · c. Actividades de la fase actual sin responsable ni responsable de etapa |
 | D15 Datos eliminados | a. Documentos de un proyecto eliminado · b. Proyectos de un cliente eliminado |
 
@@ -106,9 +106,9 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   - pasar a Diseño exige cotización aceptada; a Compras, expediente liberado; a Producción, OC
     aprobada; a Calidad / FAT, equipo; a Logística, validación conforme; a Instalación, acta de
     entrega; a Seguimiento, acta de cierre. Si falta, la API responde 409 con `faltantes`;
-  - las 7 actividades de la plantilla ligadas a un documento se marcan solas al existir el
-    documento (`documento_tipo` y `documento_id`, migración 064) y no se completan, reabren ni
-    renombran a mano;
+  - las 7 actividades de la plantilla ligadas a un documento (10 desde el 2026-12-07) se marcan
+    solas al existir el documento (`documento_tipo` y `documento_id`, migración 064) y no se
+    completan, reabren ni renombran a mano;
   - devolver a una fase anterior exige motivo y lo hacen solo el responsable del proyecto y el
     Gerente General (o el rol admin). Al volver a avanzar se exige otra vez el documento.
 - **Los proyectos que ya existen no se corrigen hacia atrás:** sus casos se tratan en la Fase 5.
@@ -253,6 +253,28 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   - revisión de sitio en local: 62 de 62 pantallas OK (se agregó el paso Salidas del expediente,
     que trae la BOM).
 
+## "Ir a…": dónde se hace cada actividad (2026-12-07)
+
+- **El mapa vive en `src/dominio/destinosActividades.js`** (una sola fuente): cada una de las 177
+  actividades de la plantilla, por fase, va a un campo de la ficha, a los responsables de la etapa,
+  a un paso del expediente, a la requisición, a la OC, al almacén filtrado por el proyecto, al
+  serial del expediente, a las actas, a un reporte de servicio de su tipo, a Evidencias o al Gantt
+  (las que no tienen registro en el ERP). `GET /proyectos/:id/actividades` devuelve `destino`
+  (`tipo`, `texto`, `enlace`, `seMarcaSola`) o `null`. Si el documento aún no existe, el enlace
+  lleva a crearlo.
+- **Las 3 de creación del proyecto se marcan solas** ("Crear proyecto en el sistema", "Asignar
+  código del proyecto" y "Registrar cliente / área solicitante"; decisión del usuario del
+  2026-12-07): el documento es el propio proyecto (`documento_tipo = 'proyecto'`). Las migraciones
+  074 (transición) y 075 (estado) las completan en los proyectos activos que ya las tenían
+  abiertas; solo datos, se pueden repetir.
+- **Auditor:** D13.c deja de ser estructural: cuenta "Recibir materiales" completada sin recepción
+  en el almacén (`recepciones_oc` de una OC de una requisición del proyecto).
+- **Medición (2026-12-07, `erp_eval`):**
+  - escenario: "Actividades ligadas a un documento marcadas solas: 10 de 10" (antes 7 de 7); siguen
+    las 6 provocadas y las 6 prevenidas;
+  - auditor: D12 = 0 y D13 = 0 con 650 actividades ligadas en 65 proyectos (los anteriores
+    quedaron marcados por 074 y 075); D13.c, 0 de 0 (el escenario no marca "Recibir materiales").
+
 ## Pruebas
 
 - `tests/integration/auditoriaDesconexiones.test.js`:
@@ -276,5 +298,10 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   pedido, requisición que pasa la BOM y dos a la vez, línea de otro proyecto o de un expediente sin
   liberar, extra sin motivo, proyecto sin BOM igual que antes, el código de la OC que llega a la
   BOM y la auditoría escrita).
+- `tests/unit/destinosActividades.test.js`, `tests/integration/faseProyecto.test.js`,
+  `tests/integration/migracionActividadesCreacion.test.js` y `tests/e2e/destinos-actividades.spec.js`:
+  "Ir a…" (las 177 actividades con un destino válido, enlaces con y sin documento, las 3 de
+  creación marcadas solas y sin reabrir, 074 y 075 solo en proyectos activos y repetibles, y en la
+  pantalla el campo resaltado, el aviso con "Marcar como finalizada" y Evidencias en el Gantt).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

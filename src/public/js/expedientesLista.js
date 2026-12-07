@@ -205,6 +205,7 @@
    *  - alCambiar(expediente): cambió algo de un paso (opcional).
    *  - alCambiarEstado(): se liberó o se rechazó.
    *  - compacto: versión para el panel de la lista.
+   *  - pasoInicial: paso que se abre primero (ver montarExpedienteGuiado).
    * Devuelve { elementos, actualizar(expediente) }: actualizar repinta lo que
    * depende de los datos ya guardados.
    */
@@ -216,6 +217,7 @@
     alCambiar,
     alCambiarEstado,
     compacto = false,
+    pasoInicial,
   }) {
     const faltan = crear("div", "pdet-faltan");
     const guiado = await window.montarExpedienteGuiado({
@@ -228,6 +230,7 @@
         alCambiar?.(nuevo);
       },
       compacto,
+      pasoInicial,
     });
 
     function completar(f) {

@@ -51,9 +51,13 @@ test.describe("Flujo crítico: proyecto, fase, actividades y línea de tiempo", 
     const totalActividades = await barras.count();
     expect(totalActividades).toBeGreaterThan(0);
 
-    // Completar la primera actividad desde el engranaje de su barra
-    const idPrimera = await barras.first().getAttribute("data-actividad-id");
-    await barras.first().click();
+    // Completar la primera pendiente desde el engranaje de su barra (las 3 de creación del
+    // proyecto ya vienen completadas: se marcan solas)
+    const pendiente = seccionActividades
+      .locator("details[open] .gantt-barra:not(.gantt-barra--completada)")
+      .first();
+    const idPrimera = await pendiente.getAttribute("data-actividad-id");
+    await pendiente.click();
     await page.getByRole("button", { name: "Gestionar actividad" }).click();
     const dialogo = page.locator("dialog[open]");
     await dialogo.getByLabel("Estado", { exact: true }).selectOption("completada");

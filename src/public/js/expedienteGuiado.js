@@ -42,6 +42,8 @@
   /**
    *  - irAlEquipo(campo): lleva a los datos del equipo (modelo, serial).
    *  - alCambiar(expediente): cambió algo en un paso.
+   *  - pasoInicial: clave del paso que se abre primero (p. ej. "salidas", desde
+   *    "Ir a…" de una actividad del proyecto); si no, el primero que falta.
    * Devuelve { raiz, actualizar(expediente), completar(faltante) }.
    */
   async function montarExpedienteGuiado({
@@ -51,6 +53,7 @@
     irAlEquipo,
     alCambiar,
     compacto = false,
+    pasoInicial,
   }) {
     const { id } = expediente;
     const pendiente = expediente.estado_liberacion === "pendiente";
@@ -352,6 +355,8 @@
     let inicial = pasos.length - 1;
     if (pendiente) inicial = Math.max(primero, 0);
     else if (liberado && expediente.cambios_pendientes) inicial = ORDEN.indexOf("cambios");
+    const pedido = pasos.findIndex((p) => p.clave === pasoInicial);
+    if (pedido >= 0) inicial = pedido;
     await mostrarPaso(inicial);
 
     return {

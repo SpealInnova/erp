@@ -103,10 +103,11 @@ describirSiHayBD("Línea de tiempo de proyecto (integración contra BD real)", (
     const lista = await request(app)
       .get(`/proyectos/${proyectoId}/actividades`)
       .set(autorizacion());
-    const actividadId = lista.body.actividades[0].id;
+    // Las 3 de creación ya se marcaron solas: se completa a mano la primera pendiente.
+    const pendiente = lista.body.actividades.find((a) => a.estado === "pendiente");
 
     await request(app)
-      .put(`/proyectos/${proyectoId}/actividades/${actividadId}`)
+      .put(`/proyectos/${proyectoId}/actividades/${pendiente.id}`)
       .set(autorizacion())
       .send({ estado: "completada" });
 
@@ -114,10 +115,13 @@ describirSiHayBD("Línea de tiempo de proyecto (integración contra BD real)", (
       .get(`/proyectos/${proyectoId}/linea-tiempo`)
       .set(autorizacion());
 
-    const eventoActividad = respuesta.body.eventos.find(
+    const completadas = respuesta.body.eventos.filter(
       (e) => e.tabla === "proyecto_actividades" && e.actividad_cambio_estado?.a === "completada"
     );
-    expect(eventoActividad).toBeDefined();
-    expect(eventoActividad.actividad_descripcion).toBe(lista.body.actividades[0].descripcion);
+    expect(completadas.map((e) => e.actividad_descripcion)).toContain(pendiente.descripcion);
+    // También quedan en la línea de tiempo las que se marcaron solas.
+    expect(completadas.map((e) => e.actividad_descripcion)).toContain(
+      "Registrar cliente / área solicitante"
+    );
   });
 });

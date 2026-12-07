@@ -280,6 +280,13 @@ describe("auditor de desconexiones", () => {
     });
     await insertar("proyecto_actividades", {
       proyecto_id: pryF1,
+      fase: "compras",
+      categoria: "Recepción",
+      descripcion: "Recibir materiales",
+      estado: "completada",
+    });
+    await insertar("proyecto_actividades", {
+      proyecto_id: pryF1,
       fase: "seguimiento",
       categoria: "Cliente",
       descripcion: "Cerrar seguimiento con cliente",
@@ -464,6 +471,9 @@ describe("auditor de desconexiones", () => {
   test("actividades: completada sin documento y documento sin marcar", () => {
     expect(indicador("D13.a").casos).toContain(`${C.pryF1} · Crear requisición de materiales`);
     expect(indicador("D13.b").casos).toContain(`${C.pryF2} · Crear requisición de materiales`);
+    // Desde la 2b la recepción se registra en el almacén: D13.c ya no es estructural.
+    expect(indicador("D13.c").estructural).toBeFalsy();
+    expect(indicador("D13.c").casos).toContain(C.pryF1);
   });
 
   test("el proyecto en regla no aparece en ningún indicador", () => {

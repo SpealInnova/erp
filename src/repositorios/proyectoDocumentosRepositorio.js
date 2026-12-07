@@ -4,6 +4,7 @@ const { esConforme } = require("../dominio/liberacionExpediente");
 const { ESTADOS: ESTADOS_EXPEDIENTE } = require("../dominio/estadoExpedienteDiseno");
 const { ESTADOS: ESTADOS_OC } = require("../dominio/estadoOrdenCompra");
 const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
+const { ESTADOS: ESTADOS_REQUISICION } = require("../dominio/estadoRequisicion");
 const { subtotalSql, totalSql } = require("./valorOrdenCompra");
 
 const ESTADO_COTIZACION_ACEPTADA = ESTADOS_COTIZACION.ACEPTADA;
@@ -166,6 +167,7 @@ const OC_APROBADA = [ESTADOS_OC.APROBADA_PTE_PAGO, ESTADOS_OC.PAGA, ESTADOS_OC.C
 async function documentosDelProyecto(pool, proyectoId) {
   const [filas] = await pool.query(
     `SELECT
+       (SELECT id FROM proyectos WHERE id = ? AND deleted_at IS NULL) AS proyecto,
        (SELECT c.id FROM proyectos p JOIN cotizaciones c ON c.id = p.cotizacion_id
           WHERE p.id = ? AND c.deleted_at IS NULL AND c.estado = ?) AS cotizacion_aceptada,
        (SELECT MIN(id) FROM expedientes_diseno
@@ -180,6 +182,7 @@ async function documentosDelProyecto(pool, proyectoId) {
        (SELECT MIN(id) FROM actas_entrega_equipos WHERE proyecto_id = ? AND deleted_at IS NULL) AS acta_entrega,
        (SELECT MIN(id) FROM actas_cierre_satisfaccion WHERE proyecto_id = ? AND deleted_at IS NULL) AS acta_cierre`,
     [
+      proyectoId,
       proyectoId,
       ESTADO_COTIZACION_ACEPTADA,
       proyectoId,
@@ -205,8 +208,45 @@ async function documentosDelProyecto(pool, proyectoId) {
   return { ...filas[0], validacion_conforme: conforme ? conforme.expediente_id : null };
 }
 
+// A qué documento lleva "Ir a…" de cada actividad (dominio/destinosActividades.js): el
+// expediente pendiente (o el primero), la requisición y la OC que siguen abiertas, el equipo
+// con su serial y el primer reporte de servicio de cada tipo.
+async function destinosDelProyecto(pool, proyectoId) {
+  const [filas] = await pool.query(
+    `SELECT
+       (SELECT id FROM expedientes_diseno WHERE proyecto_id = ? AND deleted_at IS NULL
+          ORDER BY estado_liberacion = ? DESC, id LIMIT 1) AS expediente,
+       (SELECT MIN(id) FROM requisiciones WHERE proyecto_id = ? AND deleted_at IS NULL
+          AND estado <> ?) AS requisicion_abierta,
+       (SELECT MIN(oc.id) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
+          WHERE r.proyecto_id = ? AND oc.deleted_at IS NULL AND r.deleted_at IS NULL
+            AND oc.estado <> ?) AS orden_compra_abierta,
+       (SELECT numero_serie FROM equipos WHERE proyecto_id = ? AND deleted_at IS NULL
+          ORDER BY id LIMIT 1) AS numero_serie`,
+    [
+      proyectoId,
+      ESTADOS_EXPEDIENTE.PENDIENTE,
+      proyectoId,
+      ESTADOS_REQUISICION.CERRADA,
+      proyectoId,
+      ESTADOS_OC.CONTABILIZADA,
+      proyectoId,
+    ]
+  );
+  const [reportes] = await pool.query(
+    `SELECT tipo_servicio, MIN(id) AS id FROM reportes_servicio_tecnico
+     WHERE proyecto_id = ? AND deleted_at IS NULL GROUP BY tipo_servicio`,
+    [proyectoId]
+  );
+  return {
+    ...filas[0],
+    reportes: Object.fromEntries(reportes.map((r) => [r.tipo_servicio, r.id])),
+  };
+}
+
 module.exports = {
   documentosDelProyecto,
+  destinosDelProyecto,
   contarDocumentosEnlazados,
   obtenerCotizacion,
   listarExpedientes,

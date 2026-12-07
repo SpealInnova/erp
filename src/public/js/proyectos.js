@@ -515,6 +515,8 @@ async function vistaProyectoForm(id, opciones = {}) {
 
   const tarjeta = document.createElement("div");
   tarjeta.className = "tarjeta-ancha";
+  // "Ir a los datos del proyecto" de una actividad (destinos.js) resalta esta tarjeta.
+  tarjeta.dataset.destino = "datos-proyecto";
   tarjeta.append(
     ...formularioDatosProyecto({
       proyecto,
@@ -548,6 +550,7 @@ async function vistaProyectoForm(id, opciones = {}) {
       bloqueFase,
       await renderSeccionActividadesProyecto(id, opcionesUsuarios, {
         actividadId: opciones.actividadId,
+        proyecto: { id: proyecto.id, codigo_pry: proyecto.codigo_pry },
         alCargar: cabecera.ponerFechas,
       })
     );
@@ -567,7 +570,9 @@ async function vistaProyectoForm(id, opciones = {}) {
       );
     };
     document.addEventListener("actividades-cambiaron", refrescarPaso);
-    if (opciones.actividadId) enfocarActividad(opciones.actividadId);
+    if (opciones.actividadId) {
+      enfocarActividad(opciones.actividadId, { conEvidencias: opciones.conEvidencias });
+    }
   }
 }
 

@@ -63,6 +63,8 @@
     const tarjeta = crear("div", "tarjeta-ancha seccion-bom");
     tarjeta.style.marginTop = "24px";
     tarjeta.setAttribute("aria-label", "Lista de materiales (BOM)");
+    // "Ir a Salidas de diseño" con ?resaltar=bom (destinos.js) resalta esta sección.
+    tarjeta.dataset.destino = "bom";
 
     let datos = null;
     let cambios = [];

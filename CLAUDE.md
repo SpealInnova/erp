@@ -80,6 +80,17 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   - Datos ficticios para probar: `npm run datos-ficticios -- local|staging [--borrar]`
     (`docs/EVALUACION.md`). En staging solo se cargan cuando el usuario lo pide; las credenciales
     están en `~/.erp-datos-ficticios.env` y un agente nunca abre ni repite ese archivo.
+- Dónde se hace cada actividad ("Ir a…"): `src/dominio/destinosActividades.js` es la única fuente.
+  Mapea las 177 actividades de la plantilla, por fase y descripción, a un lugar del ERP (campo de
+  la ficha, responsables de la etapa, paso del expediente, requisición, OC, almacén filtrado por el
+  proyecto, serial, actas, reporte de servicio, Evidencias) o al Gantt (`null`: no tienen registro
+  en el ERP). `GET /proyectos/:id/actividades` devuelve `destino` (`tipo`, `texto`, `enlace`,
+  `seMarcaSola`); los ids salen de `destinosDelProyecto` (`proyectoDocumentosRepositorio.js`). Una
+  actividad nueva en la plantilla necesita su entrada (la prueba unitaria lo exige).
+- Actividades que se marcan solas: las de `ACTIVIDADES_CON_DOCUMENTO` en
+  `src/dominio/requisitosDeFase.js` (10 desde el 2026-12-07). Las 3 de creación del proyecto
+  ("Crear proyecto en el sistema", "Asignar código del proyecto", "Registrar cliente / área
+  solicitante") tienen como documento el propio proyecto (`documento_tipo = 'proyecto'`).
 
 ## Pruebas (no negociable)
 
@@ -177,6 +188,14 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
 - BOM (Fase 2c): `bomExpediente.js` (carga después de `selectorInventario.js`) expone
   `window.seccionBomExpediente`, que el expediente guiado pinta en el paso Salidas. La requisición
   se llena desde la BOM con `#/requisiciones/nuevo?expediente=ID` o eligiendo el proyecto.
+- "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `almacenCompras.js`):
+  `irADestino` guarda la actividad de origen en `sessionStorage` y navega al `enlace`; el enrutador
+  llama `alLlegar` después de pintar. Con `?resaltar=` busca `[data-destino]`, un id de campo o un
+  `name`, abre su pestaña o `<details>`, lo resalta (`.destino-resaltado`) y pinta el aviso
+  "Actividad de la que vienes" con "Marcar como finalizada" y "Volver al proyecto". Las vistas
+  aceptan `?pestana=` (ficha del proyecto), `?paso=` (expediente), `?q=` (listas a pantalla
+  completa) y `?evidencias=1` (actividad). En el Gantt, la ventana de la actividad muestra "Dónde se
+  hace" o "Se hace fuera del ERP" con el botón Evidencias.
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con

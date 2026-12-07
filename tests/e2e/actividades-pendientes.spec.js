@@ -59,7 +59,8 @@ test("una actividad por vencer aparece en la ventana y en la campana, y lleva a 
   const { actividades } = await (
     await page.request.get(`/proyectos/${proyectoId}/actividades`, { headers })
   ).json();
-  const actividad = actividades.find((a) => a.fase === "planeacion");
+  // Las 3 de creación del proyecto ya vienen completadas: se usa una pendiente.
+  const actividad = actividades.find((a) => a.fase === "planeacion" && a.estado === "pendiente");
   const guardado = await page.request.put(`/proyectos/${proyectoId}/actividades/${actividad.id}`, {
     headers,
     data: {

@@ -109,6 +109,25 @@
     return () => (window.location.hash = hash);
   }
 
+  // Botones de una actividad: "Ir a…" donde se hace (actividad.destino, de
+  // src/dominio/destinosActividades.js) y el Gantt; sin destino, solo el Gantt.
+  function accionesDeActividad(proyecto, a) {
+    const enGantt = irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`);
+    if (!a.destino) return [["Ir a la actividad", enGantt]];
+    return [
+      [a.destino.texto, () => window.destinos.irADestino(a, proyecto)],
+      ["Ver en el Gantt", enGantt],
+    ];
+  }
+
+  function textoDondeSeHace(a) {
+    if (a.documento) return `Se marca sola con: ${a.documento.texto}. `;
+    if (!a.destino) {
+      return "Se hace fuera del ERP: al terminarla, márcala Finalizada en el Gantt y adjunta su evidencia. ";
+    }
+    return "";
+  }
+
   // Lleva a un campo de la ficha; si está en otra pestaña (p. ej. la
   // cotización de origen, en "Datos y versiones"), primero la abre.
   function enfocarCampo(id, valor) {
@@ -254,12 +273,12 @@
       return {
         titulo: `${a.estado === "en_curso" ? "Terminar" : "Avanzar"}: ${a.descripcion}`,
         quien: responsable ? responsable.texto : null,
-        implica: `${a.documento ? `Se marca sola con: ${a.documento.texto}. ` : ""}${
+        implica: `${textoDondeSeHace(a)}${
           responsable ? "" : "Aún no tiene responsable: asígnalo con el engranaje de la actividad. "
         }Quedan ${plural(abiertas.length, "actividad", "actividades")} por finalizar en ${textoEstadoProyecto(
           proyecto.estado
         )} (de ${deFase.length}).${siguiente ? ` Al finalizarlas, el proyecto puede pasar a ${siguiente.texto}.` : ""}`,
-        acciones: [["Ir a la actividad", irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`)]],
+        acciones: accionesDeActividad(proyecto, a),
       };
     }
     // Cerrar exige todas las actividades del proyecto completadas, no solo las
@@ -272,7 +291,7 @@
           titulo: "Completar las actividades pendientes antes de cerrar",
           quien: "los responsables de cada actividad",
           implica: `Quedan ${plural(pendientes.length, "actividad", "actividades")} sin completar en otras fases (la primera, en ${textoEstadoProyecto(a.fase)}). Complétalas o quita las que no apliquen; después el proyecto puede pasar a Cerrado.`,
-          acciones: [["Ir a la actividad", irA(`#/proyectos/${proyecto.id}/actividades/${a.id}`)]],
+          acciones: accionesDeActividad(proyecto, a),
         };
       }
     }

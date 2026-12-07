@@ -104,6 +104,57 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
     expect(revisar.estado).toBe("pendiente");
   });
 
+  // Decisión del usuario del 2026-12-07: el proyecto ya existe con código y cliente.
+  test("las 3 actividades de creación del proyecto quedan completadas solas", async () => {
+    for (const descripcion of [
+      "Crear proyecto en el sistema",
+      "Asignar código del proyecto",
+      "Registrar cliente / área solicitante",
+    ]) {
+      const a = await actividad(descripcion);
+      expect(a).toMatchObject({
+        estado: "completada",
+        documento_tipo: "proyecto",
+        documento_id: ids.proyecto,
+        completada_por: ids.responsable,
+      });
+      const [transiciones] = await pool.query(
+        "SELECT estado_nuevo FROM transiciones_estado WHERE entidad = 'actividad' AND registro_id = ?",
+        [a.id]
+      );
+      expect(transiciones.map((t) => t.estado_nuevo)).toEqual(["completada"]);
+      const [auditadas] = await pool.query(
+        "SELECT COUNT(*) AS n FROM auditoria WHERE tabla = 'proyecto_actividades' AND registro_id = ? AND accion = 'actualizar'",
+        [a.id]
+      );
+      expect(auditadas[0].n).toBe(1);
+      const reabrir = await request(app)
+        .put(`/proyectos/${ids.proyecto}/actividades/${a.id}`)
+        .set(como(ids.responsable))
+        .send({ estado: "pendiente" });
+      expect(reabrir.status).toBe(409);
+    }
+  });
+
+  test("cada actividad trae dónde se hace", async () => {
+    const r = await request(app)
+      .get(`/proyectos/${ids.proyecto}/actividades`)
+      .set(como(ids.responsable));
+    expect(r.status).toBe(200);
+    const porNombre = (d) => r.body.actividades.find((a) => a.descripcion === d);
+    expect(porNombre("Definir línea de negocio").destino).toEqual({
+      tipo: "campo",
+      texto: "Ir a Línea de negocio",
+      enlace: `#/proyectos/${ids.proyecto}?pestana=datos&resaltar=linea_negocio`,
+      seMarcaSola: false,
+    });
+    expect(porNombre("Revisar cotización / OC / contrato").destino).toMatchObject({
+      enlace: `#/proyectos/${ids.proyecto}?pestana=datos&resaltar=cotizacion_id`,
+      seMarcaSola: true,
+    });
+    expect(porNombre("Programar reunión de apertura").destino).toBeNull();
+  });
+
   test("pasar a Diseño sin cotización aceptada se bloquea con lo que falta", async () => {
     const r = await cambiarFase(ids.responsable, "diseno");
     expect(r.status).toBe(409);
@@ -172,6 +223,17 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
       documento_tipo: "expediente_diseno",
       documento_id: ids.expediente,
     });
+    // Con el expediente liberado, "Crear requisición" lleva a llenarla desde su BOM.
+    const lista = await request(app)
+      .get(`/proyectos/${ids.proyecto}/actividades`)
+      .set(como(ids.responsable));
+    const porNombre = (d) => lista.body.actividades.find((a) => a.descripcion === d);
+    expect(porNombre("Crear requisición de materiales").destino.enlace).toBe(
+      `#/requisiciones/nuevo?expediente=${ids.expediente}`
+    );
+    expect(porNombre("Elaborar planos").destino.enlace).toBe(
+      `#/expedientes-diseno/${ids.expediente}?paso=salidas`
+    );
   });
 
   test("crear la requisición marca su actividad", async () => {

@@ -46,6 +46,15 @@
       pagina: 1,
     };
     estadoListados[opciones.clave] = estado;
+    // "?q=" en el enlace (p. ej. "Ir a Por recibir" de una actividad, con el código del
+    // proyecto): búsqueda inicial. Solo en las listas que ocupan la pantalla.
+    if (!opciones.contenedor) {
+      const q = new URLSearchParams(window.location.hash.split("?")[1] || "").get("q");
+      if (q !== null) {
+        estado.q = q;
+        estado.pagina = 1;
+      }
+    }
 
     const barra = crear("div", { className: "controles-listado" });
     const buscador = crear("input", {

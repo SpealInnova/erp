@@ -398,8 +398,8 @@ function botonEvidenciasProyecto(proyectoId) {
 }
 
 // Enlace directo a una actividad: la lleva a la vista, la resalta y abre su
-// resumen en el Gantt.
-function enfocarActividad(actividadId) {
+// resumen en el Gantt. conEvidencias: abre también sus evidencias.
+function enfocarActividad(actividadId, { conEvidencias = false } = {}) {
   requestAnimationFrame(() => {
     const barra = contenido.querySelector(`.gantt-barra[data-actividad-id="${actividadId}"]`);
     if (!barra) {
@@ -416,6 +416,7 @@ function enfocarActividad(actividadId) {
     barra.scrollIntoView({ block: "center" });
     barra.classList.add("gantt-barra--resaltada");
     barra.click();
+    if (conEvidencias) contenido.querySelector(".gantt-popup-evidencias")?.click();
   });
 }
 
@@ -521,6 +522,8 @@ async function renderSeccionActividadesProyecto(proyectoId, opcionesUsuarios, op
     const textoFase = textoEstadoProyecto(fase);
     const fila = document.createElement("div");
     fila.className = "responsables-etapa";
+    // "Ir a Responsables de la etapa" de una actividad (destinos.js) resalta esta fila.
+    fila.dataset.destino = `responsables-${fase}`;
     const titulo = document.createElement("span");
     titulo.className = "responsables-etapa__titulo";
     titulo.textContent = "Responsables de la etapa:";
@@ -693,6 +696,7 @@ async function renderSeccionActividadesProyecto(proyectoId, opcionesUsuarios, op
           window.montarGanttActividades({
             actividades: lista,
             proyectoId,
+            proyecto: opciones.proyecto,
             textoFase: textoEstadoProyecto(fase),
             usuarios: opcionesUsuarios,
             ajuste: ajustesRango.get(fase),

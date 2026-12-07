@@ -55,12 +55,24 @@ describe("requisitos de fase", () => {
     expect(acta.accion.enlace).toBe("#/actas-entrega/nuevo?proyecto=7");
   });
 
-  test("las 7 actividades existen en la plantilla de su fase", () => {
-    expect(ACTIVIDADES_CON_DOCUMENTO).toHaveLength(7);
+  test("las 10 actividades existen en la plantilla de su fase", () => {
+    expect(ACTIVIDADES_CON_DOCUMENTO).toHaveLength(10);
     ACTIVIDADES_CON_DOCUMENTO.forEach(({ fase, descripcion, clave }) => {
       expect(obtenerActividadesPorFase(fase).map((a) => a.descripcion)).toContain(descripcion);
       expect(DOCUMENTOS[clave]).toBeDefined();
     });
+  });
+
+  // Decisión del usuario del 2026-12-07: el proyecto ya existe con código y cliente.
+  test("las 3 de creación del proyecto se marcan solas con el proyecto", () => {
+    const creacion = ACTIVIDADES_CON_DOCUMENTO.filter((a) => a.clave === "proyecto");
+    expect(creacion.map((a) => a.descripcion)).toEqual([
+      "Crear proyecto en el sistema",
+      "Asignar código del proyecto",
+      "Registrar cliente / área solicitante",
+    ]);
+    creacion.forEach((a) => expect(a.fase).toBe(ESTADOS.PLANEACION));
+    expect(enlaceDocumento("proyecto", 9)).toBe("#/proyectos/9");
   });
 
   test("solo las actividades de plantilla de su fase quedan ligadas", () => {

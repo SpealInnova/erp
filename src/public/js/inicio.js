@@ -9,18 +9,26 @@
 // Arranque de la aplicación: prellenado de formularios, enrutador, menú colapsable, aviso de
 // cambios sin guardar y carga inicial. Se carga después de los demás scripts de inicio.
 
-// "#/<módulo>/nuevo?proyecto=ID" (desde "Siguiente paso") o "?proveedor=ID"
-// (desde la tarjeta del proveedor): el formulario abre con ese registro ya
-// elegido.
-const PREFIJOS_FORMULARIO = { proyecto: "proyecto_id", proveedor: "proveedor_id" };
+// "#/<módulo>/nuevo?proyecto=ID" (desde "Siguiente paso" o "Ir a…" de una
+// actividad) o "?proveedor=ID" (desde la tarjeta del proveedor): el formulario
+// abre con ese registro ya elegido. "?requisicion=ID" en la OC, "?tipo=" y
+// "?serie=" en el reporte de servicio (el serial completa cliente y proyecto).
+const PREFIJOS_FORMULARIO = {
+  proyecto: "proyecto_id",
+  proveedor: "proveedor_id",
+  requisicion: "requisicion_id",
+  tipo: "tipo_servicio",
+  serie: "equipo_numero_serie",
+};
 
 function prefijarProyecto(consulta) {
   const parametros = new URLSearchParams(consulta);
   Object.entries(PREFIJOS_FORMULARIO).forEach(([parametro, campoId]) => {
-    const id = parametros.get(parametro);
+    const valor = parametros.get(parametro);
     const campo = document.getElementById(campoId);
-    if (!id || !campo || ![...campo.options].some((o) => o.value === id)) return;
-    campo.value = id;
+    if (!valor || !campo) return;
+    if (campo.tagName === "SELECT" && ![...campo.options].some((o) => o.value === valor)) return;
+    campo.value = valor;
     campo.dispatchEvent(new Event("change", { bubbles: true }));
   });
   formularioSucio = false; // venir prellenado no es un cambio del usuario
@@ -36,16 +44,19 @@ function enrutar() {
   if (rutaEnCurso === hash) return undefined;
   rutaEnCurso = hash;
   const [ruta, consulta = ""] = hash.split("?");
-  let resultado = enrutarRuta(ruta);
+  let resultado = enrutarRuta(ruta, new URLSearchParams(consulta));
   if (consulta && /\/nuevo$/.test(ruta)) {
     resultado = Promise.resolve(resultado).then(() => prefijarProyecto(consulta));
   }
-  return Promise.resolve(resultado).finally(() => {
+  // "Ir a…" de una actividad (destinos.js): resalta el campo y muestra de dónde se viene.
+  resultado = Promise.resolve(resultado).then(() => window.destinos.alLlegar(consulta));
+  return resultado.finally(() => {
     if (rutaEnCurso === hash) rutaEnCurso = null;
   });
 }
 
-function enrutarRuta(ruta) {
+// parametros: la consulta del hash (URLSearchParams), p. ej. ?pestana= o ?paso=.
+function enrutarRuta(ruta, parametros) {
 
   // Tablero general (tableroGeneral.js) y gestor de tareas (tareas.js).
   if (/^#\/inicio$/.test(ruta)) return window.vistaTableroGeneral();
@@ -86,13 +97,21 @@ function enrutarRuta(ruta) {
   if (/^#\/clientes$/.test(ruta)) return vistaClientes();
 
   if (/^#\/proyectos\/nuevo$/.test(ruta)) return vistaProyectoForm(null);
-  // Enlace directo a una actividad (avisos y ventana "Actividades pendientes")
+  // Enlace directo a una actividad (avisos y ventana "Actividades pendientes");
+  // ?evidencias=1 abre también sus evidencias.
   const actividadProyecto = ruta.match(/^#\/proyectos\/(\d+)\/actividades\/(\d+)$/);
   if (actividadProyecto) {
-    return vistaProyectoForm(actividadProyecto[1], { actividadId: actividadProyecto[2] });
+    return vistaProyectoForm(actividadProyecto[1], {
+      actividadId: actividadProyecto[2],
+      conEvidencias: parametros.get("evidencias") === "1",
+    });
   }
   const editarProyecto = ruta.match(/^#\/proyectos\/(\d+)$/);
-  if (editarProyecto) return vistaProyectoForm(editarProyecto[1]);
+  if (editarProyecto) {
+    return vistaProyectoForm(editarProyecto[1], {
+      pestana: parametros.get("pestana") || undefined,
+    });
+  }
   if (/^#\/proyectos$/.test(ruta)) return vistaProyectos();
 
   if (/^#\/cotizaciones\/nuevo$/.test(ruta)) return vistaCotizacionForm(null);
@@ -128,7 +147,9 @@ function enrutarRuta(ruta) {
 
   if (/^#\/expedientes-diseno\/nuevo$/.test(ruta)) return vistaExpedienteForm(null);
   const editarExpediente = ruta.match(/^#\/expedientes-diseno\/(\d+)$/);
-  if (editarExpediente) return vistaExpedienteForm(editarExpediente[1]);
+  if (editarExpediente) {
+    return vistaExpedienteForm(editarExpediente[1], { paso: parametros.get("paso") || undefined });
+  }
   if (/^#\/expedientes-diseno$/.test(ruta)) return vistaExpedientes();
 
   if (/^#\/reportes-servicio\/nuevo$/.test(ruta)) return vistaReporteServicioForm(null);

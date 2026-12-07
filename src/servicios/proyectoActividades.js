@@ -18,6 +18,7 @@ const {
   enlaceDocumento,
   DOCUMENTOS,
 } = require("../dominio/requisitosDeFase");
+const { destinoDe } = require("../dominio/destinosActividades");
 const transiciones = require("./transiciones");
 const { ESTADOS_TRABAJO, PRIORIDADES, TEXTO_PRIORIDAD } = require("../dominio/trabajo");
 
@@ -66,10 +67,23 @@ function conDocumento(actividad) {
   };
 }
 
+// destino: { tipo, texto, enlace, seMarcaSola } de dominio/destinosActividades.js, o null si
+// la actividad no tiene registro en el ERP y se marca en el Gantt.
 async function listarActividades(pool, proyectoId) {
-  await obtenerProyectoExistente(pool, proyectoId);
+  const proyecto = await obtenerProyectoExistente(pool, proyectoId);
   const actividades = await proyectoActividadesRepositorio.listarPorProyecto(pool, proyectoId);
-  return actividades.map(conDocumento);
+  const [hechos, destinos] = await Promise.all([
+    proyectoDocumentosRepositorio.documentosDelProyecto(pool, proyectoId),
+    proyectoDocumentosRepositorio.destinosDelProyecto(pool, proyectoId),
+  ]);
+  const ids = { ...hechos, ...destinos };
+  return actividades.map((actividad) => {
+    const completa = conDocumento(actividad);
+    return {
+      ...completa,
+      destino: destinoDe(actividad, { proyecto, ids, seMarcaSola: Boolean(completa.documento) }),
+    };
+  });
 }
 
 async function agregarActividad(pool, proyectoId, datos, usuarioId) {
@@ -123,7 +137,7 @@ async function obtenerActividad(pool, id) {
   return actividad;
 }
 
-// Las 7 actividades ligadas a un documento (dominio/requisitosDeFase.js) se
+// Las 10 actividades ligadas a un documento (dominio/requisitosDeFase.js) se
 // marcan solas: a mano no se completan sin su documento ni se reabren mientras
 // el documento exista.
 async function exigirDocumentoDeActividad(pool, anterior, { estado: estadoNuevo, descripcion }) {

@@ -126,7 +126,8 @@ test("datos, actividades y fase se editan en la fila y sus cifras se actualizan"
   await actividad.getByLabel(`Fin de ${nombre}`).fill("2027-05-20");
   await expect(actividad.locator(".pdet-act-msj")).toHaveText("Guardado");
   await actividad.getByLabel(`Estado de ${nombre}`).selectOption("completada");
-  await expect(fila(proyecto).locator(".pcard-avance")).toContainText(/1\/\d+ actividades/);
+  // 3 de creación del proyecto (se marcan solas) + la que se acaba de finalizar.
+  await expect(fila(proyecto).locator(".pcard-avance")).toContainText(/4\/\d+ actividades/);
   await expect(actividad).toHaveClass(/finalizada/);
   const r = await page.request.get(`/proyectos/${proyecto.id}/actividades`, { headers });
   const guardada = (await r.json()).actividades.find((a) => a.descripcion === nombre);

@@ -98,8 +98,22 @@ describirSiHayBD("Actividades de proyecto por fase (integración contra BD real)
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.actividades).toHaveLength(obtenerActividadesPorFase("planeacion").length);
     expect(respuesta.body.actividades.every((a) => a.fase === "planeacion")).toBe(true);
-    expect(respuesta.body.actividades.every((a) => a.estado === "pendiente")).toBe(true);
-    actividadId = respuesta.body.actividades[0].id;
+    // Las 3 de creación del proyecto se marcan solas (decisión del usuario del 2026-12-07).
+    const creacion = [
+      "Crear proyecto en el sistema",
+      "Asignar código del proyecto",
+      "Registrar cliente / área solicitante",
+    ];
+    const { actividades } = respuesta.body;
+    expect(actividades.filter((a) => a.estado === "completada").map((a) => a.descripcion)).toEqual(
+      creacion
+    );
+    expect(
+      actividades
+        .filter((a) => !creacion.includes(a.descripcion))
+        .every((a) => a.estado === "pendiente")
+    ).toBe(true);
+    actividadId = actividades.find((a) => a.estado === "pendiente").id;
   });
 
   test("avanzar de fase no duplica actividades ya generadas para esa fase", async () => {
