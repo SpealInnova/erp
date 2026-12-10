@@ -8,7 +8,10 @@ on:
 
 jobs:
   lint-and-test:
-    runs-on: ubuntu-latest
+    # Fijada (2026-12-10): la imagen ubuntu-26.04 20261207 no trae el espejo de Ubuntu para apt y
+    # "playwright install --with-deps" falla al buscar las fuentes. Volver a ubuntu-latest cuando
+    # GitHub lo corrija.
+    runs-on: ubuntu-24.04
 
     services:
       mariadb:
