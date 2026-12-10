@@ -9,6 +9,7 @@ const crearEquipoSchema = z.object({
   marca: z.string().optional(),
   modelo: z.string().optional(),
   fecha_instalacion: z.string().optional(),
+  fecha_fabricacion: z.string().optional(),
 });
 
 const actualizarEquipoSchema = crearEquipoSchema.partial();

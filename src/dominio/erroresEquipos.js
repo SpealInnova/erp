@@ -12,7 +12,9 @@ class ErrorNumeroSerieEnUso extends Error {
 
 class ErrorEquipoDeExpediente extends Error {
   constructor() {
-    super("Este equipo sale de un expediente de diseño: sus datos se corrigen desde el expediente");
+    super(
+      "Este equipo es de un modelo del proyecto: su cliente, proyecto, descripción y modelo salen del proyecto y del expediente; aquí solo se corrigen el serial, la marca y las fechas"
+    );
   }
 }
 

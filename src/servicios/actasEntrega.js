@@ -2,7 +2,7 @@ const actasEntregaRepositorio = require("../repositorios/actasEntregaRepositorio
 const actaEntregaItemsRepositorio = require("../repositorios/actaEntregaItemsRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
-const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
+const equiposRepositorio = require("../repositorios/equiposRepositorio");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
@@ -36,21 +36,18 @@ async function generarNumeroActa(pool) {
   throw new Error("No se pudo generar un número de acta único");
 }
 
-// Enlaza cada ítem con el expediente de su número de serie. Un serial que no
-// existe se acepta sin enlazar (accesorios, equipos sin expediente); uno que
-// existe pero es de otro proyecto se rechaza.
+// Enlaza cada ítem con el expediente (modelo) de su número de serie, según el registro de
+// equipos (Fase 3a). Un serial que no está, o que es de un equipo histórico, se acepta sin
+// enlazar (accesorios, equipos sin expediente); uno fabricado para otro proyecto se rechaza.
 async function enlazarExpedientes(pool, items, proyecto) {
   const resultado = [];
   for (const item of items) {
     let expedienteId = null;
     if (item.numero_serie) {
-      const expediente = await expedientesDisenoRepositorio.buscarPorNumeroSerie(
-        pool,
-        item.numero_serie
-      );
-      if (expediente) {
-        await coherencia.exigirEquipoDelProyecto(pool, expediente, item.numero_serie, proyecto);
-        expedienteId = expediente.id;
+      const equipo = await equiposRepositorio.buscarPorNumeroSerie(pool, item.numero_serie);
+      if (equipo && equipo.expediente_id) {
+        await coherencia.exigirEquipoDelProyecto(pool, equipo, item.numero_serie, proyecto);
+        expedienteId = equipo.expediente_id;
       }
     }
     resultado.push({ ...item, expediente_id: expedienteId });

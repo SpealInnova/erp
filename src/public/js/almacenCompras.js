@@ -426,7 +426,15 @@
     });
   }
 
-  window.comprasAlmacen = { dialogoRecepcion, dialogoEntrega, lineasPorRecibir, lineasPorEntregar };
+  window.comprasAlmacen = {
+    dialogoRecepcion,
+    dialogoEntrega,
+    lineasPorRecibir,
+    lineasPorEntregar,
+    crearDialogo,
+    enviar,
+    hoyISO,
+  };
   window.vistaAlmacenPorRecibir = vistaPorRecibir;
   window.vistaAlmacenPorEntregar = vistaPorEntregar;
 })();

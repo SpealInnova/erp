@@ -46,7 +46,10 @@ function columnasDocumentosProyecto(docs) {
       enlace: (e) => `#/expedientes-diseno/${e.id}`,
       codigo: (e) => e.codigo_expediente,
       pill: (e) => pillDe(textoEstadoExpediente(e.estado_liberacion), tipoPillExpediente(e.estado_liberacion)),
-      lineas: (e) => [e.producto_nombre, e.numero_serie ? `Serie ${e.numero_serie}` : "Sin número de serie"],
+      lineas: (e) => [
+        e.producto_nombre,
+        `${e.modelo || "Sin modelo"} · ${e.cantidad} equipo${e.cantidad === 1 ? "" : "s"}${e.propio ? "" : " · reutilizado"}`,
+      ],
     },
     {
       titulo: "Requisiciones",

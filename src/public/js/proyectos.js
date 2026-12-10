@@ -539,7 +539,9 @@ async function vistaProyectoForm(id, opciones = {}) {
 
   if (modoVersion) return;
   if (id) {
-    // Datos y versiones: formulario, presupuesto y panel de versiones
+    // Datos y versiones: formulario, equipos a fabricar (modelos, equipos y FAT, Fase 3a),
+    // presupuesto y panel de versiones
+    tarjeta.append(await window.seccionEquiposAFabricar({ proyecto }));
     tarjeta.append(renderSeccionPresupuestoProyecto(proyecto));
     tarjeta.append(await renderPanelVersiones("proyectos", id));
 

@@ -5,18 +5,18 @@ const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const crearExpedienteSchema = z.object({
   proyecto_id: z.coerce.number().int().positive(),
   producto_nombre: z.string().min(1),
-  modelo: z.string().optional(),
-  numero_serie: z.string().optional(),
+  // El expediente es del modelo (Fase 3a): obligatorio y sin repetir. El serial es de cada
+  // equipo, en el registro de equipos: ya no va aquí.
+  modelo: z.string().trim().min(1, "Escribe el modelo"),
   responsable_diseno_id: z.coerce.number().int().positive(),
 });
 
-// Modelo y número de serie son obligatorios para liberar: al editar no se vacían.
+// El modelo es obligatorio: al editar no se vacía.
 const noVacio = z.string().trim().min(1, "No se puede dejar vacío").optional();
 
 const actualizarExpedienteSchema = z.object({
   producto_nombre: z.string().min(1).optional(),
   modelo: noVacio,
-  numero_serie: noVacio,
   responsable_diseno_id: z.coerce.number().int().positive().optional(),
 });
 

@@ -367,7 +367,7 @@ async function vistaEquipos() {
   const nota = document.createElement("p");
   nota.className = "subtitulo";
   nota.textContent =
-    "Los equipos con expediente de diseño se registran solos. Aquí se agregan los equipos anteriores al ERP, para poder hacerles reportes de servicio y seguir su historia.";
+    "Los equipos fabricados se registran en Equipos a fabricar de su proyecto, con su serial. Aquí se agregan los equipos anteriores al ERP, para poder hacerles reportes de servicio y seguir su historia.";
   contenido.replaceChildren(encabezado("Equipos instalados", [nuevo]), nota);
   await montarListado({
     clave: "equipos",
@@ -417,6 +417,58 @@ function tablaEquipos(equipos) {
   tabla.append(thead, tbody);
   tarjeta.append(tabla);
   return tarjeta;
+}
+
+// Pruebas FAT del equipo fabricado (Fase 3a), de la más reciente a la más antigua: cuenta
+// la primera. Se registran en Equipos a fabricar del proyecto.
+function renderHistorialFatEquipo(equipo) {
+  const bloque = document.createElement("div");
+  bloque.className = "docs-proyecto";
+  const cabecera = document.createElement("div");
+  cabecera.className = "docs-cabecera";
+  const titulo = document.createElement("h3");
+  titulo.textContent = "Pruebas FAT";
+  const ir = boton(
+    "Ir a Equipos a fabricar",
+    () => (window.location.hash = `#/proyectos/${equipo.proyecto_id}?pestana=datos&resaltar=modelos`),
+    true
+  );
+  cabecera.append(titulo, ir);
+  bloque.append(cabecera);
+  const fats = equipo.historial_fat || [];
+  if (fats.length === 0) {
+    const p = document.createElement("p");
+    p.className = "subtitulo";
+    p.textContent = "Este equipo aún no tiene prueba FAT.";
+    bloque.append(p);
+    return bloque;
+  }
+  const tabla = document.createElement("table");
+  const thead = document.createElement("thead");
+  const filaCabecera = document.createElement("tr");
+  ["Fecha", "Resultado", "Responsable", "Observaciones"].forEach((texto) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = texto;
+    filaCabecera.append(th);
+  });
+  thead.append(filaCabecera);
+  const tbody = document.createElement("tbody");
+  fats.forEach((f, i) => {
+    const fila = document.createElement("tr");
+    const resultado =
+      f.resultado === "conforme" ? estadoPill("Conforme", "good") : estadoPill("No conforme", "crit");
+    fila.append(
+      celda(`${fechaCortaTexto(f.fecha)}${i === 0 ? " (la que cuenta)" : ""}`),
+      celda(resultado),
+      celda(f.responsable || "—"),
+      celda(f.observaciones || "—")
+    );
+    tbody.append(fila);
+  });
+  tabla.append(thead, tbody);
+  bloque.append(tabla);
+  return bloque;
 }
 
 function renderHistorialServicioEquipo(equipo) {
@@ -503,12 +555,14 @@ async function vistaEquipoForm(id) {
   tarjeta.className = "tarjeta-ancha";
   contenido.append(tarjeta);
 
-  // Los equipos de expediente se ven aquí, pero se corrigen desde su expediente.
-  if (equipo && equipo.origen === "expediente") {
+  // Un equipo fabricado (de un modelo del proyecto, Fase 3a): cliente, proyecto, equipo y
+  // modelo salen del proyecto y del expediente; aquí se corrigen el serial, la marca y las
+  // fechas, y se ve su prueba FAT.
+  const fabricado = Boolean(equipo && equipo.origen === "expediente");
+  if (fabricado) {
     const ficha = document.createElement("div");
     ficha.className = "formulario-grid";
     [
-      { nombre: "e_serie", etiqueta: "Número de serie", valor: equipo.numero_serie },
       { nombre: "e_desc", etiqueta: "Equipo", valor: equipo.descripcion },
       { nombre: "e_modelo", etiqueta: "Modelo", valor: equipo.modelo },
       { nombre: "e_cliente", etiqueta: "Cliente", valor: equipo.cliente },
@@ -517,42 +571,48 @@ async function vistaEquipoForm(id) {
     const nota = document.createElement("p");
     nota.className = "subtitulo";
     nota.append(
-      "Este equipo sale del expediente ",
+      "Equipo fabricado del modelo del expediente ",
       Object.assign(document.createElement("a"), {
         href: `#/expedientes-diseno/${equipo.expediente_id}`,
         textContent: equipo.codigo_expediente,
         className: "enlace-documento",
       }),
-      ": sus datos se corrigen desde allí."
+      "."
     );
-    tarjeta.append(ficha, nota, renderHistorialServicioEquipo(equipo));
-    return;
+    tarjeta.append(ficha, nota);
   }
 
-  const campos = [
-    { nombre: "numero_serie", etiqueta: "Número de serie", requerido: true },
-    { nombre: "descripcion", etiqueta: "Equipo (descripción)", requerido: true },
-    {
-      nombre: "cliente_id",
-      etiqueta: "Cliente",
-      tipo: "select",
-      requerido: true,
-      opciones: [
-        { valor: "", texto: "— Elige el cliente —" },
-        ...clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social })),
-      ],
-    },
-    {
-      nombre: "proyecto_id",
-      etiqueta: "Proyecto",
-      tipo: "select",
-      requerido: true,
-      opciones: opcionesProyectosDeCliente(proyectos, null),
-    },
-    { nombre: "marca", etiqueta: "Marca" },
-    { nombre: "modelo", etiqueta: "Modelo" },
-    { nombre: "fecha_instalacion", etiqueta: "Fecha de instalación", tipo: "date" },
-  ];
+  const campos = fabricado
+    ? [
+        { nombre: "numero_serie", etiqueta: "Número de serie", requerido: true },
+        { nombre: "marca", etiqueta: "Marca" },
+        { nombre: "fecha_fabricacion", etiqueta: "Fecha de fabricación", tipo: "date" },
+        { nombre: "fecha_instalacion", etiqueta: "Fecha de instalación", tipo: "date" },
+      ]
+    : [
+        { nombre: "numero_serie", etiqueta: "Número de serie", requerido: true },
+        { nombre: "descripcion", etiqueta: "Equipo (descripción)", requerido: true },
+        {
+          nombre: "cliente_id",
+          etiqueta: "Cliente",
+          tipo: "select",
+          requerido: true,
+          opciones: [
+            { valor: "", texto: "— Elige el cliente —" },
+            ...clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social })),
+          ],
+        },
+        {
+          nombre: "proyecto_id",
+          etiqueta: "Proyecto",
+          tipo: "select",
+          requerido: true,
+          opciones: opcionesProyectosDeCliente(proyectos, null),
+        },
+        { nombre: "marca", etiqueta: "Marca" },
+        { nombre: "modelo", etiqueta: "Modelo" },
+        { nombre: "fecha_instalacion", etiqueta: "Fecha de instalación", tipo: "date" },
+      ];
 
   const mensaje = document.createElement("div");
   const form = document.createElement("form");
@@ -568,8 +628,9 @@ async function vistaEquipoForm(id) {
   });
   const ayuda = document.createElement("p");
   ayuda.className = "subtitulo";
-  ayuda.textContent =
-    "El proyecto es aquel en el que se vendió o instaló el equipo. Si es anterior al ERP, usa el proyecto con el que se le da soporte a ese cliente.";
+  ayuda.textContent = fabricado
+    ? "El serial no cambia si el equipo ya tiene reportes de servicio."
+    : "El proyecto es aquel en el que se vendió o instaló el equipo. Si es anterior al ERP, usa el proyecto con el que se le da soporte a ese cliente.";
   const guardar = document.createElement("button");
   guardar.type = "submit";
   guardar.className = "boton boton-pequeno";
@@ -578,6 +639,7 @@ async function vistaEquipoForm(id) {
   if (!equipo) form.append(botonCancelar("#/equipos"));
   tarjeta.append(mensaje, form);
   enlazarClienteConProyectos(form, proyectos);
+  if (fabricado) tarjeta.append(renderHistorialFatEquipo(equipo));
   if (equipo) tarjeta.append(renderHistorialServicioEquipo(equipo));
 
   form.addEventListener("submit", async (evento) => {

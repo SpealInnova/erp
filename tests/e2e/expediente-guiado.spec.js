@@ -30,6 +30,7 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   const { expediente } = await crear("/expedientes-diseno", {
     proyecto_id: proyecto.id,
     producto_nombre: "Planta de prueba",
+    modelo: `E2E-GUI-${sufijo}`,
     responsable_diseno_id: usuario.id,
   });
 

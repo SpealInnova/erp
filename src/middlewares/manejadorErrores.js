@@ -54,9 +54,14 @@ const {
   ErrorProyectoNoExiste: ErrorProyectoNoExisteExpediente,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
-  ErrorNumeroSerieDuplicado,
   ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
+const {
+  ErrorLineaModeloNoEncontrada,
+  ErrorModeloNoCabe,
+  ErrorModeloRepetido,
+  ErrorResponsableFatInvalido,
+} = require("../dominio/erroresModelos");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
@@ -265,8 +270,17 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorExpedienteNoEditable) {
     return res.status(409).json({ error: error.message });
   }
-  if (error instanceof ErrorNumeroSerieDuplicado) {
+  if (error instanceof ErrorModeloRepetido) {
+    return res.status(409).json({ error: error.message, expediente: error.expediente });
+  }
+  if (error instanceof ErrorModeloNoCabe) {
     return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorLineaModeloNoEncontrada) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorResponsableFatInvalido) {
+    return res.status(400).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {
     return res.status(409).json({ error: error.message, faltantes: error.faltantes });

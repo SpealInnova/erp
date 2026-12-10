@@ -8,7 +8,8 @@
 // Donde ya hay una regla en el código, se reutiliza (no se repite en SQL).
 
 const { ESTADOS: FASES, TEXTO_ESTADO } = require("../../src/dominio/estadoProyecto");
-const { normal, esConforme } = require("../../src/dominio/liberacionExpediente");
+const { normal } = require("../../src/dominio/liberacionExpediente");
+const { estadoDeModelos, claveModelo } = require("../../src/dominio/modelosProyecto");
 const { costoRealDe } = require("../../src/repositorios/costoProyecto");
 const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
 const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
@@ -52,9 +53,6 @@ async function hechosDeProyectos(leer, contexto) {
     `SELECT p.id, p.codigo_pry AS codigo, p.estado,
        (SELECT c.estado FROM cotizaciones c
          WHERE c.id = p.cotizacion_id AND c.deleted_at IS NULL) AS cotizacion,
-       EXISTS(SELECT 1 FROM expedientes_diseno e
-         WHERE e.proyecto_id = p.id AND e.deleted_at IS NULL
-           AND e.estado_liberacion IN (?)) AS liberado,
        (SELECT COUNT(*) FROM requisiciones r
          WHERE r.proyecto_id = p.id AND r.deleted_at IS NULL) AS requisiciones,
        (SELECT COUNT(*) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
@@ -62,41 +60,62 @@ async function hechosDeProyectos(leer, contexto) {
        EXISTS(SELECT 1 FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
          WHERE r.proyecto_id = p.id AND oc.deleted_at IS NULL AND r.deleted_at IS NULL
            AND oc.estado IN (?)) AS oc_aprobada,
-       EXISTS(SELECT 1 FROM equipos q
-         WHERE q.proyecto_id = p.id AND q.deleted_at IS NULL) AS equipo,
        EXISTS(SELECT 1 FROM actas_entrega_equipos a
          WHERE a.proyecto_id = p.id AND a.deleted_at IS NULL) AS acta_entrega,
        EXISTS(SELECT 1 FROM actas_cierre_satisfaccion a
          WHERE a.proyecto_id = p.id AND a.deleted_at IS NULL) AS acta_cierre
      FROM proyectos p
      WHERE p.deleted_at IS NULL AND p.estado <> ?`,
-    [LIBERADOS, OC_APROBADAS, FASES.CANCELADO]
+    [OC_APROBADAS, FASES.CANCELADO]
   );
-  const validaciones = await leer(
-    `SELECT e.proyecto_id, v.resultado
-     FROM validaciones v JOIN expedientes_diseno e ON e.id = v.expediente_id
-     WHERE v.deleted_at IS NULL AND e.deleted_at IS NULL`
+  // Modelos, equipos y FAT de cada proyecto (Fase 3a): misma regla que la aplicación.
+  const lineas = await leer(
+    `SELECT m.id, m.proyecto_id, m.expediente_id, m.cantidad, e.estado_liberacion
+     FROM proyecto_modelos m
+     JOIN expedientes_diseno e ON e.id = m.expediente_id AND e.deleted_at IS NULL
+     WHERE m.deleted_at IS NULL ORDER BY m.id`
   );
-  const conValidacion = new Set(
-    validaciones.filter((v) => esConforme(v.resultado)).map((v) => v.proyecto_id)
+  const equipos = await leer(
+    `SELECT id, proyecto_id, expediente_id FROM equipos
+     WHERE expediente_id IS NOT NULL AND deleted_at IS NULL ORDER BY id`
   );
+  const fats = await leer(
+    `SELECT f.id, f.equipo_id, DATE_FORMAT(f.fecha, '%Y-%m-%d') AS fecha, f.resultado
+     FROM pruebas_fat f WHERE f.deleted_at IS NULL`
+  );
+  const delProyecto = (lista, id) => lista.filter((x) => Number(x.proyecto_id) === Number(id));
+  const modelosDe = (id) => {
+    const suyos = delProyecto(equipos, id);
+    const ids = new Set(suyos.map((e) => Number(e.id)));
+    return estadoDeModelos({
+      lineas: delProyecto(lineas, id).map((l) => ({ ...l, cantidad: Number(l.cantidad) })),
+      equipos: suyos,
+      fats: fats.filter((f) => ids.has(Number(f.equipo_id))),
+    });
+  };
   // Mismas claves que documentosDelProyecto (src/dominio/requisitosDeFase.js).
-  contexto.hechos = filas.map((f) => ({
-    id: f.id,
-    codigo: f.codigo,
-    estado: f.estado,
-    // El proyecto existe con código y cliente: completa las actividades de su creación.
-    proyecto: true,
-    cotizacion_aceptada: f.cotizacion === "aceptada",
-    expediente_liberado: Boolean(f.liberado),
-    requisicion: Number(f.requisiciones) > 0,
-    orden_compra: Number(f.ordenes) > 0,
-    oc_aprobada: Boolean(f.oc_aprobada),
-    equipo: Boolean(f.equipo),
-    validacion_conforme: conValidacion.has(f.id),
-    acta_entrega: Boolean(f.acta_entrega),
-    acta_cierre: Boolean(f.acta_cierre),
-  }));
+  contexto.hechos = filas.map((f) => {
+    const modelos = modelosDe(f.id);
+    return {
+      id: f.id,
+      codigo: f.codigo,
+      estado: f.estado,
+      // El proyecto existe con código y cliente: completa las actividades de su creación.
+      proyecto: true,
+      cotizacion_aceptada: f.cotizacion === "aceptada",
+      expediente_liberado: Boolean(modelos.expediente_liberado),
+      requisicion: Number(f.requisiciones) > 0,
+      orden_compra: Number(f.ordenes) > 0,
+      oc_aprobada: Boolean(f.oc_aprobada),
+      equipo: Boolean(modelos.equipo),
+      fat_conforme: Boolean(modelos.fat_conforme),
+      acta_entrega: Boolean(f.acta_entrega),
+      acta_cierre: Boolean(f.acta_cierre),
+      // Para D6.c: equipos que faltan por registrar.
+      equipos_por_registrar: modelos.avance.reduce((suma, a) => suma + a.faltan, 0),
+      con_modelos: modelos.avance.length > 0,
+    };
+  });
   return contexto.hechos;
 }
 
@@ -211,16 +230,18 @@ const DESCONEXIONES = [
     clave: "D3",
     titulo: "Diseño (BOM) y requisiciones",
     // Las reposiciones de almacén (sin proyecto) no nacen de un diseño: no cuentan.
+    // Desde la Fase 3a los expedientes del proyecto son los de sus modelos (proyecto_modelos).
     async medir(leer) {
       const filas = await leer(
         `SELECT r.numero_requisicion AS codigo, r.created_at AS creada,
-           EXISTS(SELECT 1 FROM expedientes_diseno e
-                  WHERE e.proyecto_id = r.proyecto_id AND e.deleted_at IS NULL
+           EXISTS(SELECT 1 FROM proyecto_modelos m
+                  JOIN expedientes_diseno e ON e.id = m.expediente_id AND e.deleted_at IS NULL
+                  WHERE m.proyecto_id = r.proyecto_id AND m.deleted_at IS NULL
                     AND e.estado_liberacion IN (?)) AS liberado,
            (SELECT MIN(au.creado_en) FROM auditoria au
-              JOIN expedientes_diseno e ON e.id = au.registro_id
-             WHERE au.tabla = 'expedientes_diseno' AND e.proyecto_id = r.proyecto_id
-               AND e.deleted_at IS NULL
+              JOIN proyecto_modelos m ON m.expediente_id = au.registro_id
+                AND m.proyecto_id = r.proyecto_id AND m.deleted_at IS NULL
+             WHERE au.tabla = 'expedientes_diseno'
                AND JSON_UNQUOTE(JSON_EXTRACT(au.datos_nuevos, '$.estado_liberacion')) IN (?)
            ) AS liberado_en,
            EXISTS(SELECT 1 FROM requisicion_items ri
@@ -232,13 +253,16 @@ const DESCONEXIONES = [
       );
       // Desde la 2c la BOM lleva ítems y la requisición se llena desde ella: lo que
       // falta por pedir de los expedientes liberados, en proyectos que ya pasaron de Compras.
+      // Desde la 3a, cada proyecto pide cantidad por equipo × sus equipos del modelo.
       const porPedir = await leer(
         `SELECT p.codigo_pry AS codigo, p.estado,
-           SUM(b.cantidad > (SELECT COALESCE(SUM(ri.cantidad), 0) FROM requisicion_items ri
-                JOIN requisiciones r ON r.id = ri.requisicion_id AND r.deleted_at IS NULL
-               WHERE ri.bom_item_id = b.id)) AS lineas_por_pedir
+           SUM(b.cantidad * m.cantidad > (
+             SELECT COALESCE(SUM(ri.cantidad), 0) FROM requisicion_items ri
+               JOIN requisiciones r ON r.id = ri.requisicion_id AND r.deleted_at IS NULL
+              WHERE ri.bom_item_id = b.id AND r.proyecto_id = p.id)) AS lineas_por_pedir
          FROM proyectos p
-         JOIN expedientes_diseno e ON e.proyecto_id = p.id AND e.deleted_at IS NULL
+         JOIN proyecto_modelos m ON m.proyecto_id = p.id AND m.deleted_at IS NULL
+         JOIN expedientes_diseno e ON e.id = m.expediente_id AND e.deleted_at IS NULL
            AND e.estado_liberacion IN (?)
          JOIN bom_items b ON b.expediente_id = e.id AND b.deleted_at IS NULL
          WHERE p.deleted_at IS NULL
@@ -382,17 +406,18 @@ const DESCONEXIONES = [
   {
     clave: "D6",
     titulo: "Diseño (modelo) y equipo (unidad)",
-    async medir(leer) {
+    // Desde la Fase 3a el expediente es del modelo y se reutiliza (proyecto_modelos); un
+    // segundo expediente del mismo modelo da 409 (misma clave que la aplicación).
+    async medir(leer, contexto) {
       const expedientes = await leer(
-        `SELECT codigo_expediente AS codigo, producto_nombre, modelo, numero_serie,
-                estado_liberacion
+        `SELECT codigo_expediente AS codigo, modelo, estado_liberacion
          FROM expedientes_diseno WHERE deleted_at IS NULL ORDER BY id`
       );
       const porModelo = new Map();
       expedientes
-        .filter((e) => normal(e.modelo))
+        .filter((e) => claveModelo(e.modelo) && e.estado_liberacion !== "rechazado")
         .forEach((e) => {
-          const clave = `${normal(e.producto_nombre)}|${normal(e.modelo)}`;
+          const clave = claveModelo(e.modelo);
           porModelo.set(clave, [...(porModelo.get(clave) || []), e.codigo]);
         });
       const repetidos = [...porModelo.values()]
@@ -402,6 +427,8 @@ const DESCONEXIONES = [
         `SELECT numero_serie AS codigo FROM equipos
          WHERE deleted_at IS NULL AND expediente_id IS NULL`
       );
+      const proyectos = await hechosDeProyectos(leer, contexto);
+      const enFat = proyectos.filter((p) => enFaseDesde(p.estado, FASES.CALIDAD_FAT));
       return [
         {
           texto: "Expedientes que repiten el diseño de un modelo que ya tiene expediente",
@@ -410,12 +437,9 @@ const DESCONEXIONES = [
         },
         { texto: "Equipos sin expediente de diseño", casos: codigos(sinExpediente) },
         {
-          texto: "Expedientes liberados sin número de serie",
-          casos: codigos(
-            expedientes.filter(
-              (e) => LIBERADOS.includes(e.estado_liberacion) && !normal(e.numero_serie)
-            )
-          ),
+          texto: "Proyectos en Calidad/FAT o después con equipos por registrar",
+          casos: codigos(enFat.filter((p) => !p.con_modelos || p.equipos_por_registrar > 0)),
+          total: enFat.length,
         },
       ];
     },

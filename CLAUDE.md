@@ -34,7 +34,27 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   en `pasos` y `faltantes`. Con faltantes solo se bloquea `aprobado` (409,
   `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
   expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
-  solo lectura. Modelo y serial ya guardados no se vacían.
+  solo lectura. El modelo ya guardado no se vacía; el serial ya no vive en el expediente (Fase 3a).
+- Expediente por modelo (Fase 3a, decisiones del 2026-12-09): `src/dominio/modelosProyecto.js` es
+  la única fuente de las reglas.
+  - El expediente es de un modelo y se reutiliza: el modelo es obligatorio al crear y no se repite
+    (409 con el expediente existente; se compara con `claveModelo`, sin mayúsculas, tildes ni
+    espacios de más; un expediente rechazado no cuenta). Crear un expediente desde un proyecto lo agrega a
+    ese proyecto con 1 equipo.
+  - "Equipos a fabricar" del proyecto (`proyecto_modelos`, `src/servicios/proyectoModelos.js`,
+    `/proyectos/:id/modelos`): qué modelos lleva y cuántos equipos de cada uno. La cantidad no baja
+    de los equipos registrados; una línea con equipos o con requisiciones de su BOM no se quita
+    (409). Lo hace cualquiera con sesión, igual que editar el proyecto.
+  - Cada equipo se registra con su serial en el registro de equipos (`POST
+    /proyectos/:id/modelos/:lineaId/equipos`), solo con el expediente liberado y hasta la cantidad,
+    con la línea bloqueada (`FOR UPDATE`). Un modelo con equipos fabricados no se elimina.
+  - FAT por equipo (`pruebas_fat`, `POST /equipos/:id/fat`, evidencias con la tabla
+    `pruebas_fat`): repetir la prueba es otra FAT y cuenta la última.
+  - Fases: Diseño → Compras exige al menos un modelo y todos sus expedientes liberados
+    (`expediente_liberado`); Producción → Calidad/FAT, todos los equipos registrados (`equipo`);
+    Calidad/FAT → Logística, la última FAT de cada equipo conforme (`fat_conforme`). Cambiar
+    modelos, equipos o FAT, o el estado de un expediente, vuelve a sincronizar las actividades que
+    se marcan solas de los proyectos afectados.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -67,14 +87,17 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     directas**; diferencia = presupuesto − costo real.
 - Lista de materiales (BOM, Fase 2c): `src/dominio/bom.js` es la única fuente de las reglas.
   - Cada línea de `bom_items` es un ítem del inventario o un material nuevo (sin código), con
-    cantidad por equipo. Pedido = suma de las líneas de requisición ligadas (`bom_item_id`); por
-    pedir = cantidad − pedido.
+    cantidad por equipo. Desde la 3a se pide por proyecto: requerido = cantidad por equipo × los
+    equipos del modelo en el proyecto; pedido = sus líneas de requisición ligadas (`bom_item_id`);
+    por pedir = requerido − pedido. En el expediente se ve lo pedido por cada proyecto que usa el
+    modelo, y "por pedir" suma solo los proyectos activos.
   - Expediente pendiente: la BOM se edita libremente. Liberado: crear, editar o quitar una línea
     exige `cambio_id` de un cambio de diseño aprobado del mismo expediente (409). Nunca se baja de
-    lo pedido ni se quita una línea pedida.
+    lo pedido por ningún proyecto ni se quita una línea pedida.
   - Una línea de requisición ligada a la BOM toma código, descripción y unidad de ella y llega
-    hasta lo que falta por pedir (409); solo de expedientes liberados del mismo proyecto. Crear y
-    editar la requisición bloquea esas líneas (`FOR UPDATE`, primera lectura de la transacción).
+    hasta lo que falta por pedir en ese proyecto (409); solo de expedientes liberados de los modelos
+    del proyecto (400 si el modelo no está en el proyecto). Crear y editar la requisición bloquea
+    esas líneas (`FOR UPDATE`, primera lectura de la transacción).
   - En un proyecto con BOM, un material fuera de ella lleva `motivo_fuera_bom` (400); los
     servicios no. Cuando la OC le pone código a un material nuevo, su línea de la BOM lo toma.
   - Datos ficticios para probar: `npm run datos-ficticios -- local|staging [--borrar]`
@@ -88,7 +111,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   `seMarcaSola`); los ids salen de `destinosDelProyecto` (`proyectoDocumentosRepositorio.js`). Una
   actividad nueva en la plantilla necesita su entrada (la prueba unitaria lo exige).
 - Actividades que se marcan solas: las de `ACTIVIDADES_CON_DOCUMENTO` en
-  `src/dominio/requisitosDeFase.js` (10 desde el 2026-12-07). Las 3 de creación del proyecto
+  `src/dominio/requisitosDeFase.js` (10 desde el 2026-12-07; "Aprobar prueba FAT" se marca con la
+  FAT conforme de cada equipo desde la 3a). Las 3 de creación del proyecto
   ("Crear proyecto en el sistema", "Asignar código del proyecto", "Registrar cliente / área
   solicitante") tienen como documento el propio proyecto (`documento_tipo = 'proyecto'`).
 
@@ -187,8 +211,15 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
   recepción y entrega, `#/almacen/por-recibir` y `#/almacen/por-entregar`).
 - BOM (Fase 2c): `bomExpediente.js` (carga después de `selectorInventario.js`) expone
   `window.seccionBomExpediente`, que el expediente guiado pinta en el paso Salidas. La requisición
-  se llena desde la BOM con `#/requisiciones/nuevo?expediente=ID` o eligiendo el proyecto.
-- "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `almacenCompras.js`):
+  se llena desde la BOM con `#/requisiciones/nuevo?proyecto=ID&expediente=ID` (la BOM de un
+  modelo, un botón por proyecto que lo usa), `?proyecto=ID&bom=1` (toda la BOM del proyecto) o
+  eligiendo el proyecto.
+- "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
+  de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
+  (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,
+  Registrar FAT y Evidencias de la FAT. "Diseñar un modelo nuevo" abre
+  `#/expedientes-diseno/nuevo?proyecto=ID`.
+- "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `equiposAFabricar.js`):
   `irADestino` guarda la actividad de origen en `sessionStorage` y navega al `enlace`; el enrutador
   llama `alLlegar` después de pintar. Con `?resaltar=` busca `[data-destino]`, un id de campo o un
   `name`, abre su pestaña o `<details>`, lo resalta (`.destino-resaltado`) y pinta el aviso

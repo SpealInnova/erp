@@ -23,7 +23,7 @@ describe("requisitos de fase", () => {
     [ESTADOS.COMPRAS, "expediente_liberado"],
     [ESTADOS.PRODUCCION, "oc_aprobada"],
     [ESTADOS.CALIDAD_FAT, "equipo"],
-    [ESTADOS.LOGISTICA, "validacion_conforme"],
+    [ESTADOS.LOGISTICA, "fat_conforme"],
     [ESTADOS.INSTALACION, "acta_entrega"],
     [ESTADOS.SEGUIMIENTO, "acta_cierre"],
   ])("pasar a %s exige %s", (fase, clave) => {

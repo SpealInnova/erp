@@ -47,12 +47,11 @@ const sinCodigoDesdeAlmacen = (indice) =>
 
 // Una línea que viene de la BOM: código, descripción y unidad de la BOM; la cantidad
 // cabe en lo que falta por pedir (sumando las otras líneas de esta requisición).
-function lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, proyectoId, procedencia }) {
+function lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, procedencia }) {
   const id = Number(item.bom_item_id);
   const lineaBom = lineasBom.get(id);
   const yaAqui = pedidoAqui.get(id) || 0;
   bom.validarLineaDesdeBom(lineaBom && { ...lineaBom, pedido: lineaBom.pedido + yaAqui }, {
-    proyectoId,
     cantidad: item.cantidad,
     indice,
   });
@@ -86,6 +85,7 @@ async function prepararLineas(conexion, items, procedencia, contexto = {}) {
     );
   }
   const lineasBom = await bomItemsRepositorio.obtenerVarias(conexion, idsBom(items), {
+    proyectoId,
     excluirRequisicionId,
   });
   const proyectoConBom = proyectoId
@@ -95,7 +95,7 @@ async function prepararLineas(conexion, items, procedencia, contexto = {}) {
   const lineas = [];
   for (const [indice, item] of items.entries()) {
     if (item.bom_item_id) {
-      lineas.push(lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, proyectoId, procedencia }));
+      lineas.push(lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, procedencia }));
       continue;
     }
     let linea;

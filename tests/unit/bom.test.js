@@ -22,10 +22,52 @@ describe("BOM del expediente", () => {
 
   test("saldo: lo pedido y lo que falta por pedir, nunca negativo", () => {
     expect(bom.saldoBom({ cantidad: "2.5", pedido: "1.25" })).toEqual({
+      equipos: 1,
+      requerido: 2.5,
       pedido: 1.25,
       por_pedir: 1.25,
     });
-    expect(bom.saldoBom({ cantidad: 2, pedido: 3 })).toEqual({ pedido: 3, por_pedir: 0 });
+    expect(bom.saldoBom({ cantidad: 2, pedido: 3 })).toMatchObject({ pedido: 3, por_pedir: 0 });
+  });
+
+  // Fase 3a: el expediente es del modelo; cada proyecto pide cantidad × sus equipos.
+  test("saldo en un proyecto: cantidad por equipo × equipos del modelo", () => {
+    expect(bom.saldoBom({ cantidad: 2.5, equipos: 3, pedido: 4 })).toEqual({
+      equipos: 3,
+      requerido: 7.5,
+      pedido: 4,
+      por_pedir: 3.5,
+    });
+    // el proyecto no lleva el modelo: nada por pedir
+    expect(bom.saldoBom({ cantidad: 2, equipos: null, pedido: 0 })).toMatchObject({
+      requerido: 0,
+      por_pedir: 0,
+    });
+  });
+
+  test("saldo en el expediente: por cada proyecto; por pedir solo de los activos", () => {
+    const saldo = bom.saldoEnProyectos({ cantidad: 2, pedido: 5 }, [
+      { proyecto_id: 1, codigo_pry: "PRY-1", activo: true, equipos: 2, pedido: 1 },
+      { proyecto_id: 2, codigo_pry: "PRY-2", activo: false, equipos: 3, pedido: 4 },
+    ]);
+    expect(saldo.pedido).toBe(5);
+    expect(saldo.requerido).toBe(4);
+    expect(saldo.por_pedir).toBe(3);
+    expect(saldo.por_proyecto).toEqual([
+      expect.objectContaining({ codigo_pry: "PRY-1", requerido: 4, por_pedir: 3 }),
+      expect.objectContaining({ codigo_pry: "PRY-2", requerido: 6, por_pedir: 2 }),
+    ]);
+  });
+
+  test("la cantidad por equipo no baja de lo que pidió cada proyecto", () => {
+    const pedidos = [
+      { codigo_pry: "PRY-1", equipos: 2, pedido: 300 },
+      { codigo_pry: "PRY-2", equipos: 1, pedido: 100 },
+    ];
+    expect(() => bom.exigirNoBajarDePedido(linea(), 149, pedidos)).toThrow(
+      /PRY-1 ya pidió 300 kg para 2 equipos; la cantidad por equipo no puede ser menor que 150 kg/
+    );
+    expect(() => bom.exigirNoBajarDePedido(linea(), 150, pedidos)).not.toThrow();
   });
 
   describe("quién cambia la BOM", () => {
@@ -70,15 +112,17 @@ describe("BOM del expediente", () => {
   });
 
   describe("requisición desde la BOM", () => {
+    // "equipos": los del modelo en el proyecto de la requisición (null si no lo lleva).
     const desdeBom = (extra, cantidad) =>
       bom.validarLineaDesdeBom(
         linea({
-          proyecto_id: 5,
+          equipos: 1,
           estado_liberacion: "aprobado",
           codigo_expediente: "EXP-1",
+          modelo: "OX-50",
           ...extra,
         }),
-        { proyectoId: 5, cantidad, indice: 0 }
+        { cantidad, indice: 0 }
       );
 
     test("cabe en lo que falta por pedir", () => {
@@ -86,12 +130,20 @@ describe("BOM del expediente", () => {
       expect(() => desdeBom({ pedido: 150 }, 50.01)).toThrow(/falta por pedir 50 kg/);
     });
 
-    test("del mismo proyecto y de un expediente liberado", () => {
-      expect(() => desdeBom({ proyecto_id: 6 }, 1)).toThrow(ErrorCompraIncompleta);
+    test("con varios equipos del modelo cabe cantidad × equipos", () => {
+      expect(() => desdeBom({ equipos: 3, pedido: 150 }, 450)).not.toThrow();
+      expect(() => desdeBom({ equipos: 3, pedido: 150 }, 451)).toThrow(
+        /falta por pedir 450 kg \(200 kg por equipo × 3 equipos del proyecto\)/
+      );
+    });
+
+    test("de un modelo del proyecto y de un expediente liberado", () => {
+      expect(() => desdeBom({ equipos: null }, 1)).toThrow(ErrorCompraIncompleta);
+      expect(() => desdeBom({ equipos: null }, 1)).toThrow(/OX-50, que no está en este proyecto/);
       expect(() => desdeBom({ estado_liberacion: "pendiente" }, 1)).toThrow(/no está liberado/);
-      expect(() =>
-        bom.validarLineaDesdeBom(undefined, { proyectoId: 5, cantidad: 1, indice: 2 })
-      ).toThrow(/Línea 3/);
+      expect(() => bom.validarLineaDesdeBom(undefined, { cantidad: 1, indice: 2 })).toThrow(
+        /Línea 3/
+      );
     });
 
     test("un material fuera de la BOM lleva motivo; un servicio no", () => {

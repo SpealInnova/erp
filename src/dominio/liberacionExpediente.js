@@ -218,26 +218,20 @@ const PASOS = [
   },
 ];
 
-// Datos del encabezado (paso "equipo").
+// Datos del encabezado (paso "equipo", que se llama "Datos del modelo"). Desde la Fase 3a el
+// expediente es de un modelo: los seriales viven en el registro de equipos de cada proyecto.
 const EQUIPO = {
   clave: "equipo",
-  titulo: "Datos del equipo",
+  titulo: "Datos del modelo",
   datos: [
     {
       campo: "modelo",
       etiqueta: "Modelo",
-      efecto: "El registro de equipos queda sin el modelo.",
-      alCompletar: "Con número de serie, se copia al registro de equipos.",
-      afecta: [SERVICIO],
-    },
-    {
-      campo: "numero_serie",
-      etiqueta: "Número de serie",
       efecto:
-        "El equipo no está en el registro: no admite reportes de servicio ni se enlaza en el acta de entrega.",
+        "El modelo no se puede agregar a otros proyectos y sus equipos quedan sin modelo en el registro.",
       alCompletar:
-        "Al guardarlo, el equipo entra al registro con su cliente y su proyecto. Con reportes de servicio ya no se puede cambiar.",
-      afecta: [SERVICIO, "Entregas", "Proyectos"],
+        "Los proyectos usan el expediente de este modelo sin rediseñarlo, y sus equipos se registran con él.",
+      afecta: [SERVICIO, "Proyectos"],
     },
   ],
 };
@@ -396,7 +390,7 @@ function evaluarEquipo(expediente) {
     ok: sinDato.length === 0,
     texto: sinDato.length
       ? `Completar ${sinDato.map((d) => d.etiqueta.toLowerCase()).join(" y ")}`
-      : `Equipo ${expediente.numero_serie}`,
+      : `Modelo ${expediente.modelo}`,
     total: 1,
     corto: sinDato.map((d) => d.etiqueta).join(" y "),
     faltantes: sinDato.map((d) => ({

@@ -63,6 +63,7 @@ describirSiHayBD("Registro de equipos (integración)", () => {
     await q("DELETE FROM notificaciones WHERE usuario_id = ?", [ids.usuario]);
     await q("DELETE FROM reportes_servicio_tecnico WHERE created_by = ?", [ids.usuario]);
     await q("DELETE FROM equipos WHERE cliente_id IN (?, ?)", [ids.clienteA, ids.clienteB]);
+    await q("DELETE FROM proyecto_modelos WHERE proyecto_id IN (?)", [proyectos]);
     await q("DELETE FROM expedientes_diseno WHERE proyecto_id IN (?)", [proyectos]);
     await q("DELETE FROM proyectos WHERE id IN (?)", [proyectos]);
     await q("DELETE FROM clientes WHERE id IN (?, ?)", [ids.clienteA, ids.clienteB]);
@@ -75,16 +76,29 @@ describirSiHayBD("Registro de equipos (integración)", () => {
   const post = (ruta, cuerpo) => request(app).post(ruta).set(auth()).send(cuerpo);
   const put = (ruta, cuerpo) => request(app).put(ruta).set(auth()).send(cuerpo);
 
-  test("un expediente con número de serie registra su equipo solo", async () => {
+  // Fase 3a: el equipo fabricado se registra en "Equipos a fabricar" del proyecto, con el
+  // expediente (modelo) liberado; cliente, descripción y modelo salen del proyecto y el modelo.
+  const modelo = `PSA-30-${sufijo}`;
+
+  test("un equipo fabricado se registra desde el modelo del proyecto", async () => {
     const r = await post("/expedientes-diseno", {
       proyecto_id: ids.proyectoA,
       producto_nombre: "Planta PSA 30",
-      modelo: "PSA-30",
-      numero_serie: serieExpediente,
+      modelo,
       responsable_diseno_id: ids.usuario,
     });
     expect(r.status).toBe(201);
     ids.expediente = r.body.expediente.id;
+    await pool.query("UPDATE expedientes_diseno SET estado_liberacion = 'aprobado' WHERE id = ?", [
+      ids.expediente,
+    ]);
+    const [linea] = (await get(`/proyectos/${ids.proyectoA}/modelos`)).body.modelos;
+    const registro = await post(`/proyectos/${ids.proyectoA}/modelos/${linea.id}/equipos`, {
+      numero_serie: serieExpediente,
+      fecha_fabricacion: "2026-11-20",
+    });
+    expect(registro.status).toBe(201);
+    expect(registro.body.equipo.fecha_fabricacion).toBe("2026-11-20");
 
     const lista = await get(`/equipos?numero_serie=${serieExpediente}`);
     expect(lista.status).toBe(200);
@@ -94,8 +108,9 @@ describirSiHayBD("Registro de equipos (integración)", () => {
         origen: "expediente",
         cliente_id: ids.clienteA,
         proyecto_id: ids.proyectoA,
+        expediente_id: ids.expediente,
         descripcion: "Planta PSA 30",
-        modelo: "PSA-30",
+        modelo,
       })
     );
     ids.equipoExpediente = lista.body.equipos[0].id;
@@ -159,20 +174,24 @@ describirSiHayBD("Registro de equipos (integración)", () => {
     });
     expect(conReportes.status).toBe(409);
 
+    // de un equipo fabricado no cambian cliente, proyecto, descripción ni modelo
     const deExpediente = await put(`/equipos/${ids.equipoExpediente}`, { descripcion: "Otro" });
     expect(deExpediente.status).toBe(409);
   });
 
-  test("el expediente no puede tomar el serial de un equipo histórico y, si cambia el suyo, el equipo lo sigue", async () => {
-    const choque = await put(`/expedientes-diseno/${ids.expediente}`, {
-      numero_serie: serieHistorica,
-    });
+  test("del equipo fabricado se corrigen serial, marca y fechas, sin tomar un serial en uso", async () => {
+    const choque = await put(`/equipos/${ids.equipoExpediente}`, { numero_serie: serieHistorica });
     expect(choque.status).toBe(409);
 
     const nuevo = `SN-EQ2-${sufijo}`;
-    const cambio = await put(`/expedientes-diseno/${ids.expediente}`, { numero_serie: nuevo });
+    const cambio = await put(`/equipos/${ids.equipoExpediente}`, {
+      numero_serie: nuevo,
+      marca: "Speal",
+      fecha_instalacion: "2026-12-01",
+    });
     expect(cambio.status).toBe(200);
-    const equipo = await get(`/equipos/${ids.equipoExpediente}`);
-    expect(equipo.body.equipo.numero_serie).toBe(nuevo);
+    const equipo = (await get(`/equipos/${ids.equipoExpediente}`)).body.equipo;
+    expect(equipo).toMatchObject({ numero_serie: nuevo, marca: "Speal", modelo });
+    expect(equipo.historial_fat).toEqual([]);
   });
 });

@@ -40,6 +40,7 @@ const { crearListadoMaestroServiciosRutas } = require("./rutas/listadoMaestroSer
 const { crearArchivosAdjuntosRutas } = require("./rutas/archivosAdjuntosRutas");
 const { crearTablerosRutas } = require("./rutas/tablerosRutas");
 const { crearEquiposRutas } = require("./rutas/equiposRutas");
+const { crearProyectoModelosRutas } = require("./rutas/proyectoModelosRutas");
 const { crearVersionesRutas } = require("./rutas/versionesRutas");
 const { crearInventarioRutas } = require("./rutas/inventarioRutas");
 const { requireAuth } = require("./middlewares/requireAuth");
@@ -106,6 +107,7 @@ function crearApp() {
   app.use("/proyectos/:proyectoId/documentos", requireAuth, crearProyectoDocumentosRutas(pool));
   app.use("/proyectos/:proyectoId/resumen-etapas", requireAuth, crearResumenEtapasRutas(pool));
   app.use("/proyectos/:proyectoId/bom", requireAuth, crearBomProyectoRutas(pool));
+  app.use("/proyectos/:proyectoId/modelos", requireAuth, crearProyectoModelosRutas(pool));
   app.use("/cotizaciones", requireAuth, crearCotizacionesRutas(pool));
   app.use("/proveedores", requireAuth, crearProveedoresRutas(pool));
   app.use("/requisiciones", requireAuth, crearRequisicionesRutas(pool));

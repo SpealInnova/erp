@@ -5,7 +5,12 @@ const COLUMNAS_FILA = `e.*, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS creado,
   p.estado AS proyecto_estado, c.id AS cliente_id, c.nombre_razon_social AS cliente_nombre,
   u.nombre AS responsable_nombre, r.nombre AS proyecto_responsable_nombre,
   (SELECT MIN(q.id) FROM equipos q
-    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipo_id`;
+    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipo_id,
+  (SELECT COUNT(*) FROM equipos q
+    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipos_fabricados,
+  (SELECT COUNT(*) FROM proyecto_modelos m JOIN proyectos pm ON pm.id = m.proyecto_id
+    WHERE m.expediente_id = e.id AND m.deleted_at IS NULL AND pm.deleted_at IS NULL)
+    AS proyectos_que_lo_usan`;
 
 const DESDE = `FROM expedientes_diseno e
   LEFT JOIN proyectos p ON p.id = e.proyecto_id
@@ -62,30 +67,28 @@ async function buscarPorCodigo(pool, codigo) {
   return filas[0] || null;
 }
 
-async function buscarPorNumeroSerie(pool, numeroSerie, excluirId = null) {
-  const params = [numeroSerie];
-  let sql =
-    "SELECT id, proyecto_id FROM expedientes_diseno WHERE numero_serie = ? AND deleted_at IS NULL";
-  if (excluirId) {
-    sql += " AND id != ?";
-    params.push(excluirId);
-  }
-  const [filas] = await pool.query(sql, params);
-  return filas[0] || null;
+// Expedientes vigentes con modelo, para no repetir un modelo (Fase 3a). Se comparan en
+// memoria con claveModelo (dominio/modelosProyecto.js): son decenas.
+async function listarModelos(pool, excluirId = null) {
+  const [filas] = await pool.query(
+    `SELECT id, codigo_expediente, modelo, estado_liberacion FROM expedientes_diseno
+     WHERE deleted_at IS NULL AND modelo IS NOT NULL AND modelo <> '' AND id <> ?`,
+    [excluirId || 0]
+  );
+  return filas;
 }
 
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO expedientes_diseno
-      (codigo_expediente, proyecto_id, producto_nombre, modelo, numero_serie,
+      (codigo_expediente, proyecto_id, producto_nombre, modelo,
        responsable_diseno_id, estado_liberacion, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.codigo_expediente,
       datos.proyecto_id,
       datos.producto_nombre,
       datos.modelo || null,
-      datos.numero_serie || null,
       datos.responsable_diseno_id,
       datos.estado_liberacion,
       datos.created_by,
@@ -114,7 +117,6 @@ async function listar(pool, { limite, offset, q, estado }) {
       "e.codigo_expediente",
       "e.producto_nombre",
       "e.modelo",
-      "e.numero_serie",
       "p.codigo_pry",
       "p.nombre_proyecto",
       "c.nombre_razon_social",
@@ -159,7 +161,7 @@ async function softDelete(pool, id) {
 module.exports = {
   contarPorAnio,
   buscarPorCodigo,
-  buscarPorNumeroSerie,
+  listarModelos,
   crear,
   obtenerPorId,
   listar,

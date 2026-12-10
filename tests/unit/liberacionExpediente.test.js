@@ -8,7 +8,6 @@ const expediente = {
   id: 1,
   estado_liberacion: "pendiente",
   modelo: "PSA-250",
-  numero_serie: "SN-1",
 };
 const vacias = () => ({
   requisitos: [],
@@ -96,8 +95,9 @@ const completas = () => ({
 const faltante = (r, paso, campo) => r.faltantes.find((f) => f.paso === paso && f.campo === campo);
 
 describe("evaluarExpediente (qué falta para liberar)", () => {
-  test("un expediente sin nada: falta cada punto y los datos del equipo", () => {
-    const r = evaluarExpediente({ ...expediente, modelo: null, numero_serie: " " }, vacias());
+  // Fase 3a: el expediente es del modelo; el serial va en el registro de equipos.
+  test("un expediente sin nada: falta cada punto y el modelo", () => {
+    const r = evaluarExpediente({ ...expediente, modelo: " " }, vacias());
     expect(r.pasos_listos).toBe(1); // sin cambios por decidir ya cuenta como listo
     expect(r.pasos_total).toBe(9);
     expect(r.faltan).toEqual([
@@ -108,9 +108,10 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       "Verificaciones",
       "Validación conforme",
       "Transferencia a producción",
-      "Modelo y Número de serie",
+      "Modelo",
     ]);
-    expect(r.faltantes).toHaveLength(9);
+    expect(r.faltantes).toHaveLength(8);
+    expect(r.faltantes.some((f) => f.campo === "numero_serie")).toBe(false);
     r.faltantes.forEach((f) => {
       expect(f.efecto).not.toBe("");
       expect(f.afecta.length).toBeGreaterThan(0);
@@ -212,13 +213,14 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
 
 test("resumirFaltantes cuenta los datos de cada paso", () => {
   const r = evaluarExpediente({ ...expediente, modelo: "" }, { ...completas(), riesgos: [] });
-  expect(resumirFaltantes(r.faltantes)).toBe("Riesgos de diseño (1), Datos del equipo (1)");
+  expect(resumirFaltantes(r.faltantes)).toBe("Riesgos de diseño (1), Datos del modelo (1)");
 });
 
 test("los efectos al completar traen paso, campo y texto", () => {
   const de = (paso, campo) =>
     EFECTOS_AL_COMPLETAR.find((e) => e.paso === paso && e.campo === campo)?.texto;
-  expect(de("equipo", "numero_serie")).toContain("registro");
+  expect(de("equipo", "modelo")).toContain("sin rediseñarlo");
+  expect(de("equipo", "numero_serie")).toBeUndefined();
   expect(de("requisitos", "criterio_aceptacion")).toContain("verificación");
   expect(de("validaciones", "metodo")).toBeUndefined(); // no pasa nada automático
 });

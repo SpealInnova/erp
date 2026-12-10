@@ -10,7 +10,8 @@ const { ESTADOS, TEXTO_ESTADO } = require("./estadoProyecto");
 
 // Documentos que respaldan una fase o una actividad. tipo: lo que se guarda en
 // proyecto_actividades.documento_tipo; ruta: el módulo de la pantalla (#/<ruta>/<id>).
-// La validación conforme vive dentro del expediente: se enlaza el expediente.
+// Desde la Fase 3a (2026-12-09) el expediente es del modelo: liberado, equipos y FAT se
+// cuentan sobre los modelos del proyecto (dominio/modelosProyecto.js, estadoDeModelos).
 const DOCUMENTOS = {
   // El proyecto mismo: existe con código y cliente desde que se crea (decisión del usuario del
   // 2026-12-07). Completa las actividades de creación del proyecto.
@@ -29,8 +30,8 @@ const DOCUMENTOS = {
   expediente_liberado: {
     tipo: "expediente_diseno",
     ruta: "expedientes-diseno",
-    texto: "expediente liberado",
-    etiqueta: "Expediente de diseño liberado",
+    texto: "expediente liberado de cada modelo",
+    etiqueta: "Expediente liberado de cada modelo",
   },
   requisicion: {
     tipo: "requisicion",
@@ -53,14 +54,15 @@ const DOCUMENTOS = {
   equipo: {
     tipo: "equipo",
     ruta: "equipos",
-    texto: "equipo con serial",
-    etiqueta: "Equipo con serial",
+    texto: "todos los equipos registrados con su serial",
+    etiqueta: "Equipos registrados con su serial",
   },
-  validacion_conforme: {
-    tipo: "expediente_diseno",
-    ruta: "expedientes-diseno",
-    texto: "validación conforme",
-    etiqueta: "Validación conforme",
+  // Se enlaza el primer equipo: la FAT de cada uno se ve en su ficha.
+  fat_conforme: {
+    tipo: "equipo",
+    ruta: "equipos",
+    texto: "FAT conforme de cada equipo",
+    etiqueta: "FAT conforme de cada equipo",
   },
   acta_entrega: {
     tipo: "acta_entrega",
@@ -76,6 +78,9 @@ const DOCUMENTOS = {
   },
 };
 
+// "Equipos a fabricar" de la ficha del proyecto: modelos, equipos y FAT (Fase 3a).
+const enlaceModelos = (id) => `#/proyectos/${id}?pestana=datos&resaltar=modelos`;
+
 // Lo que exige pasar a cada fase. Solo se exige el de la fase a la que se pasa.
 // accion(proyectoId): dónde se hace (rutas de la pantalla, src/public/js/inicio.js).
 const REQUISITOS_DE_FASE = [
@@ -89,9 +94,10 @@ const REQUISITOS_DE_FASE = [
   {
     fase: ESTADOS.COMPRAS,
     clave: "expediente_liberado",
-    efecto: "Sin diseño liberado no se sabe qué comprar (salida de diseño y BOM).",
+    efecto:
+      "Sin los modelos del proyecto y su diseño liberado no se sabe qué comprar (salidas de diseño y BOM).",
     afecta: ["Responsable del proyecto", "Diseño"],
-    accion: () => ({ texto: "Ir a expedientes", enlace: "#/expedientes-diseno" }),
+    accion: (id) => ({ texto: "Ir a Equipos a fabricar", enlace: enlaceModelos(id) }),
   },
   {
     fase: ESTADOS.PRODUCCION,
@@ -103,16 +109,16 @@ const REQUISITOS_DE_FASE = [
   {
     fase: ESTADOS.CALIDAD_FAT,
     clave: "equipo",
-    efecto: "Sin equipo registrado con su serial no hay qué probar en la FAT.",
+    efecto: "Sin cada equipo registrado con su serial no hay qué probar en la FAT.",
     afecta: ["Producción", "Calidad"],
-    accion: (id) => ({ texto: "Registrar equipo", enlace: `#/equipos/nuevo?proyecto=${id}` }),
+    accion: (id) => ({ texto: "Registrar los equipos", enlace: enlaceModelos(id) }),
   },
   {
     fase: ESTADOS.LOGISTICA,
-    clave: "validacion_conforme",
-    efecto: "Sin validación conforme el equipo no está aprobado para despacharse.",
+    clave: "fat_conforme",
+    efecto: "Un equipo sin FAT conforme no está aprobado para despacharse.",
     afecta: ["Calidad", "Logística"],
-    accion: () => ({ texto: "Ir a expedientes", enlace: "#/expedientes-diseno" }),
+    accion: (id) => ({ texto: "Registrar la FAT", enlace: enlaceModelos(id) }),
   },
   {
     fase: ESTADOS.INSTALACION,
@@ -158,7 +164,7 @@ const ACTIVIDADES_CON_DOCUMENTO = [
   },
   { fase: ESTADOS.DISENO, descripcion: "Crear requisición de materiales", clave: "requisicion" },
   { fase: ESTADOS.COMPRAS, descripcion: "Generar orden de compra", clave: "orden_compra" },
-  { fase: ESTADOS.CALIDAD_FAT, descripcion: "Aprobar prueba FAT", clave: "validacion_conforme" },
+  { fase: ESTADOS.CALIDAD_FAT, descripcion: "Aprobar prueba FAT", clave: "fat_conforme" },
   { fase: ESTADOS.SAT, descripcion: "Firmar acta de instalación", clave: "acta_entrega" },
   {
     fase: ESTADOS.SEGUIMIENTO,

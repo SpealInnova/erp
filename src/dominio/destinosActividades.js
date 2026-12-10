@@ -14,7 +14,8 @@
 //   ["orden_compra_nueva"]        crear la OC con la requisición puesta
 //   ["almacen", vista]            el almacén (inventario, por-recibir, por-entregar, prestamos,
 //                                 movimientos), filtrado por el proyecto cuando se puede
-//   ["serial"]                    el número de serie del equipo, que se guarda en el expediente
+//   ["modelos", vista?]           "Equipos a fabricar" de la ficha (Fase 3a): los modelos, sus
+//                                 equipos con serial ("equipos") o su prueba FAT ("fat")
 //   ["acta_entrega"] / ["acta_cierre"]  el acta del proyecto (o crearla)
 //   ["reporte", tipo]             el reporte de servicio de ese tipo (o uno nuevo con el tipo)
 //   ["evidencias"]                la actividad en el Gantt con sus evidencias abiertas
@@ -26,6 +27,7 @@ const CAMPO = (nombre, etiqueta) => ["campo", nombre, etiqueta];
 const EXP = (paso, resaltar) => ["expediente", paso, resaltar];
 const ALM = (vista) => ["almacen", vista];
 const RS = (tipo) => ["reporte", tipo];
+const MOD = (vista) => ["modelos", vista];
 const GANTT = ["gantt"];
 const EVID = ["evidencias"];
 
@@ -35,8 +37,8 @@ const MAPA = {
     "Asignar código del proyecto": CAMPO("codigo_pry", "Código del proyecto"),
     "Registrar cliente / área solicitante": ["datos"],
     "Definir línea de negocio": CAMPO("linea_negocio", "Línea de negocio"),
-    // El producto tendrá su lugar con el expediente por modelo (Fase 3).
-    "Definir producto o equipo": GANTT,
+    // El producto son los modelos del proyecto (expediente por modelo, Fase 3a).
+    "Definir producto o equipo": MOD(),
     "Revisar solicitud del cliente": GANTT,
     "Revisar cotización / OC / contrato": CAMPO("cotizacion_id", "Cotización de origen"),
     "Revisar alcance técnico": GANTT,
@@ -110,7 +112,7 @@ const MAPA = {
     "Configurar controlador": GANTT,
     "Verificar señales": GANTT,
     "Cargar parámetros iniciales": GANTT,
-    "Instalar placa técnica": ["serial"],
+    "Instalar placa técnica": MOD("equipos"),
     "Instalar calcomanías": GANTT,
     "Marcar equipo": GANTT,
     "Revisar ensamble final": GANTT,
@@ -121,28 +123,29 @@ const MAPA = {
   [ESTADOS.CALIDAD_FAT]: {
     "Realizar inspección visual": GANTT,
     "Verificar conexiones": GANTT,
-    "Verificar identificación del equipo": ["serial"],
+    "Verificar identificación del equipo": MOD("equipos"),
     "Verificar limpieza del equipo": GANTT,
     "Verificar accesorios completos": GANTT,
-    // Las pruebas FAT se registran como validaciones del expediente (método FAT).
-    "Realizar prueba eléctrica": EXP("validaciones"),
-    "Verificar voltaje": EXP("validaciones"),
-    "Verificar corriente": EXP("validaciones"),
-    "Verificar protecciones": EXP("validaciones"),
-    "Realizar prueba de encendido": EXP("validaciones"),
-    "Realizar prueba de funcionamiento": EXP("validaciones"),
-    "Realizar prueba de fugas": EXP("validaciones"),
-    "Realizar prueba de presión": EXP("validaciones"),
-    "Realizar prueba de caudal": EXP("validaciones"),
-    "Realizar prueba de pureza": EXP("validaciones"),
-    "Realizar prueba de eficiencia": EXP("validaciones"),
-    "Validar parámetros operativos": EXP("validaciones"),
-    "Registrar hallazgos de prueba": EXP("revisiones"),
+    // Cada equipo tiene su prueba FAT (Fase 3a): fecha, resultado, responsable, observaciones
+    // y evidencias. Repetir la prueba es otra FAT; cuenta la última.
+    "Realizar prueba eléctrica": MOD("fat"),
+    "Verificar voltaje": MOD("fat"),
+    "Verificar corriente": MOD("fat"),
+    "Verificar protecciones": MOD("fat"),
+    "Realizar prueba de encendido": MOD("fat"),
+    "Realizar prueba de funcionamiento": MOD("fat"),
+    "Realizar prueba de fugas": MOD("fat"),
+    "Realizar prueba de presión": MOD("fat"),
+    "Realizar prueba de caudal": MOD("fat"),
+    "Realizar prueba de pureza": MOD("fat"),
+    "Realizar prueba de eficiencia": MOD("fat"),
+    "Validar parámetros operativos": MOD("fat"),
+    "Registrar hallazgos de prueba": MOD("fat"),
     "Corregir hallazgos": GANTT,
-    "Repetir prueba posterior a corrección": EXP("validaciones"),
+    "Repetir prueba posterior a corrección": MOD("fat"),
     "Diligenciar checklist de calidad": GANTT,
-    "Registrar resultados FAT": EXP("validaciones"),
-    "Aprobar prueba FAT": EXP("validaciones"),
+    "Registrar resultados FAT": MOD("fat"),
+    "Aprobar prueba FAT": MOD("fat"),
     "Liberar equipo para despacho": GANTT,
   },
   [ESTADOS.LOGISTICA]: {
@@ -246,7 +249,7 @@ const TIPOS = [
   "orden_compra",
   "orden_compra_nueva",
   "almacen",
-  "serial",
+  "modelos",
   "acta_entrega",
   "acta_cierre",
   "reporte",
@@ -285,6 +288,15 @@ function consulta(parametros) {
   ).toString();
   return texto ? `?${texto}` : "";
 }
+
+const enlaceModelos = (proyectoId) =>
+  `#/proyectos/${proyectoId}${consulta({ pestana: "datos", resaltar: "modelos" })}`;
+
+const TEXTO_MODELOS = {
+  modelos: "Ir a Equipos a fabricar",
+  equipos: "Ir a los equipos del proyecto (serial)",
+  fat: "Ir a la prueba FAT de los equipos",
+};
 
 // Crear una OC exige su requisición: sin ella, el primer paso es crear la requisición.
 function ordenCompraNueva(proyectoId, ids) {
@@ -325,8 +337,9 @@ const CONSTRUIR = {
           enlace: `#/expedientes-diseno/${ids.expediente}${consulta({ paso, resaltar })}`,
         }
       : {
-          texto: "Crear el expediente de diseño",
-          enlace: `#/expedientes-diseno/nuevo${consulta({ proyecto: proyecto.id })}`,
+          // Sin modelos: se agrega uno ya diseñado o se diseña uno nuevo desde allí.
+          texto: "Agregar el modelo en Equipos a fabricar",
+          enlace: enlaceModelos(proyecto.id),
         },
   requisicion: ({ proyecto, ids }) => {
     const id = ids.requisicion_abierta || ids.requisicion;
@@ -341,7 +354,7 @@ const CONSTRUIR = {
     ids.expediente_liberado
       ? {
           texto: "Crear la requisición desde la BOM",
-          enlace: `#/requisiciones/nuevo${consulta({ expediente: ids.expediente_liberado })}`,
+          enlace: `#/requisiciones/nuevo${consulta({ proyecto: proyecto.id, bom: 1 })}`,
         }
       : {
           texto: "Crear la requisición",
@@ -362,18 +375,11 @@ const CONSTRUIR = {
         : { q: buscar ? proyecto.codigo_pry : undefined };
     return { texto, enlace: `${ruta}${consulta(parametros)}` };
   },
-  // El equipo de un proyecto entra al registro cuando su expediente tiene serial: el serial se
-  // escribe en el expediente (en el registro de equipos queda de solo lectura).
-  serial: ({ proyecto, ids }) =>
-    ids.expediente
-      ? {
-          texto: "Ir al número de serie (expediente)",
-          enlace: `#/expedientes-diseno/${ids.expediente}${consulta({ resaltar: "numero_serie" })}`,
-        }
-      : {
-          texto: "Crear el expediente de diseño",
-          enlace: `#/expedientes-diseno/nuevo${consulta({ proyecto: proyecto.id })}`,
-        },
+  // "Equipos a fabricar" (Fase 3a): modelos del proyecto, equipos con su serial y FAT.
+  modelos: ({ proyecto }, [, vista]) => ({
+    texto: TEXTO_MODELOS[vista || "modelos"],
+    enlace: enlaceModelos(proyecto.id),
+  }),
   acta_entrega: ({ proyecto, ids }) =>
     ids.acta_entrega
       ? { texto: "Ir al acta de entrega", enlace: `#/actas-entrega/${ids.acta_entrega}` }

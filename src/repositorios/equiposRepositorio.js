@@ -4,6 +4,8 @@ const COLUMNAS_LISTADO = `
   q.id, q.numero_serie, q.cliente_id, q.proyecto_id, q.expediente_id, q.descripcion,
   q.marca, q.modelo, q.origen,
   DATE_FORMAT(q.fecha_instalacion, '%Y-%m-%d') AS fecha_instalacion,
+  DATE_FORMAT(q.fecha_fabricacion, '%Y-%m-%d') AS fecha_fabricacion,
+  e.estado_liberacion AS expediente_estado,
   c.nombre_razon_social AS cliente, p.codigo_pry AS proyecto_codigo,
   p.nombre_proyecto AS proyecto_nombre, e.codigo_expediente,
   (p.deleted_at IS NULL AND p.estado NOT IN ('cerrado', 'cancelado')) AS proyecto_activo,
@@ -33,9 +35,34 @@ async function buscarPorNumeroSerie(pool, numeroSerie, { incluirEliminados = fal
   return filas[0] || null;
 }
 
-async function buscarPorExpediente(pool, expedienteId) {
-  const [filas] = await pool.query("SELECT * FROM equipos WHERE expediente_id = ?", [expedienteId]);
-  return filas[0] || null;
+// Equipos fabricados de un expediente (modelo), en todos sus proyectos (Fase 3a).
+async function listarPorExpediente(pool, expedienteId) {
+  const [filas] = await pool.query(
+    `SELECT ${COLUMNAS_LISTADO} ${DESDE_LISTADO}
+     WHERE q.expediente_id = ? AND q.deleted_at IS NULL ORDER BY q.id`,
+    [expedienteId]
+  );
+  return filas.map(normalizar);
+}
+
+// Equipos de un proyecto (con o sin expediente), en orden de registro.
+async function listarDeProyecto(pool, proyectoId) {
+  const [filas] = await pool.query(
+    `SELECT ${COLUMNAS_LISTADO} ${DESDE_LISTADO}
+     WHERE q.proyecto_id = ? AND q.deleted_at IS NULL ORDER BY q.id`,
+    [proyectoId]
+  );
+  return filas.map(normalizar);
+}
+
+// Cuántos equipos de un expediente tiene registrados un proyecto.
+async function contarDeLinea(pool, proyectoId, expedienteId) {
+  const [filas] = await pool.query(
+    `SELECT COUNT(*) AS n FROM equipos
+     WHERE proyecto_id = ? AND expediente_id = ? AND deleted_at IS NULL`,
+    [proyectoId, expedienteId]
+  );
+  return Number(filas[0].n);
 }
 
 async function obtenerPorId(pool, id) {
@@ -103,8 +130,8 @@ async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO equipos
       (numero_serie, cliente_id, proyecto_id, expediente_id, descripcion, marca, modelo,
-       fecha_instalacion, origen, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       fecha_fabricacion, fecha_instalacion, origen, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.numero_serie,
       datos.cliente_id,
@@ -113,6 +140,7 @@ async function crear(pool, datos) {
       datos.descripcion,
       datos.marca || null,
       datos.modelo || null,
+      datos.fecha_fabricacion || null,
       datos.fecha_instalacion || null,
       datos.origen,
       datos.created_by || null,
@@ -128,6 +156,7 @@ const CAMPOS_ACTUALIZABLES = [
   "descripcion",
   "marca",
   "modelo",
+  "fecha_fabricacion",
   "fecha_instalacion",
   "deleted_at",
 ];
@@ -144,7 +173,9 @@ async function actualizar(pool, id, datos) {
 
 module.exports = {
   buscarPorNumeroSerie,
-  buscarPorExpediente,
+  listarPorExpediente,
+  listarDeProyecto,
+  contarDeLinea,
   obtenerPorId,
   listar,
   listarReportes,

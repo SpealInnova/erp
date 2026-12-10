@@ -65,12 +65,22 @@ test("Siguiente paso lleva a donde se hace la actividad", async ({ page }) => {
   await expect(aviso).toContainText("quedó finalizada");
   await aviso.getByRole("button", { name: "Volver al proyecto" }).click();
   await expect(siguiente).toContainText("Avanzar: Definir producto o equipo");
-  await expect(siguiente).toContainText("Se hace fuera del ERP");
+
+  // El producto son los modelos del proyecto: lleva a "Equipos a fabricar" (Fase 3a).
+  await siguiente.getByRole("button", { name: "Ir a Equipos a fabricar" }).click();
+  await expect(page).toHaveURL(/pestana=datos&resaltar=modelos/);
+  const modelos = page.locator('[data-destino="modelos"]');
+  await expect(modelos).toHaveClass(/destino-resaltado/);
+  await expect(modelos.getByRole("button", { name: "Agregar modelo" })).toBeVisible();
+  await page
+    .getByRole("region", { name: "Actividad de la que vienes" })
+    .getByRole("button", { name: "Volver al proyecto" })
+    .click();
 
   // Sin registro en el ERP: el Gantt lo dice y muestra Evidencias.
-  await siguiente.getByRole("button", { name: "Ir a la actividad" }).click();
+  await page.locator(".gantt-barra", { hasText: "Revisar solicitud del cliente" }).click();
   const popup = page.locator(".gantt-popup");
-  await expect(popup).toContainText("Definir producto o equipo");
+  await expect(popup).toContainText("Revisar solicitud del cliente");
   await expect(popup).toContainText("Se hace fuera del ERP");
   await page.screenshot({ path: "test-results/destinos-gantt.png" });
   await popup.getByRole("button", { name: "Evidencias" }).click();
@@ -94,6 +104,7 @@ test("Siguiente paso lleva a donde se hace la actividad", async ({ page }) => {
     {
       proyecto_id: proyecto.id,
       producto_nombre: "Planta E2E destinos",
+      modelo: `E2E-DES-${sufijo}`,
       responsable_diseno_id: perfil.usuario.id,
     },
     201

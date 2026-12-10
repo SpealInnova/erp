@@ -188,7 +188,7 @@ describirSiHayBD("Resúmenes de Diseño, Soporte y Entregas (integración)", () 
         "Datos de requisitos",
         "Datos de salidas",
         "Datos de verificaciones",
-        "Modelo y Número de serie",
+        "Modelo",
       ])
     );
     expect(fila.faltan).not.toContain("Requisitos de entrada");

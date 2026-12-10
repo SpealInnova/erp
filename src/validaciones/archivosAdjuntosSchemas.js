@@ -11,6 +11,7 @@ const TABLAS_PERMITIDAS = [
   "reportes_servicio_tecnico",
   "actas_entrega_equipos",
   "actas_cierre_satisfaccion",
+  "pruebas_fat",
 ];
 
 const subirArchivoSchema = z.object({

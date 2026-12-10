@@ -5,7 +5,10 @@ const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
-const equiposServicio = require("./equipos");
+const equiposRepositorio = require("../repositorios/equiposRepositorio");
+const proyectoModelosRepositorio = require("../repositorios/proyectoModelosRepositorio");
+const { claveModelo } = require("../dominio/modelosProyecto");
+const { ErrorModeloRepetido, ErrorModeloNoCabe } = require("../dominio/erroresModelos");
 const bomItemsRepositorio = require("../repositorios/bomItemsRepositorio");
 const { exigirPermiso } = require("./autorizacion");
 const { formatearCodigoExp } = require("../dominio/codigoExpedienteDiseno");
@@ -16,7 +19,6 @@ const {
   ErrorProyectoNoExiste,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
-  ErrorNumeroSerieDuplicado,
   ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
 const proyectoActividades = require("./proyectoActividades");
@@ -39,6 +41,18 @@ async function generarCodigoExpediente(pool) {
   throw new Error("No se pudo generar un código de expediente único");
 }
 
+// Un modelo tiene un solo expediente vigente (Fase 3a, decisión del usuario del 2026-12-09):
+// si ya existe uno no rechazado, se agrega ese al proyecto en vez de diseñarlo otra vez.
+async function exigirModeloLibre(pool, modelo, excluirId = null) {
+  const clave = claveModelo(modelo);
+  const existente = (await expedientesDisenoRepositorio.listarModelos(pool, excluirId)).find(
+    (e) => claveModelo(e.modelo) === clave && e.estado_liberacion !== ESTADOS.RECHAZADO
+  );
+  if (existente) {
+    throw new ErrorModeloRepetido(existente);
+  }
+}
+
 async function crearExpediente(pool, datos, usuarioId) {
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
   if (!proyecto) {
@@ -49,17 +63,7 @@ async function crearExpediente(pool, datos, usuarioId) {
   if (!responsable) {
     throw new ErrorResponsableNoExiste();
   }
-  if (datos.numero_serie) {
-    const existente = await expedientesDisenoRepositorio.buscarPorNumeroSerie(
-      pool,
-      datos.numero_serie
-    );
-    if (existente) {
-      throw new ErrorNumeroSerieDuplicado();
-    }
-    // tampoco puede ser el serial de un equipo histórico ya registrado
-    await equiposServicio.validarSerialDeExpediente(pool, null, datos.numero_serie);
-  }
+  await exigirModeloLibre(pool, datos.modelo);
 
   const id = await insertarConCodigoUnico(
     "uq_expedientes_codigo",
@@ -73,7 +77,6 @@ async function crearExpediente(pool, datos, usuarioId) {
       })
   );
   const expediente = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
-  await equiposServicio.sincronizarDesdeExpediente(pool, expediente, usuarioId);
 
   await auditoria.registrar(pool, {
     tabla: TABLA,
@@ -82,6 +85,22 @@ async function crearExpediente(pool, datos, usuarioId) {
     usuarioId,
     datosAnteriores: null,
     datosNuevos: expediente,
+  });
+
+  // El proyecto donde se diseña lleva el modelo, con un equipo (se cambia en su ficha).
+  const lineaId = await proyectoModelosRepositorio.crear(pool, {
+    proyectoId: expediente.proyecto_id,
+    expedienteId: id,
+    cantidad: 1,
+    usuarioId,
+  });
+  await auditoria.registrar(pool, {
+    tabla: "proyecto_modelos",
+    registroId: lineaId,
+    accion: "crear",
+    usuarioId,
+    datosAnteriores: null,
+    datosNuevos: await proyectoModelosRepositorio.obtener(pool, expediente.proyecto_id, lineaId),
   });
 
   return expediente;
@@ -112,7 +131,12 @@ async function obtenerConFaltantes(pool, id) {
   const [expediente] = await conFaltantes(pool, [fila]);
   // Resumen de la lista de materiales (Fase 2c): líneas y cuántas faltan por pedir.
   const bom = await bomItemsRepositorio.resumenPorExpediente(pool, id);
-  return { ...expediente, bom, efectos: EFECTOS_AL_COMPLETAR };
+  // El modelo en los proyectos (Fase 3a): dónde se usa y los equipos fabricados.
+  const [proyectos, equipos] = await Promise.all([
+    proyectoModelosRepositorio.listarProyectosDeExpediente(pool, id),
+    equiposRepositorio.listarPorExpediente(pool, id),
+  ]);
+  return { ...expediente, bom, proyectos, equipos, efectos: EFECTOS_AL_COMPLETAR };
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
@@ -152,23 +176,12 @@ async function actualizarExpediente(pool, id, datos, usuarioId) {
       throw new ErrorResponsableNoExiste();
     }
   }
-  if (datos.numero_serie) {
-    const existente = await expedientesDisenoRepositorio.buscarPorNumeroSerie(
-      pool,
-      datos.numero_serie,
-      id
-    );
-    if (existente) {
-      throw new ErrorNumeroSerieDuplicado();
-    }
-  }
-  if (datos.numero_serie !== undefined && datos.numero_serie !== anterior.numero_serie) {
-    await equiposServicio.validarSerialDeExpediente(pool, id, datos.numero_serie);
+  if (datos.modelo && claveModelo(datos.modelo) !== claveModelo(anterior.modelo)) {
+    await exigirModeloLibre(pool, datos.modelo, id);
   }
 
   await expedientesDisenoRepositorio.actualizar(pool, id, datos);
   const actualizado = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
-  await equiposServicio.sincronizarDesdeExpediente(pool, actualizado, usuarioId);
 
   await auditoria.registrar(pool, {
     tabla: TABLA,
@@ -207,22 +220,39 @@ async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId) {
     datosNuevos: actualizado,
   });
 
-  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
-  if (actualizado.proyecto_id) {
-    await proyectoActividades.sincronizarConDocumentos(pool, actualizado.proyecto_id, usuarioId);
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js) en cada proyecto
+  // que usa el modelo (Fase 3a).
+  const usos = await proyectoModelosRepositorio.listarProyectosDeExpediente(pool, id);
+  const proyectos = new Set([actualizado.proyecto_id, ...usos.map((u) => u.proyecto_id)]);
+  for (const proyectoId of [...proyectos].filter(Boolean)) {
+    await proyectoActividades.sincronizarConDocumentos(pool, proyectoId, usuarioId);
   }
 
   return actualizado;
 }
 
+// Un modelo con equipos fabricados o usado en otro proyecto no se elimina (Fase 3a).
 async function eliminarExpediente(pool, id, usuarioId) {
   const anterior = await obtenerExpediente(pool, id);
+  const equipos = await equiposRepositorio.listarPorExpediente(pool, id);
+  if (equipos.length > 0) {
+    throw new ErrorModeloNoCabe(
+      `${anterior.codigo_expediente} tiene ${equipos.length} equipos fabricados: no se puede eliminar.`
+    );
+  }
+  const proyectos = await proyectoModelosRepositorio.listarProyectosDeExpediente(pool, id);
+  const otros = proyectos.filter((p) => Number(p.proyecto_id) !== Number(anterior.proyecto_id));
+  if (otros.length > 0) {
+    throw new ErrorModeloNoCabe(
+      `${anterior.codigo_expediente} se usa en ${otros
+        .map((p) => p.codigo_pry)
+        .join(", ")}: quítalo de esos proyectos antes de eliminarlo.`
+    );
+  }
   await expedientesDisenoRepositorio.softDelete(pool, id);
-  await equiposServicio.sincronizarDesdeExpediente(
-    pool,
-    { ...anterior, deleted_at: new Date() },
-    usuarioId
-  );
+  for (const linea of proyectos) {
+    await proyectoModelosRepositorio.softDelete(pool, linea.id, usuarioId);
+  }
 
   await auditoria.registrar(pool, {
     tabla: TABLA,

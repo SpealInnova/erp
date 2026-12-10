@@ -294,7 +294,7 @@ describirSiHayBD("Lista de materiales del expediente (integración)", () => {
     test("una línea de la BOM de otro proyecto no entra (400)", async () => {
       const r = await crearRequisicion([{ bom_item_id: ids.lAjena, cantidad: 1 }]);
       expect(r.status).toBe(400);
-      expect(r.body.error).toMatch(/otro proyecto/);
+      expect(r.body.error).toMatch(/no está en este proyecto/);
     });
 
     test("una reposición de almacén no sale de la BOM (400)", async () => {
@@ -386,7 +386,7 @@ describirSiHayBD("Lista de materiales del expediente (integración)", () => {
         cambio_id: ids.cambio,
       });
       expect(bajar.status).toBe(409);
-      expect(bajar.body.error).toMatch(/ya se pidieron 200 kg/);
+      expect(bajar.body.error).toMatch(/ya pidió 200 kg para 1 equipo/);
       const codigo = await api.put(ruta, {
         inventario_item_id: ids.valvula,
         cantidad: 300,

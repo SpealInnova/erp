@@ -71,11 +71,17 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
     ids.proyecto = proyecto.insertId;
     const [expediente] = await pool.query(
       `INSERT INTO expedientes_diseno
-         (codigo_expediente, proyecto_id, producto_nombre, responsable_diseno_id, created_by)
-       VALUES (?, ?, 'Planta PSA', ?, ?)`,
-      [`EXP-F-${s}`, ids.proyecto, ids.responsable, ids.responsable]
+         (codigo_expediente, proyecto_id, producto_nombre, modelo, responsable_diseno_id, created_by)
+       VALUES (?, ?, 'Planta PSA', ?, ?, ?)`,
+      [`EXP-F-${s}`, ids.proyecto, `M-F-${s}`, ids.responsable, ids.responsable]
     );
     ids.expediente = expediente.insertId;
+    // El proyecto lleva el modelo del expediente (Fase 3a).
+    await pool.query(
+      `INSERT INTO proyecto_modelos (proyecto_id, expediente_id, cantidad, created_by)
+       VALUES (?, ?, 1, ?)`,
+      [ids.proyecto, ids.expediente, ids.responsable]
+    );
     app = crearApp();
   });
 
@@ -90,6 +96,7 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
       [ids.proyecto]
     );
     await pool.query("DELETE FROM requisiciones WHERE proyecto_id = ?", [ids.proyecto]);
+    await pool.query("DELETE FROM proyecto_modelos WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM expedientes_diseno WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM cotizaciones WHERE id = ?", [ids.cotizacion]);
@@ -229,7 +236,7 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
       .set(como(ids.responsable));
     const porNombre = (d) => lista.body.actividades.find((a) => a.descripcion === d);
     expect(porNombre("Crear requisición de materiales").destino.enlace).toBe(
-      `#/requisiciones/nuevo?expediente=${ids.expediente}`
+      `#/requisiciones/nuevo?proyecto=${ids.proyecto}&bom=1`
     );
     expect(porNombre("Elaborar planos").destino.enlace).toBe(
       `#/expedientes-diseno/${ids.expediente}?paso=salidas`

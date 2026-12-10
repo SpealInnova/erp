@@ -39,6 +39,14 @@ const MODULOS = {
   cambios_diseno: { etiqueta: "Cambio de diseño", deExpediente: true },
   transferencias: { etiqueta: "Transferencia", deExpediente: true },
   equipos: { etiqueta: "Equipo instalado", enlace: (id) => `#/equipos/${id}` },
+  proyecto_modelos: {
+    etiqueta: "Modelo del proyecto",
+    enlace: (id, d) => (d.proyecto_id ? `#/proyectos/${d.proyecto_id}` : null),
+  },
+  pruebas_fat: {
+    etiqueta: "Prueba FAT",
+    enlace: (id, d) => (d.equipo_id ? `#/equipos/${d.equipo_id}` : null),
+  },
   reportes_servicio_tecnico: {
     etiqueta: "Reporte de servicio",
     enlace: (id) => `#/reportes-servicio/${id}`,

@@ -54,8 +54,8 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
 
   afterAll(async () => {
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
-    // los expedientes con número de serie registran su equipo
-    await pool.query("DELETE FROM equipos WHERE proyecto_id = ?", [proyectoId]);
+    // los expedientes crean la línea de su modelo en el proyecto (Fase 3a)
+    await pool.query("DELETE FROM proyecto_modelos WHERE proyecto_id = ?", [proyectoId]);
     for (const id of [expedienteId, incompletoId].filter(Boolean)) await borrarSecciones(pool, id);
     await pool.query("DELETE FROM expedientes_diseno WHERE created_by = ?", [usuarioId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
@@ -71,7 +71,8 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
     (await request(app).get(`/expedientes-diseno/${id}`).set(autorizacion())).body.expediente;
   const cambiarEstado = (id, estado) =>
     request(app).patch(`/expedientes-diseno/${id}/estado`).set(autorizacion()).send({ estado });
-  const numeroSerie = `SN-${sufijoUnico()}`;
+  // El modelo no se repite en toda la base (Fase 3a): uno único por corrida.
+  const modelo = `HS-500-${sufijoUnico()}`;
 
   test("rechaza crear con un proyecto inexistente", async () => {
     const respuesta = await request(app)
@@ -80,19 +81,29 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
       .send({
         proyecto_id: 999999999,
         producto_nombre: "HidroSpeal 500L",
+        modelo,
         responsable_diseno_id: usuarioId,
       });
     expect(respuesta.status).toBe(400);
   });
 
-  test("crea un expediente sin numero_serie (opcional)", async () => {
+  test("el modelo es obligatorio al crear (400)", async () => {
+    const respuesta = await request(app).post("/expedientes-diseno").set(autorizacion()).send({
+      proyecto_id: proyectoId,
+      producto_nombre: "Sin modelo",
+      responsable_diseno_id: usuarioId,
+    });
+    expect(respuesta.status).toBe(400);
+  });
+
+  test("crea el expediente del modelo y el proyecto lo lleva con un equipo", async () => {
     const respuesta = await request(app)
       .post("/expedientes-diseno")
       .set(autorizacion())
       .send({
         proyecto_id: proyectoId,
         producto_nombre: "HidroSpeal 500L",
-        modelo: "HS-500",
+        modelo,
         responsable_diseno_id: usuarioId,
       });
 
@@ -101,40 +112,47 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
     expect(respuesta.body.expediente.codigo_expediente).toMatch(
       new RegExp(`^EXP-${anioActual}-\\d{3}$`)
     );
-    expect(respuesta.body.expediente.numero_serie).toBeNull();
     expect(respuesta.body.expediente.estado_liberacion).toBe("pendiente");
+    const modelos = await request(app).get(`/proyectos/${proyectoId}/modelos`).set(autorizacion());
+    expect(modelos.body.modelos).toEqual([
+      expect.objectContaining({ expediente_id: expedienteId, cantidad: 1, registrados: 0 }),
+    ]);
+    const [audit] = await pool.query(
+      "SELECT accion FROM auditoria WHERE tabla = 'proyecto_modelos' AND usuario_id = ?",
+      [usuarioId]
+    );
+    expect(audit.map((a) => a.accion)).toEqual(["crear"]);
   });
 
-  test("edita el expediente y le asigna numero_serie mientras está pendiente", async () => {
-    const respuesta = await request(app)
-      .put(`/expedientes-diseno/${expedienteId}`)
-      .set(autorizacion())
-      .send({ numero_serie: numeroSerie });
-    expect(respuesta.status).toBe(200);
-    expect(respuesta.body.expediente.numero_serie).toBe(numeroSerie);
-  });
-
-  test("rechaza un numero_serie repetido en otro expediente", async () => {
+  test("un segundo expediente del mismo modelo da 409 con el que ya existe", async () => {
     const otro = await request(app)
       .post("/expedientes-diseno")
       .set(autorizacion())
       .send({
         proyecto_id: proyectoId,
         producto_nombre: "Otro producto",
-        numero_serie: numeroSerie,
+        // sin importar mayúsculas ni espacios de más
+        modelo: `  ${modelo.toLowerCase()} `,
         responsable_diseno_id: usuarioId,
       });
     expect(otro.status).toBe(409);
+    expect(otro.body.expediente).toMatchObject({ id: expedienteId, modelo });
+    expect(otro.body.error).toMatch(/agrégalo al proyecto/);
   });
 
-  test("el modelo y el serial no se dejan vacíos", async () => {
-    for (const campo of ["modelo", "numero_serie"]) {
-      const respuesta = await request(app)
-        .put(`/expedientes-diseno/${expedienteId}`)
-        .set(autorizacion())
-        .send({ [campo]: "  " });
-      expect(respuesta.status).toBe(400);
-    }
+  test("el modelo no se deja vacío y el serial ya no va en el expediente", async () => {
+    const vacio = await request(app)
+      .put(`/expedientes-diseno/${expedienteId}`)
+      .set(autorizacion())
+      .send({ modelo: "  " });
+    expect(vacio.status).toBe(400);
+    // el serial se ignora: va en el registro de equipos de cada proyecto
+    const serial = await request(app)
+      .put(`/expedientes-diseno/${expedienteId}`)
+      .set(autorizacion())
+      .send({ numero_serie: "SN-1" });
+    expect(serial.status).toBe(200);
+    expect(serial.body.expediente.numero_serie).toBeNull();
   });
 
   test("el detalle trae qué falta, cómo afecta, a quién y qué hace completarlo", async () => {
@@ -146,7 +164,13 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
     expect(requisitos.efecto).toContain("FO-ID-001");
     expect(requisitos.alCompletar).toContain("Verificaciones");
     expect(requisitos.afecta).toContain("Responsable de diseño");
-    expect(e.efectos.some((x) => x.paso === "equipo" && x.campo === "numero_serie")).toBe(true);
+    expect(e.efectos.some((x) => x.paso === "equipo" && x.campo === "modelo")).toBe(true);
+    expect(e.efectos.some((x) => x.campo === "numero_serie")).toBe(false);
+    // dónde se usa el modelo y sus equipos fabricados (Fase 3a)
+    expect(e.proyectos).toEqual([
+      expect.objectContaining({ proyecto_id: proyectoId, cantidad: 1, registrados: 0 }),
+    ]);
+    expect(e.equipos).toEqual([]);
   });
 
   test("incompleto no se aprueba; con restricciones sí", async () => {
@@ -155,14 +179,15 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
       .set(autorizacion())
       .send({
         proyecto_id: proyectoId,
-        producto_nombre: `Incompleto ${numeroSerie}`,
+        producto_nombre: `Incompleto ${modelo}`,
+        modelo: `${modelo}-INC`,
         responsable_diseno_id: usuarioId,
       });
     incompletoId = creado.body.expediente.id;
     const bloqueado = await cambiarEstado(incompletoId, "aprobado");
     expect(bloqueado.status).toBe(409);
     expect(bloqueado.body.error).toContain("Requisitos de entrada (1)");
-    expect(bloqueado.body.faltantes.map((f) => f.campo)).toContain("numero_serie");
+    expect(bloqueado.body.faltantes.map((f) => f.paso)).not.toContain("equipo");
     expect((await obtener(incompletoId)).estado_liberacion).toBe("pendiente");
   });
 

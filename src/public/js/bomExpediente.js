@@ -4,7 +4,8 @@
 
    Cada línea es un ítem del inventario (código) o un material nuevo (sin
    código: lo toma cuando Compras lo compra). Cantidad por equipo. Muestra lo
-   pedido en requisiciones y lo que falta por pedir.
+   pedido en requisiciones y lo que falta por pedir; desde la Fase 3a el modelo
+   lo usan varios proyectos, y cada uno pide cantidad × sus equipos.
 
    Con el expediente pendiente se edita libremente; liberado, cada cambio cita
    un cambio de diseño aprobado. Las reglas las aplica el servidor
@@ -103,10 +104,19 @@
           }`
         : "Sin materiales aún";
       cab.append(crear("span", "muted", texto));
-      if (expediente.liberado && resumen.por_pedir > 0) {
-        const enlace = crear("a", "boton boton-pequeno", "Crear requisición desde la BOM");
-        enlace.href = `#/requisiciones/nuevo?expediente=${expedienteId}`;
-        cab.append(enlace);
+      if (expediente.liberado) {
+        // Una requisición por proyecto activo que aún tiene algo por pedir.
+        const porProyecto = new Map();
+        lineas.forEach((l) =>
+          (l.por_proyecto || [])
+            .filter((p) => p.activo && p.por_pedir > 0)
+            .forEach((p) => porProyecto.set(p.proyecto_id, p.codigo_pry))
+        );
+        porProyecto.forEach((codigo, proyectoId) => {
+          const enlace = crear("a", "boton boton-pequeno", `Crear requisición para ${codigo}`);
+          enlace.href = `#/requisiciones/nuevo?proyecto=${proyectoId}&expediente=${expedienteId}`;
+          cab.append(enlace);
+        });
       }
       return cab;
     }
@@ -116,7 +126,7 @@
       const p = crear(
         "p",
         "subtitulo ayuda-seccion",
-        "Materiales por equipo, con su código del inventario o como material nuevo (toma el código cuando Compras lo compra). La requisición del proyecto se llena desde aquí cuando el diseño está liberado."
+        "Materiales por equipo, con su código del inventario o como material nuevo (toma el código cuando Compras lo compra). Cada proyecto que usa el modelo pide la cantidad por equipo × sus equipos; su requisición se llena desde aquí cuando el diseño está liberado."
       );
       const nodos = [p];
       if (expediente.liberado && cambios.length === 0) {
@@ -166,7 +176,20 @@
         fila.append(
           celdaMaterial(l),
           crear("td", "num", `${numero(l.cantidad)} ${l.unidad}`),
-          crear("td", "num", numero(l.pedido)),
+          (() => {
+            // Lo pedido en total y, debajo, lo de cada proyecto que usa el modelo.
+            const td = crear("td", "num", numero(l.pedido));
+            (l.por_proyecto || []).forEach((p) =>
+              td.append(
+                crear(
+                  "div",
+                  "bom-notas",
+                  `${p.codigo_pry}: ${numero(p.pedido)} de ${numero(p.requerido)} (${plural(p.equipos, "equipo", "equipos")})`
+                )
+              )
+            );
+            return td;
+          })(),
           (() => {
             const td = crear("td", "num");
             td.append(l.por_pedir > 0 ? pill(numero(l.por_pedir), "warn") : pill("0", "good"));

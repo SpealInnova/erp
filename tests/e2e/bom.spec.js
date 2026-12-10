@@ -54,6 +54,7 @@ test("BOM del expediente, requisición desde la BOM y cambio de diseño", async 
     {
       proyecto_id: proyecto.id,
       producto_nombre: "Planta E2E",
+      modelo: `E2E-BOM-${sufijo}`,
       responsable_diseno_id: perfil.usuario.id,
     },
     201
@@ -95,7 +96,8 @@ test("BOM del expediente, requisición desde la BOM y cambio de diseño", async 
   await expect(bom.getByRole("button", { name: /^Editar / })).toHaveCount(0);
 
   // Requisición desde la BOM: 150 de 200 kg, el manómetro y un extra con motivo
-  await bom.getByRole("link", { name: "Crear requisición desde la BOM" }).click();
+  // Una por cada proyecto que usa el modelo y aún tiene algo por pedir (Fase 3a).
+  await bom.getByRole("link", { name: `Crear requisición para ${proyecto.codigo_pry}` }).click();
   const lineas = page.locator(".tabla-items tbody tr");
   await expect(lineas).toHaveCount(2);
   await expect(page.locator("#proyecto_id")).toHaveValue(String(proyecto.id));
@@ -145,7 +147,10 @@ test("BOM del expediente, requisición desde la BOM y cambio de diseño", async 
   );
   bom = await abrirBom();
   const filaTamiz = bom.locator("tbody tr", { hasText: codigo });
-  await expect(filaTamiz.locator("td").nth(2)).toHaveText("150");
+  await expect(filaTamiz.locator("td").nth(2)).toHaveText(/^150/);
+  await expect(filaTamiz.locator("td").nth(2)).toContainText(
+    `${proyecto.codigo_pry}: 150 de 200 (1 equipo)`
+  );
   await expect(filaTamiz.locator("td").nth(3)).toHaveText(/50/);
   await expect(bom.getByText("2 líneas · 1 por pedir")).toBeVisible();
   await expect(bom.getByLabel("Cambio de diseño aprobado")).not.toHaveValue("");

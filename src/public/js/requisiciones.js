@@ -351,12 +351,28 @@ async function vistaRequisicionForm(id) {
     const r = await api("GET", `/inventario/items/${encodeURIComponent(consulta.get("item"))}`);
     if (r.status === 200) itemAlmacen = r.cuerpo.item;
   }
-  // "#/requisiciones/nuevo?expediente=ID": la abre la BOM de un expediente liberado,
-  // con lo que falta por pedir (Fase 2c).
-  let bomExpediente = null;
-  if (consulta.get("expediente")) {
-    const r = await api("GET", `/expedientes-diseno/${encodeURIComponent(consulta.get("expediente"))}/bom`);
-    if (r.status === 200 && r.cuerpo.expediente.liberado) bomExpediente = r.cuerpo;
+  // "#/requisiciones/nuevo?proyecto=ID&expediente=ID": la abre la BOM de un modelo del
+  // proyecto, con lo que le falta por pedir a ese proyecto (Fases 2c y 3a). Sin proyecto,
+  // el proyecto donde se diseñó el modelo. "?proyecto=ID&bom=1": toda la BOM del proyecto.
+  let bomInicial = null;
+  if (consulta.get("expediente") || (consulta.get("bom") === "1" && consulta.get("proyecto"))) {
+    const expedienteId = consulta.get("expediente");
+    let proyectoBom = consulta.get("proyecto");
+    if (!proyectoBom) {
+      const r = await api("GET", `/expedientes-diseno/${encodeURIComponent(expedienteId)}/bom`);
+      if (r.status === 200) proyectoBom = r.cuerpo.expediente.proyecto_id;
+    }
+    if (proyectoBom) {
+      const r = await api("GET", `/proyectos/${encodeURIComponent(proyectoBom)}/bom`);
+      if (r.status === 200) {
+        bomInicial = {
+          proyecto_id: proyectoBom,
+          lineas: r.cuerpo.lineas.filter(
+            (l) => !expedienteId || String(l.expediente_id) === String(expedienteId)
+          ),
+        };
+      }
+    }
   }
 
   // proyectos activos y, al editar, el de la requisición aunque ya esté cerrado
@@ -417,8 +433,8 @@ async function vistaRequisicionForm(id) {
       } else if (config.nombre === "procedencia" || config.nombre === "procedencia_txt") {
         valor = config.tipo === "estatico" ? textoProcedencia(requisicion.procedencia) : requisicion.procedencia;
       }
-    } else if (bomExpediente && config.nombre === "proyecto_id") {
-      valor = String(bomExpediente.expediente.proyecto_id);
+    } else if (bomInicial && config.nombre === "proyecto_id") {
+      valor = String(bomInicial.proyecto_id);
     }
     grid.append(construirCampo(config, valor));
   });
@@ -504,8 +520,8 @@ async function vistaRequisicionForm(id) {
       cantidad: String(Number(i.cantidad)),
       maximo: Number(i.cantidad), // se corrige al cargar la BOM
     }));
-  } else if (bomExpediente) {
-    const conSaldo = bomExpediente.lineas.filter((l) => l.por_pedir > 0);
+  } else if (bomInicial) {
+    const conSaldo = bomInicial.lineas.filter((l) => l.por_pedir > 0);
     if (conSaldo.length) items = conSaldo.map((l) => lineaDesdeBom(l, l.por_pedir, l.por_pedir));
   } else if (itemAlmacen) {
     items = [
@@ -608,8 +624,13 @@ async function vistaRequisicionForm(id) {
       requisicion ? requisicion.proyecto_id : casillaReposicion.checked ? null : selectProyecto?.value;
     await cargarBom(proyectoActual());
     if (!id) {
-      // Otro proyecto: sus líneas de la BOM son otras.
+      // Otro proyecto: sus líneas de la BOM son otras. El prellenado de "?proyecto=ID" también
+      // dispara "change" con el mismo proyecto: entonces las líneas que vienen de la BOM se quedan.
+      let proyectoCargado = proyectoActual();
       const alCambiarProyecto = async () => {
+        const nuevo = proyectoActual();
+        if (String(nuevo ?? "") === String(proyectoCargado ?? "")) return;
+        proyectoCargado = nuevo;
         items = items.filter((i) => i.tipo_linea !== "bom");
         if (items.length === 0) items.push(lineaRequisicionVacia());
         await cargarBom(proyectoActual());

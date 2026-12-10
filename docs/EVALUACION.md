@@ -40,9 +40,9 @@ vacía en cada corrida). Llevan conteos y códigos
 
 - **Remote MySQL en hPanel:** déjalo restringido a tu IP y quítalo al terminar la medición.
 - **Dónde están las reglas:** en `scripts/desconexiones/consultas.js`. Reutiliza las del código
-  (`normal` y `esConforme` de la liberación, las fases de `estadoProyecto`, el gasto real de
-  `proyectosRepositorio` y, para D12 y D13, `src/dominio/requisitosDeFase.js`) en vez de
-  repetirlas.
+  (`normal` de la liberación, las fases de `estadoProyecto`, el gasto real de
+  `proyectosRepositorio`, `estadoDeModelos` y `claveModelo` de `src/dominio/modelosProyecto.js`
+  y, para D12 y D13, `src/dominio/requisitosDeFase.js`) en vez de repetirlas.
 - **Salida:** una tabla en consola y el archivo `linea-base-<entorno>-<fecha>.json` (en local lleva también el nombre de la base).
 
 ### Escenario, volumen y rendimiento
@@ -70,9 +70,15 @@ vacía en cada corrida). Llevan conteos y códigos
   lo pedido (D4.c, 409) y recibir una OC sin aprobar (D5.a, 409). Si alguna no se rechaza, o el
   costo real no cuadra con consumido + compras directas, sale con código 1. Desde la 2c intenta
   tres más: una requisición que pasa la BOM (409), cambiar la BOM liberada sin cambio de diseño
-  (409) y un material fuera de la BOM sin motivo (400).
-- **Al repetir el escenario:** desde la segunda corrida aparece D6.a, porque cada unidad del mismo
-  modelo abre otro expediente.
+  (409) y un material fuera de la BOM sin motivo (400). Desde la 3a, tres más: otro expediente del
+  mismo modelo (409), un equipo más de los que lleva el proyecto (409) y pasar a Logística sin la
+  FAT del equipo (409).
+- **Modelo reutilizado (desde la 3a):** al final, un segundo proyecto lleva el mismo modelo con 2
+  equipos, sin rediseñarlo. El informe compara los campos que digita con los del expediente
+  completo del primero.
+- **Al repetir el escenario:** el modelo lleva el sufijo de la corrida (`PSA-30-<sufijo>`), así
+  que cada corrida diseña uno nuevo y D6.a no aparece (hasta la 3a, cada unidad del mismo modelo
+  abría otro expediente y D6.a aparecía desde la segunda corrida).
 
 ## Qué mide cada desconexión
 
@@ -86,13 +92,13 @@ cuentan todos los registros y no suman al total de casos.
 | D3 BOM y requisiciones | a. Requisición sin expediente liberado · b. Requisición creada antes de liberar · c. Requisición de proyecto con materiales fuera de la BOM, con o sin motivo (estructural hasta la 2b) · d. Proyecto en Producción o después con líneas de la BOM por pedir |
 | D4 Requisición, OC y recepción | a. OC con líneas sin enlace a su requisición (sin contar cargos adicionales) · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. OC aprobada hace más de 30 días con líneas por recibir |
 | D5 Costos (costo real) | a. Costo con OC sin aprobar (0 desde la 2b) · b. Costo real mayor al presupuesto · c. Costo real sin presupuesto |
-| D6 Modelo y unidad | a. Expediente que repite un modelo · b. Equipo sin expediente · c. Expediente liberado sin serial |
+| D6 Modelo y unidad | a. Expediente que repite un modelo (los de antes de la 3a; los nuevos dan 409) · b. Equipo sin expediente · c. Proyecto en Calidad/FAT o después con equipos por registrar (hasta la 3a: expediente liberado sin serial) |
 | D7 Verificaciones | a. Verificación que no coincide con ningún requisito |
 | D8 Cambios sin propagar | a. Cambio aprobado después de comprar · b. Cambio aprobado después de entregar |
 | D9 Transferencias | a. Sin área receptora · b. Área escrita de varias formas · c. [E] Sin confirmación de recibido |
 | D10 Entrega y equipos | a. Serial entregado que no está en el registro · b. Ítem entregado sin serial · c. Acta de cierre sin acta de entrega |
 | D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. [E] Hallazgos que no llegan al expediente |
-| D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin expediente liberado · Producción sin OC aprobada · Calidad/FAT sin equipo con serial · Logística sin validación conforme · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
+| D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin los expedientes de sus modelos liberados · Producción sin OC aprobada · Calidad/FAT sin todos los equipos registrados con su serial · Logística sin FAT conforme de cada equipo (hasta la 3a: validación conforme del expediente) · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
 | D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. "Recibir materiales" completada sin recepción en el almacén (estructural hasta la 2b) |
 | D14 Personas | a. Filas en el "equipo del proyecto" (oculto) · b. Tareas sin proyecto · c. Actividades de la fase actual sin responsable ni responsable de etapa |
 | D15 Datos eliminados | a. Documentos de un proyecto eliminado · b. Proyectos de un cliente eliminado |
@@ -275,6 +281,61 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   - auditor: D12 = 0 y D13 = 0 con 650 actividades ligadas en 65 proyectos (los anteriores
     quedaron marcados por 074 y 075); D13.c, 0 de 0 (el escenario no marca "Recibir materiales").
 
+## Fase 3a: expediente por modelo, equipos y FAT por equipo (2026-12-09)
+
+- **Un expediente por modelo** (decisiones del usuario del 2026-12-09; reglas en
+  `src/dominio/modelosProyecto.js`):
+  - el modelo es obligatorio y no se repite (409 con el expediente existente);
+  - el proyecto dice qué modelos lleva y cuántos equipos de cada uno ("Equipos a fabricar",
+    `proyecto_modelos`);
+  - cada equipo se registra con su serial en el registro de equipos, solo con el expediente
+    liberado y hasta la cantidad;
+  - cada equipo tiene su FAT y cuenta la última.
+- **Fases:** Diseño → Compras exige los expedientes de sus modelos liberados; Producción →
+  Calidad/FAT, todos los equipos registrados; Calidad/FAT → Logística, la FAT conforme de cada
+  equipo. "Aprobar prueba FAT" se marca sola con ella.
+- **BOM por proyecto:** requerido = cantidad por equipo × equipos del modelo en el proyecto; lo
+  pedido es de cada proyecto.
+- **Migraciones 076 a 083.** 077, 081 y 083 son solo datos y se pueden repetir:
+  - 077: una línea por expediente con su proyecto (cantidad = sus equipos, mínimo 1);
+  - 081: el serial del expediente que no estaba en el registro de equipos entra a él;
+  - 083: en los proyectos que ya pasaron Calidad/FAT, cada equipo con validación conforme recibe
+    una FAT conforme "tomada de la validación del expediente".
+- **Auditor:** D6.c pasa a "proyectos en Calidad/FAT o después con equipos por registrar"; D12.d y
+  D12.e salen de las reglas nuevas.
+- **Medición (2026-12-09, `erp_eval`):**
+  - migraciones sobre lo existente (74 proyectos, 70 expedientes con serial): 74 líneas de modelo,
+    70 equipos al registro y 65 FAT tomadas de la validación. D6.c, D12 y D13 quedan en 0 en los
+    65 proyectos ya en Calidad/FAT o después (650 actividades ligadas);
+  - escenario: siguen las 6 provocadas, se rechazan las 9 prevenidas (3 nuevas: otro expediente
+    del mismo modelo, un equipo de más y Logística sin FAT) y se marcan solas 10 de 10 actividades.
+    69 peticiones, 211 campos digitados y 103 elegidos (antes 65, 204 y 99): el expediente baja de
+    3 a 2 campos (sin serial); son nuevos el equipo (2 campos), su FAT (3 y 1 elegido) y el segundo
+    proyecto;
+  - segundo proyecto del mismo modelo: 1 campo digitado para llevar el modelo (la cantidad), frente
+    a 64 del expediente completo;
+  - "Serial de la planta" sigue 3 veces, ahora en el registro de equipos en vez del expediente. El
+    acta de entrega todavía lo digita (sigue en lo no soportado);
+  - auditor después del escenario y 50 proyectos más (125 en marcha): D6.a = 64, los mismos de antes
+    de la 3a (ninguno nuevo); D6.c, D12 y D13 en 0 (1.247 actividades ligadas);
+  - volumen: la carga se detuvo en la corrida 21 por un NIT de proveedor repetido. El escenario lo
+    sacaba al azar con 6 cifras y chocó con uno de los 189 proveedores (falla del script desde la
+    2b, no de la 3a). Ahora el NIT sale del sufijo de la corrida; se completaron los 50 (30 en
+    61,7 s, 2.070 peticiones);
+  - rendimiento (p50, 20 peticiones por ruta, 193 proyectos): `/proyectos/:id/modelos` 8 ms,
+    `/expedientes-diseno/:id` 9 ms, la BOM 7 y 8 ms, `/equipos` 12 ms. Sin cambios de código en
+    los tableros ni en las actividades pendientes, crecen con los datos (68 → 193 proyectos, 22.000
+    actividades): general 42 → 110 ms, gerencial 49 → 169 ms, tiempos 28 → 118 ms y
+    `/actividades/pendientes` 23 → 51 ms. Producción tiene muchos menos proyectos; se revisa si
+    crece;
+  - el escenario tardó 4,1 s en la primera corrida después de migrar (arranque en frío) y 1,3 s al
+    repetirlo;
+  - datos ficticios: los 9 proyectos ya cargados los cubrió la 077. `--borrar` dejó 5, porque la
+    081 les creó el equipo con el serial de su expediente y un proyecto con equipos fabricados no
+    se borra. En staging pasará lo mismo. Con esos equipos eliminados en `erp_eval`, borrar, cargar
+    (cada proyecto con su modelo × 1 y sin equipos) y volver a cargar (no duplica) funcionan;
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
 ## Pruebas
 
 - `tests/integration/auditoriaDesconexiones.test.js`:
@@ -303,5 +364,11 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   "Ir a…" (las 177 actividades con un destino válido, enlaces con y sin documento, las 3 de
   creación marcadas solas y sin reabrir, 074 y 075 solo en proyectos activos y repetibles, y en la
   pantalla el campo resaltado, el aviso con "Marcar como finalizada" y Evidencias en el Gantt).
+- `tests/unit/modelosProyecto.test.js`, `tests/integration/proyectoModelos.test.js`,
+  `tests/integration/migracionModelos.test.js` y `tests/e2e/equipos-a-fabricar.spec.js`: la Fase
+  3a (un expediente por modelo y 409 al repetirlo, el modelo reutilizado en otro proyecto, la
+  cantidad que no baja de los equipos, equipos hasta la cantidad y dos a la vez, FAT por equipo y
+  la última que cuenta, el paso a Calidad/FAT y a Logística, la BOM por proyecto con 2 equipos y
+  dos proyectos del mismo modelo, la auditoría escrita, y 077, 081 y 083 acotadas y repetibles).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

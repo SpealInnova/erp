@@ -9,7 +9,9 @@ const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("./erroresCompras")
    Decisiones del usuario (2026-12-04):
    - cada línea es un ítem del inventario (código) o un material nuevo (sin
      código: lo toma cuando Compras lo compra, y la BOM lo hereda);
-   - la cantidad es por equipo (hoy un expediente es un equipo);
+   - la cantidad es por equipo. Desde la Fase 3a (2026-12-09) el expediente es de un
+     modelo y lo usan varios proyectos: cada proyecto pide cantidad × sus equipos del
+     modelo (proyecto_modelos), menos lo que él ya pidió;
    - expediente pendiente: la BOM se edita libremente; liberado: solo con un
      cambio de diseño aprobado del mismo expediente, sin bajar de lo pedido;
    - la requisición de un proyecto con BOM toma sus líneas hasta lo que falta
@@ -24,11 +26,37 @@ function tipoLineaBom(linea) {
   return linea.inventario_item_id ? TIPOS_LINEA.INVENTARIO : TIPOS_LINEA.NUEVO;
 }
 
-// Lo pedido (líneas de requisiciones no eliminadas) y lo que falta por pedir.
+/**
+ * Lo pedido (líneas de requisiciones no eliminadas) y lo que falta por pedir. En un
+ * proyecto, "equipos" es la cantidad del modelo en él (null si no lo lleva) y "pedido",
+ * lo que él pidió: requerido = cantidad por equipo × equipos. Sin "equipos", un equipo.
+ */
 function saldoBom(linea) {
-  const cantidad = redondear(linea.cantidad);
+  const equipos = linea.equipos === undefined ? 1 : Number(linea.equipos || 0);
+  const requerido = redondear(Number(linea.cantidad) * equipos);
   const pedido = redondear(linea.pedido || 0);
-  return { pedido, por_pedir: Math.max(redondear(cantidad - pedido), 0) };
+  return { equipos, requerido, pedido, por_pedir: Math.max(redondear(requerido - pedido), 0) };
+}
+
+/**
+ * En el expediente: lo pedido en total y, por cada proyecto que usa el modelo, sus equipos,
+ * lo que pidió y lo que le falta. "por_pedir" suma solo los proyectos activos.
+ * pedidos: [{ proyecto_id, codigo_pry, activo, equipos, pedido }] de esta línea.
+ */
+function saldoEnProyectos(linea, pedidos) {
+  const porProyecto = pedidos.map((p) => ({
+    proyecto_id: p.proyecto_id,
+    codigo_pry: p.codigo_pry,
+    activo: p.activo,
+    ...saldoBom({ cantidad: linea.cantidad, equipos: p.equipos, pedido: p.pedido }),
+  }));
+  const activos = porProyecto.filter((p) => p.activo);
+  return {
+    pedido: redondear(linea.pedido || 0),
+    requerido: redondear(activos.reduce((suma, p) => suma + p.requerido, 0)),
+    por_pedir: redondear(activos.reduce((suma, p) => suma + p.por_pedir, 0)),
+    por_proyecto: porProyecto,
+  };
 }
 
 // Nombre de la línea para los mensajes: el código si lo tiene.
@@ -64,8 +92,26 @@ function cambioParaEditar(expediente, cambio) {
   return cambio.id;
 }
 
-// La cantidad de una línea no baja de lo ya pedido en requisiciones.
-function exigirNoBajarDePedido(linea, cantidad) {
+/**
+ * La cantidad por equipo no baja de lo que ya pidió cada proyecto que usa el modelo
+ * (cantidad × sus equipos ≥ lo que pidió). pedidos: los de saldoEnProyectos; sin ellos,
+ * se compara con lo pedido en total.
+ */
+function exigirNoBajarDePedido(linea, cantidad, pedidos = []) {
+  pedidos.forEach((p) => {
+    if (redondear(Number(cantidad) * p.equipos) < redondear(p.pedido)) {
+      throw new ErrorCompraNoCabe(
+        `${nombreLineaBom(linea)}: el proyecto ${p.codigo_pry} ya pidió ${textoCantidad(
+          p.pedido,
+          linea.unidad
+        )} para ${p.equipos} ${p.equipos === 1 ? "equipo" : "equipos"}; la cantidad por equipo no puede ser menor que ${textoCantidad(
+          redondear(p.pedido / p.equipos),
+          linea.unidad
+        )}.`
+      );
+    }
+  });
+  if (pedidos.length) return;
   const { pedido } = saldoBom(linea);
   if (redondear(cantidad) < pedido) {
     throw new ErrorCompraNoCabe(
@@ -104,18 +150,21 @@ function exigirMismoCodigoSiPedido(linea, inventarioItemId) {
 }
 
 /**
- * Valida una línea de requisición que viene de la BOM: la línea es del mismo
- * proyecto, de un expediente liberado, y la cantidad cabe en lo que falta por
- * pedir. "lineaBom" trae expediente (codigo, estado, proyecto) y lo pedido.
+ * Valida una línea de requisición que viene de la BOM: la línea es de un modelo del
+ * proyecto, de un expediente liberado, y la cantidad cabe en lo que falta por pedir en
+ * el proyecto. "lineaBom" trae expediente (codigo, estado), los equipos del modelo en el
+ * proyecto (null si no lo lleva) y lo que el proyecto ya pidió.
  */
-function validarLineaDesdeBom(lineaBom, { proyectoId, cantidad, indice }) {
+function validarLineaDesdeBom(lineaBom, { cantidad, indice }) {
   const etiqueta = `Línea ${indice + 1}`;
   if (!lineaBom) {
     throw new ErrorCompraIncompleta(`${etiqueta}: la línea de la lista de materiales no existe.`);
   }
-  if (Number(lineaBom.proyecto_id) !== Number(proyectoId)) {
+  if (lineaBom.equipos === null || lineaBom.equipos === undefined) {
     throw new ErrorCompraIncompleta(
-      `${etiqueta}: la línea de la lista de materiales es de otro proyecto.`
+      `${etiqueta}: la línea de la lista de materiales es del modelo ${
+        lineaBom.modelo || lineaBom.codigo_expediente
+      }, que no está en este proyecto. Agrégalo en "Equipos a fabricar".`
     );
   }
   if (!estaLiberado(lineaBom)) {
@@ -123,7 +172,7 @@ function validarLineaDesdeBom(lineaBom, { proyectoId, cantidad, indice }) {
       `${etiqueta}: el expediente ${lineaBom.codigo_expediente} aún no está liberado; su lista de materiales no se pide.`
     );
   }
-  const { por_pedir: porPedir } = saldoBom(lineaBom);
+  const { por_pedir: porPedir, equipos } = saldoBom(lineaBom);
   if (redondear(cantidad) > porPedir) {
     throw new ErrorCompraNoCabe(
       `${etiqueta}: ${nombreLineaBom(lineaBom)} se piden ${textoCantidad(
@@ -132,7 +181,9 @@ function validarLineaDesdeBom(lineaBom, { proyectoId, cantidad, indice }) {
       )}, pero en la lista de materiales falta por pedir ${textoCantidad(
         porPedir,
         lineaBom.unidad
-      )}.`
+      )} (${textoCantidad(lineaBom.cantidad, lineaBom.unidad)} por equipo × ${equipos} ${
+        equipos === 1 ? "equipo" : "equipos"
+      } del proyecto).`
     );
   }
 }
@@ -155,6 +206,7 @@ module.exports = {
   estaLiberado,
   tipoLineaBom,
   saldoBom,
+  saldoEnProyectos,
   nombreLineaBom,
   cambioParaEditar,
   exigirNoBajarDePedido,

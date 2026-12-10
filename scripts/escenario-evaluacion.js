@@ -37,6 +37,8 @@ async function recorrer(api, s, evidencia) {
   const PRODUCTO = "Planta PSA 30 Nm3/h";
   const SERIAL_PLANTA = `SN-EVAL-${s}-01`;
   const SERIAL_ANALIZADOR = `SN-EVAL-${s}-02`;
+  // El expediente es del modelo y no se repite (Fase 3a): uno por corrida en erp_eval.
+  const MODELO = `PSA-30-${s}`;
 
   // 1. Cliente y cotizaciones
   const cliente = (
@@ -45,7 +47,7 @@ async function recorrer(api, s, evidencia) {
       {
         nombre_razon_social: `Clínica Ficticia ${s} S.A.S.`,
         tipo_identificacion: "NIT",
-        numero_identificacion: `900${parseInt(s, 16) % 1e6}`,
+        numero_identificacion: `900${parseInt(s, 16)}`,
         pais: "Colombia",
         ciudad: "Bogotá",
         direccion: "Calle Ficticia 1 # 2-3",
@@ -104,15 +106,15 @@ async function recorrer(api, s, evidencia) {
   await fase("planeacion");
   await fase("diseno");
 
-  // 3. Expediente completo y liberado (crea el equipo con su serial)
+  // 3. Expediente del modelo, completo y liberado. El proyecto lo lleva con 1 equipo; el
+  // serial se registra en "Equipos a fabricar" cuando se fabrica (Fase 3a).
   const expediente = (
     await api.post(
       "/expedientes-diseno",
       {
         proyecto_id: proyecto.id,
         producto_nombre: PRODUCTO,
-        modelo: "PSA-30",
-        numero_serie: SERIAL_PLANTA,
+        modelo: MODELO,
         responsable_diseno_id: yo,
       },
       "Expediente"
@@ -256,16 +258,17 @@ async function recorrer(api, s, evidencia) {
   // liga línea a línea (hasta lo pedido), lo comprado entra al almacén con la recepción y el
   // costo llega al proyecto con la entrega (salida al promedio ponderado).
   const proveedores = [];
-  for (const [nombre, clasificacion] of [
-    ["Proveedor Ficticio Neumática", "productos"],
-    ["Proveedor Ficticio Compresores", "ambos"],
+  // El NIT sale del sufijo de la corrida (único) y del número del proveedor, no al azar.
+  for (const [nombre, clasificacion, n] of [
+    ["Proveedor Ficticio Neumática", "productos", 1],
+    ["Proveedor Ficticio Compresores", "ambos", 2],
   ]) {
     proveedores.push(
       (
         await api.post(
           "/proveedores",
           {
-            nit_cc: `800${crypto.randomInt(1e6)}`,
+            nit_cc: `800${parseInt(s, 16)}${n}`,
             razon_social: `${nombre} ${s}`,
             tipo_persona: "juridica",
             origen: "nacional",
@@ -503,9 +506,57 @@ async function recorrer(api, s, evidencia) {
     costo_real: Number(ficha.costo_real),
   };
   codigos.prevenidas = prevenidas;
+  // Desde la 3a: un expediente por modelo, los equipos hasta la cantidad y la FAT de cada uno.
+  await intento(
+    "Otro expediente del mismo modelo (rediseñarlo)",
+    "D6.a",
+    "/expedientes-diseno",
+    {
+      proyecto_id: proyecto.id,
+      producto_nombre: PRODUCTO,
+      modelo: ` ${MODELO.toLowerCase()} `,
+      responsable_diseno_id: yo,
+    },
+    409
+  );
 
   await fase("produccion");
+  // 4c. Equipos a fabricar: el equipo de la planta, con su serial.
+  const { modelos } = (await api.get(`/proyectos/${proyecto.id}/modelos`)).datos;
+  const lineaPlanta = modelos.find((m) => m.expediente_id === expediente.id);
+  const equipoPlanta = (
+    await api.post(
+      `/proyectos/${proyecto.id}/modelos/${lineaPlanta.id}/equipos`,
+      { numero_serie: SERIAL_PLANTA, fecha_fabricacion: hoy() },
+      "Equipos a fabricar: equipo"
+    )
+  ).principal;
+  await intento(
+    "Registrar un equipo más de los que lleva el proyecto",
+    "D6.c",
+    `/proyectos/${proyecto.id}/modelos/${lineaPlanta.id}/equipos`,
+    { numero_serie: `${SERIAL_PLANTA}-X` },
+    409
+  );
   await fase("calidad_fat");
+  await intento(
+    "Pasar a Logística sin la FAT del equipo",
+    "D12",
+    `/proyectos/${proyecto.id}/estado`,
+    { estado: "logistica" },
+    409,
+    "PATCH"
+  );
+  await api.post(
+    `/equipos/${equipoPlanta.id}/fat`,
+    {
+      fecha: hoy(),
+      resultado: "conforme",
+      responsable_id: yo,
+      observaciones: "Operación continua 24 h a carga nominal: pureza 93 %",
+    },
+    "Prueba FAT"
+  );
   await fase("logistica");
 
   // 5. Segundo equipo (sin expediente, D6.b) y acta de entrega con un serial mal digitado (D10.a)
@@ -539,7 +590,7 @@ async function recorrer(api, s, evidencia) {
             descripcion_equipo: PRODUCTO,
             cantidad: 1,
             marca: "SPEAL",
-            modelo: "PSA-30",
+            modelo: MODELO,
             numero_serie: SERIAL_PLANTA,
             cumple: "si",
           },
@@ -623,6 +674,34 @@ async function recorrer(api, s, evidencia) {
   codigos.actividadesSolas = {
     ligadas: ligadas.length,
     completadas: ligadas.filter((a) => a.estado === "completada").length,
+  };
+
+  // 8. Un segundo proyecto del mismo modelo, sin rediseñarlo (Fase 3a): solo dice el modelo y
+  // cuántos equipos. Se compara lo que se digita con el expediente completo del primero.
+  const segundo = (
+    await api.post(
+      "/proyectos",
+      {
+        cliente_id: cliente.id,
+        responsable_id: yo,
+        nombre_proyecto: `Segunda planta de oxígeno ${s}`,
+        linea_negocio: "Gases medicinales",
+      },
+      "Segundo proyecto"
+    )
+  ).principal;
+  await api.post(
+    `/proyectos/${segundo.id}/modelos`,
+    { expediente_id: expediente.id, cantidad: 2 },
+    "Segundo proyecto: modelo"
+  );
+  const digitadosEn = (prefijo) =>
+    api.pasos.filter((p) => p.paso.startsWith(prefijo)).reduce((n, p) => n + p.digitados, 0);
+  codigos.proyecto2 = segundo.codigo_pry;
+  codigos.reutilizacion = {
+    proyecto: segundo.codigo_pry,
+    digitados_expediente: digitadosEn("Expediente"),
+    digitados_modelo: digitadosEn("Segundo proyecto: modelo"),
   };
 
   codigos.seriales = [SERIAL_PLANTA, SERIAL_ANALIZADOR];
@@ -718,6 +797,7 @@ async function principal() {
   const c = resultado.codigos;
   const propios = [
     c.proyecto,
+    c.proyecto2,
     ...c.cotizaciones,
     c.expediente,
     ...c.requisiciones,
@@ -815,7 +895,11 @@ async function principal() {
   console.log(
     `\nBOM del expediente: ${b.lineas} líneas, ${b.por_pedir} por pedir. ${b.compresor_con_codigo ? "✓" : "✗"} el compresor tomó en la BOM el código que le puso la OC`
   );
-  console.log("\nPrevenidas desde la 2b y la 2c (el ERP las rechaza):");
+  const reuso = c.reutilizacion;
+  console.log(
+    `Segundo proyecto del mismo modelo (${reuso.proyecto}): ${reuso.digitados_modelo} campos digitados para llevar el modelo, frente a ${reuso.digitados_expediente} del expediente completo`
+  );
+  console.log("\nPrevenidas desde la 2b, la 2c y la 3a (el ERP las rechaza):");
   c.prevenidas.forEach((p) =>
     console.log(
       `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`

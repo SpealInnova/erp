@@ -144,6 +144,12 @@ module.exports = async function globalTeardown() {
        WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E})`,
       [idsUsuarios, ...parametrosE2E]
     );
+    // Pruebas FAT de esos equipos (Fase 3a), antes que los equipos.
+    await pool.query(
+      `DELETE FROM pruebas_fat WHERE created_by IN (?) OR equipo_id IN (
+         SELECT id FROM equipos WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E}))`,
+      [idsUsuarios, idsUsuarios, ...parametrosE2E]
+    );
     await pool.query(
       `DELETE FROM equipos WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E})`,
       [idsUsuarios, ...parametrosE2E]
@@ -169,6 +175,12 @@ module.exports = async function globalTeardown() {
         parametrosE2E
       );
     }
+    // Modelos de los proyectos (Fase 3a): los de esos proyectos y los que usan sus expedientes.
+    await pool.query(
+      `DELETE FROM proyecto_modelos
+       WHERE proyecto_id IN (${proyectosE2E}) OR expediente_id IN (${expedientesE2E})`,
+      [...parametrosE2E, ...parametrosE2E]
+    );
     await pool.query(
       `DELETE FROM expedientes_diseno WHERE proyecto_id IN (${proyectosE2E})`,
       parametrosE2E

@@ -173,6 +173,13 @@ describe("auditor de desconexiones", () => {
         responsable_diseno_id: usuario,
         ...datos,
       });
+    // El proyecto lleva el modelo del expediente (Fase 3a).
+    const modeloEn = (proyectoId, expedienteId, cantidad = 1) =>
+      insertar("proyecto_modelos", {
+        proyecto_id: proyectoId,
+        expediente_id: expedienteId,
+        cantidad,
+      });
     const liberadoEl = (expedienteId, fecha) =>
       insertar("auditoria", {
         tabla: "expedientes_diseno",
@@ -218,6 +225,7 @@ describe("auditor de desconexiones", () => {
       numero_serie: C.snS,
       estado_liberacion: "aprobado",
     });
+    await modeloEn(pryS, expS);
     await liberadoEl(expS, dias(-2));
     const bomS = await lineaBom(expS);
     await insertar("requisitos_entrada", { expediente_id: expS, requisito: "Caudal mínimo" });
@@ -243,13 +251,19 @@ describe("auditor de desconexiones", () => {
         inventario_item_id: itemInventario,
       },
     });
-    await insertar("equipos", {
+    const equipoS = await insertar("equipos", {
       numero_serie: C.snS,
       cliente_id: cliente,
       proyecto_id: pryS,
       expediente_id: expS,
       descripcion: "Planta PSA",
       origen: "expediente",
+    });
+    await insertar("pruebas_fat", {
+      equipo_id: equipoS,
+      fecha: dias(-1),
+      resultado: "conforme",
+      responsable_id: usuario,
     });
     const actaS = await acta(C.actaS, pryS);
     await insertar("acta_entrega_items", {
@@ -370,9 +384,10 @@ describe("auditor de desconexiones", () => {
       created_by: usuario,
     })}`;
 
-    // F4: requisición antes de liberar; liberado sin serial; gasto sin presupuesto
+    // F4: requisición antes de liberar; gasto sin presupuesto
     const pryF4 = await proyecto(C.pryF4, { estado: "planeacion" });
     const expF4 = await expediente(C.expF4, pryF4, { estado_liberacion: "aprobado" });
+    await modeloEn(pryF4, expF4);
     await liberadoEl(expF4, dias(-1));
     const reqF4 = await requisicion(C.reqF4, pryF4, { created_at: dias(-3) }, ["Tamiz"]);
     await orden(C.ocF4, reqF4, "paga", "Tamiz", 700);
@@ -388,6 +403,7 @@ describe("auditor de desconexiones", () => {
     // F7: en Producción con la BOM liberada sin pedir (D3.d)
     const pryF7 = await proyecto(C.pryF7, { estado: "produccion" });
     const expF7 = await expediente(C.expF7, pryF7, { estado_liberacion: "aprobado" });
+    await modeloEn(pryF7, expF7);
     await lineaBom(expF7, 2);
 
     // F5: requisición viva de un proyecto eliminado; F6: proyecto de un cliente eliminado
@@ -437,7 +453,7 @@ describe("auditor de desconexiones", () => {
     ["D5.c", "pryF4"],
     ["D6.a", "expF2"],
     ["D6.b", "snF3"],
-    ["D6.c", "expF4"],
+    ["D6.c", "pryF1"],
     ["D7.a", "expF2"],
     ["D8.a", "expF2"],
     ["D9.a", "expF2"],

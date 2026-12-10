@@ -1154,7 +1154,8 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
 }
 
 /* Lista de materiales (BOM) del expediente (Fase 2c) */
-.seccion-bom .bom-cabecera {
+.seccion-bom .bom-cabecera,
+.seccion-modelos .bom-cabecera {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -1162,13 +1163,41 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
   margin-bottom: 12px;
 }
 
-.seccion-bom .bom-cabecera h3 {
+.seccion-bom .bom-cabecera h3,
+.seccion-modelos .bom-cabecera h3 {
   margin: 0;
   font-size: 1.125rem;
 }
 
-.seccion-bom .bom-cabecera .boton {
-  margin-left: auto;
+/* Los botones van a la derecha (pueden ser varios: una requisición por proyecto). */
+.seccion-bom .bom-cabecera > span,
+.seccion-modelos .bom-cabecera > span {
+  margin-right: auto;
+}
+
+/* Equipos a fabricar de la ficha del proyecto (Fase 3a) */
+.seccion-modelos .modelo-proyecto {
+  border-top: 1px solid var(--line, #e5e7eb);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.seccion-modelos .modelo-proyecto-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.seccion-modelos .modelo-proyecto .subtitulo {
+  margin: 4px 0 8px;
+}
+
+.seccion-modelos .acciones-modelo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .seccion-bom .bom-form {

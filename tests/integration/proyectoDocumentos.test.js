@@ -75,6 +75,11 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
         [`EXP-DOC-${sufijo}`, ids.proyecto, serie, ids.usuario]
       )
     ).insertId;
+    // el proyecto lleva el modelo (Fase 3a)
+    await q(
+      "INSERT INTO proyecto_modelos (proyecto_id, expediente_id, cantidad) VALUES (?, ?, 1)",
+      [ids.proyecto, ids.expediente]
+    );
     await q(
       `INSERT INTO equipos (numero_serie, cliente_id, proyecto_id, expediente_id, descripcion, origen)
        VALUES (?, ?, ?, ?, 'Planta PSA', 'expediente')`,
@@ -164,6 +169,7 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
     await borrarCompras(pool, [ids.requisicion], [ids.itemInventario]);
     await q("DELETE FROM proveedores WHERE id = ?", [ids.proveedor]);
     await q("DELETE FROM equipos WHERE expediente_id = ?", [ids.expediente]);
+    await q("DELETE FROM proyecto_modelos WHERE expediente_id = ?", [ids.expediente]);
     await q("DELETE FROM expedientes_diseno WHERE id = ?", [ids.expediente]);
     await q("DELETE FROM proyectos WHERE id IN (?, ?)", [ids.proyecto, ids.proyectoMantenimiento]);
     await q("DELETE FROM cotizacion_items WHERE cotizacion_id = ?", [ids.cotizacion]);
@@ -219,7 +225,9 @@ describirSiHayBD("Documentos del proyecto y su línea de tiempo (integración)",
     expect(documentos.cotizacion).toEqual(
       expect.objectContaining({ id: ids.cotizacion, estado: "aceptada", valor: 1000 })
     );
-    expect(documentos.expedientes.map((e) => e.numero_serie)).toEqual([serie]);
+    expect(documentos.expedientes).toEqual([
+      expect.objectContaining({ id: ids.expediente, cantidad: 1, propio: true }),
+    ]);
     expect(documentos.requisiciones.map((x) => x.id)).toEqual([ids.requisicion]);
     expect(documentos.ordenes_compra).toHaveLength(2);
     // Fase 2b: la OC nueva, pendiente de aprobar, no cuenta en lo comprometido.

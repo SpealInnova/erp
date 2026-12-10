@@ -40,7 +40,7 @@
   const ESTADO_PASO = { ok: "Completo", en_curso: "En curso", pendiente: "Pendiente" };
 
   /**
-   *  - irAlEquipo(campo): lleva a los datos del equipo (modelo, serial).
+   *  - irAlEquipo(campo): lleva a los datos del modelo (Fase 3a: el expediente es del modelo).
    *  - alCambiar(expediente): cambió algo en un paso.
    *  - pasoInicial: clave del paso que se abre primero (p. ej. "salidas", desde
    *    "Ir a…" de una actividad del proyecto); si no, el primero que falta.
@@ -160,7 +160,7 @@
         return {
           titulo: `Siguiente paso: ${evaluado("equipo").texto.toLowerCase()}`,
           detalle: equipo.alCompletar,
-          accion: boton("Ir a los datos del equipo", () => irAlEquipo(equipo.campo)),
+          accion: boton("Ir a los datos del modelo", () => irAlEquipo(equipo.campo)),
         };
       }
       return {
@@ -201,19 +201,38 @@
         fila(
           "PRY",
           "pry",
-          actual.proyecto_codigo,
+          `Diseñado en ${actual.proyecto_codigo}`,
           `${actual.proyecto_nombre} · fase ${textoEstadoProyecto(actual.proyecto_estado)}`,
           rutaProyecto
         );
       }
+      // El modelo en los proyectos (Fase 3a): dónde se usa y los equipos fabricados.
+      const usos = actual.proyectos || [];
+      fila(
+        "USO",
+        "pry",
+        usos.length
+          ? `Usado en ${plural(usos.length, "proyecto", "proyectos")}`
+          : `Usado en ${plural(Number(actual.proyectos_que_lo_usan || 0), "proyecto", "proyectos")}`,
+        usos.length
+          ? usos
+              .map(
+                (u) =>
+                  `${u.codigo_pry}: ${u.registrados} de ${plural(u.cantidad, "equipo", "equipos")}`
+              )
+              .join(" · ")
+          : "Los proyectos agregan este modelo en Equipos a fabricar, sin rediseñarlo.",
+        null
+      );
+      const fabricados = actual.equipos || [];
       fila(
         "EQ",
         "eq",
-        actual.equipo_id ? `Equipo ${actual.numero_serie}` : "Equipo sin número de serie",
-        actual.equipo_id
-          ? "En el registro de equipos: puede tener reportes de servicio."
-          : "Al guardar el serial entra al registro y podrá tener reportes de servicio.",
-        actual.equipo_id ? `#/equipos/${actual.equipo_id}` : null
+        `Equipos fabricados: ${fabricados.length || Number(actual.equipos_fabricados || 0)}`,
+        fabricados.length
+          ? fabricados.map((q) => `${q.numero_serie} (${q.proyecto_codigo})`).join(" · ")
+          : "Cada proyecto registra sus equipos, con su serial, cuando el diseño está liberado.",
+        fabricados.length === 1 ? `#/equipos/${fabricados[0].id}` : null
       );
       fila(
         "CD",
@@ -255,7 +274,7 @@
       const ul = crear("ul");
       [
         "El expediente queda de solo lectura: los ajustes van como Cambio de diseño.",
-        "El equipo ya está en el registro desde que se guarda su número de serie.",
+        "Los proyectos que usan el modelo registran sus equipos, con su serial, en Equipos a fabricar.",
         "El proyecto no cambia de fase: pasarlo a Compras se hace en el proyecto.",
         "Lo libera Dirección de Operaciones o Jefe de I+D+i.",
       ].forEach((texto) => ul.append(crear("li", "", texto)));

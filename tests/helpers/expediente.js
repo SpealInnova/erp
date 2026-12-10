@@ -54,13 +54,12 @@ const REGISTROS = (usuarioId) => ({
   },
 });
 
-// Deja un expediente pendiente sin registros listo para aprobar.
+// Deja un expediente pendiente sin registros listo para aprobar. Desde la Fase 3a solo
+// exige el modelo (único: se crea uno de prueba si no lo tiene).
 async function completarExpediente(pool, expedienteId, usuarioId) {
   await pool.query(
-    `UPDATE expedientes_diseno
-     SET modelo = COALESCE(NULLIF(modelo, ''), 'M-1'), numero_serie = COALESCE(numero_serie, ?)
-     WHERE id = ?`,
-    [`SN-${sufijoUnico()}`, expedienteId]
+    `UPDATE expedientes_diseno SET modelo = COALESCE(NULLIF(modelo, ''), ?) WHERE id = ?`,
+    [`M-${sufijoUnico()}`, expedienteId]
   );
   for (const [tabla, datos] of Object.entries(REGISTROS(usuarioId))) {
     await pool.query(`INSERT INTO ${tabla} SET ?`, { expediente_id: expedienteId, ...datos });

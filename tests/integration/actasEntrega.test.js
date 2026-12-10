@@ -50,14 +50,20 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
     );
     proyectoId = proyecto.insertId;
 
+    // Fase 3a: el serial está en el registro de equipos, ligado al expediente del modelo.
     numeroSerie = `SN-AEE-${sufijoUnico()}`;
     const [expediente] = await pool.query(
       `INSERT INTO expedientes_diseno
-        (codigo_expediente, proyecto_id, producto_nombre, numero_serie, responsable_diseno_id, estado_liberacion)
+        (codigo_expediente, proyecto_id, producto_nombre, modelo, responsable_diseno_id, estado_liberacion)
        VALUES (?, ?, 'Producto para Acta de Entrega', ?, ?, 'aprobado')`,
-      [`EXP-${sufijoUnico()}`, proyectoId, numeroSerie, usuarioId]
+      [`EXP-${sufijoUnico()}`, proyectoId, `M-AEE-${sufijoUnico()}`, usuarioId]
     );
     expedienteId = expediente.insertId;
+    await pool.query(
+      `INSERT INTO equipos (numero_serie, cliente_id, proyecto_id, expediente_id, descripcion, origen)
+       VALUES (?, ?, ?, ?, 'Producto para Acta de Entrega', 'expediente')`,
+      [numeroSerie, clienteId, proyectoId, expedienteId]
+    );
 
     app = crearApp();
   });
@@ -69,6 +75,7 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
       [usuarioId]
     );
     await pool.query("DELETE FROM actas_entrega_equipos WHERE entregante_id = ?", [usuarioId]);
+    await pool.query("DELETE FROM equipos WHERE expediente_id = ?", [expedienteId]);
     await pool.query("DELETE FROM expedientes_diseno WHERE id = ?", [expedienteId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);

@@ -20,7 +20,8 @@
 //   proyectos quedan en Prospecto (cambiar de fase envía correo) y ningún ítem queda bajo el
 //   mínimo.
 // - --borrar quita lo cargado. Lo que el equipo ligó (requisiciones de los proyectos ficticios;
-//   ítems FIC- con movimientos o en una requisición o BOM) se informa y no se toca.
+//   ítems FIC- con movimientos o en una requisición o BOM) se informa y no se toca. Desde la
+//   Fase 3a tampoco los proyectos con equipos fabricados (un modelo con equipos no se elimina).
 
 const fs = require("fs");
 const os = require("os");
@@ -292,11 +293,10 @@ async function cargar(api) {
       await api.post("/expedientes-diseno", {
         proyecto_id: proyecto.id,
         producto_nombre: `${MARCA} ${modelo.producto}`,
+        // El expediente es del modelo (Fase 3a): el proyecto lo lleva con 1 equipo, sin
+        // serial hasta que se fabrique (en "Equipos a fabricar").
         modelo: modelo.modelo,
         responsable_diseno_id: yo,
-        // Un expediente liberado lleva los datos del equipo (crea el equipo con su serial; sin
-        // él, la auditoría lo cuenta en D6.c). Se quita al borrar el expediente.
-        ...(plan.liberacion !== "pendiente" && { numero_serie: `FIC-SN-${Date.now()}` }),
       })
     ).principal;
     const exp = `/expedientes-diseno/${expediente.id}`;
@@ -394,6 +394,15 @@ async function borrar(api, password) {
         dejados.push(
           `${proyecto.codigo_pry}: tiene ${ligadas.map((r) => r.numero_requisicion).join(", ")}`
         );
+        continue;
+      }
+      // Desde la Fase 3a un modelo con equipos fabricados no se elimina. Las cargas de antes
+      // de la 3a pusieron serial a los expedientes liberados y la migración 081 los registró
+      // como equipos: esos proyectos se dejan.
+      const { modelos } = (await api.get(`/proyectos/${proyecto.id}/modelos`)).datos;
+      const fabricados = modelos.flatMap((m) => m.equipos.map((e) => e.numero_serie));
+      if (fabricados.length > 0) {
+        dejados.push(`${proyecto.codigo_pry}: tiene equipos fabricados (${fabricados.join(", ")})`);
         continue;
       }
       for (const expediente of expedientes.filter((e) => e.proyecto_id === proyecto.id)) {

@@ -78,19 +78,37 @@ describe("dónde se hace cada actividad", () => {
     expect(
       destino(ESTADOS.DISENO, "Elaborar listado de materiales", { expediente: 12 }).enlace
     ).toBe("#/expedientes-diseno/12?paso=salidas&resaltar=bom");
+    // Sin modelos: se agrega uno (o se diseña) en Equipos a fabricar (Fase 3a).
     expect(destino(ESTADOS.DISENO, "Elaborar planos")).toMatchObject({
-      texto: "Crear el expediente de diseño",
-      enlace: "#/expedientes-diseno/nuevo?proyecto=7",
+      texto: "Agregar el modelo en Equipos a fabricar",
+      enlace: "#/proyectos/7?pestana=datos&resaltar=modelos",
     });
-    expect(destino(ESTADOS.PRODUCCION, "Instalar placa técnica", { expediente: 12 }).enlace).toBe(
-      "#/expedientes-diseno/12?resaltar=numero_serie"
+  });
+
+  test("producto, serial y FAT: Equipos a fabricar de la ficha (Fase 3a)", () => {
+    const enlace = "#/proyectos/7?pestana=datos&resaltar=modelos";
+    expect(destino(ESTADOS.PLANEACION, "Definir producto o equipo")).toMatchObject({
+      tipo: "modelos",
+      texto: "Ir a Equipos a fabricar",
+      enlace,
+    });
+    expect(destino(ESTADOS.PRODUCCION, "Instalar placa técnica", { expediente: 12 })).toMatchObject(
+      { texto: "Ir a los equipos del proyecto (serial)", enlace }
+    );
+    expect(destino(ESTADOS.CALIDAD_FAT, "Verificar identificación del equipo").enlace).toBe(enlace);
+    ["Realizar prueba de fugas", "Registrar resultados FAT", "Aprobar prueba FAT"].forEach(
+      (descripcion) =>
+        expect(destino(ESTADOS.CALIDAD_FAT, descripcion)).toMatchObject({
+          texto: "Ir a la prueba FAT de los equipos",
+          enlace,
+        })
     );
   });
 
   test("compras: requisición desde la BOM y OC con su requisición", () => {
     expect(
       destino(ESTADOS.DISENO, "Crear requisición de materiales", { expediente_liberado: 4 }).enlace
-    ).toBe("#/requisiciones/nuevo?expediente=4");
+    ).toBe("#/requisiciones/nuevo?proyecto=7&bom=1");
     expect(destino(ESTADOS.DISENO, "Crear requisición de materiales").enlace).toBe(
       "#/requisiciones/nuevo?proyecto=7"
     );

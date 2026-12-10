@@ -204,6 +204,7 @@ describirSiHayBD("Proyectos activos y cierre con actividades completas (integrac
       await rechaza("/expedientes-diseno", {
         proyecto_id: ids.cerrado,
         producto_nombre: "Producto",
+        modelo: `PA-MOD-${sufijo}`,
         responsable_diseno_id: ids.usuario,
       });
       await rechaza("/equipos", {

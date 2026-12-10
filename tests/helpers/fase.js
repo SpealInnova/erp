@@ -34,13 +34,22 @@ async function documentosHasta(pool, proyectoId, fase) {
       proyectoId,
     ]);
   }
+  // Desde la Fase 3a: un modelo (expediente liberado) con 1 equipo, el equipo con su
+  // serial y su FAT conforme (src/dominio/modelosProyecto.js).
   if (llega(ESTADOS.COMPRAS)) {
     ids.expediente = await insertar("expedientes_diseno", {
       codigo_expediente: `EXP-T-${s}`,
       proyecto_id: proyectoId,
       producto_nombre: "Equipo de prueba",
+      modelo: `M-T-${s}`,
       responsable_diseno_id: usuario,
       estado_liberacion: "aprobado",
+    });
+    ids.modelo = await insertar("proyecto_modelos", {
+      proyecto_id: proyectoId,
+      expediente_id: ids.expediente,
+      cantidad: 1,
+      created_by: usuario,
     });
   }
   if (llega(ESTADOS.PRODUCCION)) {
@@ -71,15 +80,18 @@ async function documentosHasta(pool, proyectoId, fase) {
       numero_serie: `SN-T-${s}`,
       cliente_id: proyecto.cliente_id,
       proyecto_id: proyectoId,
+      expediente_id: ids.expediente,
       descripcion: "Equipo de prueba",
-      origen: "historico",
+      modelo: `M-T-${s}`,
+      origen: "expediente",
     });
   }
   if (llega(ESTADOS.LOGISTICA)) {
-    ids.validacion = await insertar("validaciones", {
-      expediente_id: ids.expediente,
-      aspecto_validado: "FAT",
+    ids.fat = await insertar("pruebas_fat", {
+      equipo_id: ids.equipo,
+      fecha: "2026-11-15",
       resultado: "conforme",
+      responsable_id: usuario,
     });
   }
   if (llega(ESTADOS.INSTALACION)) {

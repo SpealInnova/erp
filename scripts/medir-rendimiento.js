@@ -36,8 +36,9 @@ const RUTAS = [
   "/tableros/entregas",
 ];
 
-// Rutas con id (Fase 2c): la BOM de un expediente liberado y la de su proyecto. Se reportan
-// con :id para comparar entre mediciones.
+// Rutas con id (Fase 2c): la BOM de un expediente liberado y la de su proyecto. Desde la 3a,
+// también la ficha del expediente (trae los proyectos que usan el modelo y sus equipos) y los
+// modelos del proyecto. Se reportan con :id para comparar entre mediciones.
 async function rutasConId(api) {
   const { expedientes } = (await api.get("/expedientes-diseno?estado=aprobado&tamanoPagina=1"))
     .datos;
@@ -46,6 +47,8 @@ async function rutasConId(api) {
   return [
     ["/expedientes-diseno/:id/bom", `/expedientes-diseno/${e.id}/bom`],
     ["/proyectos/:id/bom", `/proyectos/${e.proyecto_id}/bom`],
+    ["/expedientes-diseno/:id", `/expedientes-diseno/${e.id}`],
+    ["/proyectos/:id/modelos", `/proyectos/${e.proyecto_id}/modelos`],
   ];
 }
 

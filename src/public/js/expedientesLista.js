@@ -87,12 +87,14 @@
     return responsable;
   }
 
+  // El expediente es del modelo (Fase 3a): equipos fabricados y proyectos que lo usan.
   function celdaEquipo(e) {
+    const fabricados = Number(e.equipos_fabricados || 0);
+    const usos = Number(e.proyectos_que_lo_usan || 0);
     const equipo = celda(
       "pcard-equipo",
-      e.numero_serie
-        ? crear("div", "pcard-dato pcard-recorta", e.numero_serie)
-        : crear("div", "pcard-nota pcard-falta", "Sin serial")
+      crear("div", "pcard-dato pcard-recorta", plural(fabricados, "equipo", "equipos")),
+      crear("div", "pcard-nota", `en ${plural(usos, "proyecto", "proyectos")}`)
     );
     const notas = [
       e.riesgos_altos && plural(e.riesgos_altos, "riesgo alto", "riesgos altos"),
@@ -100,7 +102,7 @@
         plural(e.cambios_pendientes, "cambio por decidir", "cambios por decidir"),
     ].filter(Boolean);
     if (notas.length) equipo.append(crear("div", "pcard-nota pcard-falta", notas.join(" · ")));
-    equipo.title = e.numero_serie ? `Número de serie ${e.numero_serie}` : "Sin número de serie";
+    equipo.title = `Equipos fabricados de este modelo: ${fabricados}. Proyectos que lo usan: ${usos}.`;
     return equipo;
   }
 
@@ -173,27 +175,59 @@
     });
   }
 
+  // El expediente es del modelo (Fase 3a): dónde se diseñó, qué proyectos lo usan y sus
+  // equipos fabricados.
   function seccionRelacionados(expediente) {
-    const bloque = seccion("Proyecto y equipo");
+    const bloque = seccion("Proyectos y equipos del modelo");
     const chips = crear("div", "chips-docs");
-    const chip = (texto, ruta) => {
+    const chip = (lugar, texto, ruta) => {
       const enlace = crear("a", "chip-doc", texto);
       enlace.href = ruta;
-      chips.append(enlace);
+      lugar.append(enlace);
     };
     if (expediente.proyecto_codigo) {
-      chip(expediente.proyecto_codigo, `#/proyectos/${expediente.proyecto_id}`);
+      chip(
+        chips,
+        `Diseñado en ${expediente.proyecto_codigo}`,
+        `#/proyectos/${expediente.proyecto_id}`
+      );
     }
     if (expediente.cliente_id) {
-      chip(expediente.cliente_nombre, `#/clientes/${expediente.cliente_id}`);
-    }
-    if (expediente.equipo_id) {
-      chip(`Equipo ${expediente.numero_serie}`, `#/equipos/${expediente.equipo_id}`);
+      chip(chips, expediente.cliente_nombre, `#/clientes/${expediente.cliente_id}`);
     }
     bloque.append(chips);
-    if (!expediente.equipo_id) {
+
+    const usos = expediente.proyectos || [];
+    bloque.append(
+      crear("p", "subtitulo", `Usado en ${plural(usos.length, "proyecto", "proyectos")}`)
+    );
+    if (usos.length) {
+      const chipsUsos = crear("div", "chips-docs");
+      usos.forEach((u) =>
+        chip(
+          chipsUsos,
+          `${u.codigo_pry}: ${u.registrados} de ${plural(u.cantidad, "equipo", "equipos")}`,
+          `#/proyectos/${u.proyecto_id}?pestana=datos&resaltar=modelos`
+        )
+      );
+      bloque.append(chipsUsos);
+    }
+
+    const fabricados = expediente.equipos || [];
+    bloque.append(crear("p", "subtitulo", `Equipos fabricados: ${fabricados.length}`));
+    if (fabricados.length) {
+      const chipsEquipos = crear("div", "chips-docs");
+      fabricados.forEach((q) =>
+        chip(chipsEquipos, `Equipo ${q.numero_serie}`, `#/equipos/${q.id}`)
+      );
+      bloque.append(chipsEquipos);
+    } else {
       bloque.append(
-        crear("p", "subtitulo", "El equipo entra al registro al guardar su número de serie.")
+        crear(
+          "p",
+          "muted",
+          "Los proyectos que usan este modelo registran sus equipos, con su serial, en Equipos a fabricar."
+        )
       );
     }
     return bloque;

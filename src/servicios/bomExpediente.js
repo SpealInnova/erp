@@ -12,15 +12,33 @@ const { ErrorCompraIncompleta } = require("../dominio/erroresCompras");
 const { ErrorLineaBomNoEncontrada } = require("../dominio/erroresBom");
 
 // Lista de materiales (BOM) del expediente de diseño (Fase 2c). Las reglas viven
-// en src/dominio/bom.js.
+// en src/dominio/bom.js. Desde la Fase 3a el expediente es de un modelo: en el
+// expediente se ve lo pedido y lo que falta en cada proyecto que lo usa; en el
+// proyecto, lo suyo (cantidad por equipo × sus equipos del modelo).
 
 const TABLA = "bom_items";
 
-const conSaldo = (linea) => ({
-  ...linea,
-  tipo_linea: bom.tipoLineaBom(linea),
-  ...bom.saldoBom(linea),
-});
+const conTipo = (linea) => ({ ...linea, tipo_linea: bom.tipoLineaBom(linea) });
+
+// En un proyecto (la línea trae "equipos" y lo que él pidió).
+const conSaldo = (linea) => ({ ...conTipo(linea), ...bom.saldoBom(linea) });
+
+// En el expediente: lo pedido y lo que falta por cada proyecto que usa el modelo.
+async function conSaldoEnProyectos(pool, expedienteId, lineas) {
+  const pedidos = await bomItemsRepositorio.pedidosPorProyecto(pool, expedienteId);
+  return lineas.map((linea) => ({
+    ...conTipo(linea),
+    ...bom.saldoEnProyectos(
+      linea,
+      pedidos.filter((p) => Number(p.bom_item_id) === Number(linea.id))
+    ),
+  }));
+}
+
+async function lineaConSaldo(pool, expedienteId, lineaId) {
+  const linea = await bomItemsRepositorio.obtenerPorId(pool, lineaId);
+  return (await conSaldoEnProyectos(pool, expedienteId, [linea]))[0];
+}
 
 function resumir(lineas) {
   return { lineas: lineas.length, por_pedir: lineas.filter((l) => l.por_pedir > 0).length };
@@ -63,7 +81,11 @@ async function obtenerLineaDelExpediente(pool, expedienteId, lineaId) {
 
 async function listarBom(pool, expedienteId) {
   const expediente = await obtenerExpediente(pool, expedienteId);
-  const lineas = (await bomItemsRepositorio.listarPorExpediente(pool, expedienteId)).map(conSaldo);
+  const lineas = await conSaldoEnProyectos(
+    pool,
+    expedienteId,
+    await bomItemsRepositorio.listarPorExpediente(pool, expedienteId)
+  );
   return {
     expediente: {
       id: expediente.id,
@@ -87,7 +109,7 @@ async function crearLinea(pool, expedienteId, datos, usuarioId) {
     cambio_id: cambioId,
     usuario_id: usuarioId,
   });
-  const creada = conSaldo(await bomItemsRepositorio.obtenerPorId(pool, id));
+  const creada = await lineaConSaldo(pool, expediente.id, id);
   await auditoria.registrar(pool, {
     tabla: TABLA,
     registroId: id,
@@ -108,7 +130,10 @@ async function actualizarLinea(pool, expedienteId, lineaId, datos, usuarioId) {
   const anterior = await enTransaccion(pool, async (conexion) => {
     await bomItemsRepositorio.bloquear(conexion, [lineaId]);
     const previa = await obtenerLineaDelExpediente(conexion, expedienteId, lineaId);
-    bom.exigirNoBajarDePedido(previa, linea.cantidad);
+    const pedidos = await bomItemsRepositorio.pedidosPorProyecto(conexion, expedienteId, {
+      bomItemId: lineaId,
+    });
+    bom.exigirNoBajarDePedido(previa, linea.cantidad, pedidos);
     bom.exigirMismoCodigoSiPedido(previa, linea.inventario_item_id);
     await bomItemsRepositorio.actualizar(conexion, lineaId, {
       ...linea,
@@ -117,13 +142,13 @@ async function actualizarLinea(pool, expedienteId, lineaId, datos, usuarioId) {
     });
     return previa;
   });
-  const actualizada = conSaldo(await bomItemsRepositorio.obtenerPorId(pool, lineaId));
+  const actualizada = await lineaConSaldo(pool, expedienteId, lineaId);
   await auditoria.registrar(pool, {
     tabla: TABLA,
     registroId: lineaId,
     accion: "actualizar",
     usuarioId,
-    datosAnteriores: conSaldo(anterior),
+    datosAnteriores: conTipo(anterior),
     datosNuevos: actualizada,
   });
   return actualizada;
@@ -144,12 +169,13 @@ async function eliminarLinea(pool, expedienteId, lineaId, datos, usuarioId) {
     registroId: lineaId,
     accion: "eliminar",
     usuarioId,
-    datosAnteriores: { ...conSaldo(anterior), cambio_id_eliminacion: cambioId },
+    datosAnteriores: { ...conTipo(anterior), cambio_id_eliminacion: cambioId },
     datosNuevos: null,
   });
 }
 
-// Lo que el proyecto puede pedir: las líneas de sus expedientes liberados.
+// Lo que el proyecto puede pedir: las líneas de sus modelos con el expediente liberado,
+// cada una con sus equipos del modelo y lo que él ya pidió.
 async function listarBomDeProyecto(pool, proyectoId) {
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, proyectoId);
   if (!proyecto) {

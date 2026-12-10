@@ -37,7 +37,7 @@ async function vistaExpedientes() {
     api: "/expedientes-diseno",
     campo: "expedientes",
     titulo: "expedientes de diseño",
-    buscar: "Buscar por código, producto, serial, proyecto o cliente",
+    buscar: "Buscar por código, producto, modelo, proyecto o cliente",
     estados: ESTADOS_EXPEDIENTE,
     filtro: { parametro: "faltantes", texto: "Con datos por completar" },
     vacio: "Aún no hay expedientes de diseño registrados.",
@@ -65,15 +65,16 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
   const grid = document.createElement("div");
   grid.className = "formulario-grid";
 
+  // El expediente es del modelo (Fase 3a): el modelo es obligatorio y no se repite; los
+  // seriales van en "Equipos a fabricar" de cada proyecto.
   const camposBase = [
     { nombre: "producto_nombre", etiqueta: "Nombre del producto", requerido: true },
-    { nombre: "modelo", etiqueta: "Modelo" },
-    { nombre: "numero_serie", etiqueta: "Número de serie" },
+    { nombre: "modelo", etiqueta: "Modelo", requerido: !id },
   ];
 
   const camposCabecera = id
     ? [
-        { nombre: "proyecto", etiqueta: "Proyecto", tipo: "estatico" },
+        { nombre: "proyecto", etiqueta: "Diseñado en el proyecto", tipo: "estatico" },
         ...camposBase,
         editable
           ? { nombre: "responsable_diseno_id", etiqueta: "Responsable de diseño", tipo: "select", requerido: true, opciones: opcionesUsuarios }
@@ -106,7 +107,7 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
     aviso.className = "subtitulo";
     aviso.textContent = id
       ? "Solo se puede editar un expediente en estado pendiente."
-      : "Para aprobarlo harán falta el modelo, el número de serie y el control de diseño completo.";
+      : "Un expediente por modelo: si el modelo ya tiene expediente, agrégalo al proyecto en Equipos a fabricar. Para aprobarlo hará falta el control de diseño completo.";
     grid.append(aviso);
   }
 
@@ -138,7 +139,7 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
         mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));
         return;
       }
-      // el servidor tampoco deja vaciar el modelo ni el serial ya guardados
+      // el servidor tampoco deja vaciar el modelo ya guardado
       const vaciados = camposCabecera.filter((c) => datos[c.nombre] === "");
       if (vaciados.length > 0) {
         const nombres = vaciados.map((c) => c.etiqueta).join(", ");
@@ -160,6 +161,14 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
         if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
           const mensajes = mostrarErroresValidacion(form, camposCabecera, r.cuerpo.detalles);
           mensaje.append(alerta("error", mensajes.join(" · ")));
+        } else if (r.status === 409 && r.cuerpo?.expediente) {
+          // El modelo ya tiene expediente: se enlaza para agregarlo al proyecto.
+          const aviso = alerta("error", r.cuerpo.error);
+          const enlace = document.createElement("a");
+          enlace.href = `#/expedientes-diseno/${r.cuerpo.expediente.id}`;
+          enlace.textContent = ` Ver ${r.cuerpo.expediente.codigo_expediente}`;
+          aviso.append(enlace);
+          mensaje.append(aviso);
         } else {
           mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar el expediente."));
         }
