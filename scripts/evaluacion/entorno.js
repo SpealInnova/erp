@@ -159,6 +159,8 @@ const SE_ELIGEN = [
   "en_garantia",
   "tipo_entrega",
   "tipo_documento_referencia",
+  "no_serializado",
+  "afecta_diseno",
 ];
 function contar(cuerpo) {
   let digitados = 0;

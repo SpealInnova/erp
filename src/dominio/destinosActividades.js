@@ -40,7 +40,8 @@ const MAPA = {
     // El producto son los modelos del proyecto (expediente por modelo, Fase 3a).
     "Definir producto o equipo": MOD(),
     "Revisar solicitud del cliente": GANTT,
-    "Revisar cotización / OC / contrato": CAMPO("cotizacion_id", "Cotización de origen"),
+    // Las cotizaciones del proyecto: la de origen y las adicionales (Fase 4).
+    "Revisar cotización / OC / contrato": CAMPO("cotizaciones", "Cotizaciones del proyecto"),
     "Revisar alcance técnico": GANTT,
     "Validar información inicial del proyecto": ["datos"],
     // El cronograma son las fechas de las actividades: su lugar es el Gantt.

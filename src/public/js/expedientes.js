@@ -446,6 +446,15 @@ function celdaRecibido(registro, { base, recargar, mensaje }) {
 }
 
 // Lo que quedó con la versión anterior a un cambio aprobado, con enlaces.
+// Origen de un cambio que vino de una falla en campo (Fase 4): el reporte de servicio.
+function celdaOrigenCambio(registro) {
+  if (!registro.reporte_servicio_id) return null;
+  const a = document.createElement("a");
+  a.href = `#/reportes-servicio/${registro.reporte_servicio_id}`;
+  a.textContent = `Falla en campo ${registro.reporte_numero || ""}`.trim();
+  return a;
+}
+
 function celdaVersionAnterior(registro) {
   const anterior = registro.con_version_anterior;
   if (!anterior) return null;
@@ -672,6 +681,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           valor: (registro) => (registro.version_nueva ? { texto: `v${registro.version_nueva}`, tipo: "good" } : null),
         },
         { etiqueta: "Quedaron con la versión anterior", elemento: celdaVersionAnterior },
+        { etiqueta: "Origen", elemento: celdaOrigenCambio },
       ],
       campos: [
         { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },

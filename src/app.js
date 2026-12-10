@@ -6,6 +6,7 @@ const driveLocal = require("./servicios/driveLocal");
 const { crearAuthRutas } = require("./rutas/authRutas");
 const { crearClientesRutas } = require("./rutas/clientesRutas");
 const { crearProyectosRutas } = require("./rutas/proyectosRutas");
+const { crearProyectoCotizacionesRutas } = require("./rutas/proyectoCotizacionesRutas");
 const { crearProyectoActividadesRutas } = require("./rutas/proyectoActividadesRutas");
 const { crearLineaTiempoRutas } = require("./rutas/lineaTiempoRutas");
 const { crearProyectoEquipoRutas } = require("./rutas/proyectoEquipoRutas");
@@ -108,6 +109,7 @@ function crearApp() {
   app.use("/proyectos/:proyectoId/resumen-etapas", requireAuth, crearResumenEtapasRutas(pool));
   app.use("/proyectos/:proyectoId/bom", requireAuth, crearBomProyectoRutas(pool));
   app.use("/proyectos/:proyectoId/modelos", requireAuth, crearProyectoModelosRutas(pool));
+  app.use("/proyectos/:proyectoId/cotizaciones", requireAuth, crearProyectoCotizacionesRutas(pool));
   app.use("/cotizaciones", requireAuth, crearCotizacionesRutas(pool));
   app.use("/proveedores", requireAuth, crearProveedoresRutas(pool));
   app.use("/requisiciones", requireAuth, crearRequisicionesRutas(pool));

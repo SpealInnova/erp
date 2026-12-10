@@ -139,6 +139,13 @@ module.exports = async function globalTeardown() {
           WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E}))`,
       [idsUsuarios, ...parametrosE2E]
     );
+    // El cambio de diseño que nació de una falla en campo apunta a su reporte (Fase 4).
+    await pool.query(
+      `UPDATE cambios_diseno SET reporte_servicio_id = NULL WHERE reporte_servicio_id IN (
+         SELECT id FROM reportes_servicio_tecnico
+          WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E}))`,
+      [idsUsuarios, ...parametrosE2E]
+    );
     await pool.query(
       `DELETE FROM reportes_servicio_tecnico
        WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E})`,
@@ -191,6 +198,11 @@ module.exports = async function globalTeardown() {
        JOIN proyectos p ON p.id = pa.proyecto_id
        WHERE p.responsable_id IN (?) OR p.nombre_proyecto LIKE ?`,
       [idsUsuarios, `${PREFIJO_DATOS_E2E}%`]
+    );
+    // Las cotizaciones apuntan a su proyecto (Fase 4): se sueltan antes.
+    await pool.query(
+      `UPDATE cotizaciones SET proyecto_id = NULL WHERE proyecto_id IN (${proyectosE2E})`,
+      parametrosE2E
     );
     await pool.query(
       "DELETE FROM proyectos WHERE responsable_id IN (?) OR nombre_proyecto LIKE ?",

@@ -18,6 +18,7 @@ const {
   ErrorItemsVacios,
 } = require("../dominio/erroresActasEntrega");
 const proyectoActividades = require("./proyectoActividades");
+const comercial = require("../dominio/comercialEntrega");
 
 const TABLA = "actas_entrega_equipos";
 const MAX_INTENTOS_CODIGO = 3;
@@ -36,22 +37,26 @@ async function generarNumeroActa(pool) {
   throw new Error("No se pudo generar un número de acta único");
 }
 
-// Enlaza cada ítem con el expediente (modelo) de su número de serie, según el registro de
-// equipos (Fase 3a). Un serial que no está, o que es de un equipo histórico, se acepta sin
-// enlazar (accesorios, equipos sin expediente); uno fabricado para otro proyecto se rechaza.
-async function enlazarExpedientes(pool, items, proyecto) {
+// Cada ítem es un equipo del registro del proyecto o un ítem no serializado (Fase 4,
+// dominio/comercialEntrega.js). El equipo se busca por equipo_id o por el serial y da la
+// descripción, la marca, el modelo, el serial y el expediente (modelo). Un serial que no está
+// en el registro, sin la marca "no serializado", se rechaza (409); el equipo de otro proyecto
+// también (400).
+async function enlazarEquipos(pool, items, proyecto) {
   const resultado = [];
   for (const item of items) {
-    let expedienteId = null;
-    if (item.numero_serie) {
-      const equipo = await equiposRepositorio.buscarPorNumeroSerie(pool, item.numero_serie);
-      if (equipo && equipo.expediente_id) {
-        await coherencia.exigirEquipoDelProyecto(pool, equipo, item.numero_serie, proyecto);
-        expedienteId = equipo.expediente_id;
+    let equipo = null;
+    if (!item.no_serializado) {
+      equipo = item.equipo_id
+        ? await equiposRepositorio.obtenerPorId(pool, item.equipo_id)
+        : await equiposRepositorio.buscarPorNumeroSerie(pool, (item.numero_serie || "").trim());
+      if (equipo) {
+        await coherencia.exigirEquipoDelProyecto(pool, equipo, equipo.numero_serie, proyecto);
       }
     }
-    resultado.push({ ...item, expediente_id: expedienteId });
+    resultado.push(comercial.itemDeActa(item, equipo));
   }
+  comercial.exigirEquiposSinRepetir(resultado);
   return resultado;
 }
 
@@ -79,7 +84,7 @@ async function crearActaEntrega(pool, datos, usuarioId) {
   }
   await coherencia.exigirClienteDelProyecto(pool, proyecto, datos.cliente_id);
   // se valida todo antes de escribir para no dejar un acta a medias
-  const itemsEnlazados = await enlazarExpedientes(pool, datos.items, proyecto);
+  const itemsEnlazados = await enlazarEquipos(pool, datos.items, proyecto);
 
   const id = await insertarConCodigoUnico(
     "uq_actas_entrega_equipos_numero",
@@ -151,7 +156,7 @@ async function actualizarActaEntrega(pool, id, datos, usuarioId) {
     );
     // si cambia el proyecto, los equipos ya registrados también deben ser suyos
     if (items || cambiaProyecto) {
-      itemsEnlazados = await enlazarExpedientes(pool, items || anterior.items, proyecto);
+      itemsEnlazados = await enlazarEquipos(pool, items || anterior.items, proyecto);
     }
   }
 

@@ -116,21 +116,22 @@ async function vistaActaCierreForm(id, opciones = {}) {
   const opcionesClientes = clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social }));
   const nombreClienteActaEntrega = (clienteId) =>
     clientes.find((c) => c.id === clienteId)?.nombre_razon_social || "—";
-  const actasEntregaFiltradas = id
-    ? actasEntrega.filter((a) => a.proyecto_id === acta.proyecto_id)
-    : actasEntrega;
-  const opcionesActaEntrega = [
-    { valor: "", texto: "Ninguna" },
-    ...actasEntregaFiltradas.map((a) => ({
-      valor: String(a.id),
-      texto: id ? a.numero_acta : `${a.numero_acta} — ${nombreClienteActaEntrega(a.cliente_id)}`,
-    })),
+  // El acta de cierre exige el acta de entrega del proyecto (Fase 4).
+  const opcionesActaEntregaDe = (proyectoId) => [
+    { valor: "", texto: "— Elige el acta de entrega —" },
+    ...actasEntrega
+      .filter((a) => String(a.proyecto_id) === String(proyectoId))
+      .map((a) => ({
+        valor: String(a.id),
+        texto: `${a.numero_acta} — ${nombreClienteActaEntrega(a.cliente_id)}`,
+      })),
   ];
+  const opcionesActaEntrega = opcionesActaEntregaDe(acta?.proyecto_id);
 
   const camposCabecera = [
     { nombre: "proyecto_id", etiqueta: "Proyecto", tipo: "select", requerido: true, opciones: opcionesProyectos },
     { nombre: "cliente_id", etiqueta: "Cliente", tipo: "select", requerido: true, opciones: opcionesClientes },
-    { nombre: "acta_entrega_id", etiqueta: "Acta de entrega de origen", tipo: "select", opciones: opcionesActaEntrega },
+    { nombre: "acta_entrega_id", etiqueta: "Acta de entrega", tipo: "select", requerido: true, opciones: opcionesActaEntrega },
     { nombre: "tipo_entrega", etiqueta: "Tipo de entrega", tipo: "select", requerido: true, opciones: OPCIONES_TIPO_ENTREGA },
     { nombre: "tipo_documento_referencia", etiqueta: "Documento de referencia", tipo: "select", requerido: true, opciones: OPCIONES_DOCUMENTO_REFERENCIA },
     { nombre: "numero_documento_referencia", etiqueta: "Número de documento" },
@@ -169,6 +170,22 @@ async function vistaActaCierreForm(id, opciones = {}) {
     }
     grid.append(construirCampo(config, valor));
   });
+
+  // Al elegir el proyecto se listan sus actas de entrega; si tiene una sola, se elige sola.
+  const selectActaEntrega = grid.querySelector("#acta_entrega_id");
+  grid.querySelector("#proyecto_id").addEventListener("change", (evento) => {
+    const opciones = opcionesActaEntregaDe(evento.target.value);
+    selectActaEntrega.replaceChildren(
+      ...opciones.map((op) => {
+        const o = document.createElement("option");
+        o.value = op.valor;
+        o.textContent = op.texto;
+        return o;
+      })
+    );
+    selectActaEntrega.value = opciones.length === 2 ? opciones[1].valor : "";
+  });
+  if (!acta) grid.querySelector("#proyecto_id").dispatchEvent(new Event("change"));
 
   const subtituloItems = document.createElement("h3");
   subtituloItems.textContent = "Ítems verificados";
@@ -478,12 +495,16 @@ async function vistaActaEntregaForm(id, opciones = {}) {
   const subtituloItems = document.createElement("h3");
   subtituloItems.textContent = "Equipos entregados";
   subtituloItems.style.marginTop = "24px";
+  const ayudaItems = document.createElement("p");
+  ayudaItems.className = "subtitulo";
+  ayudaItems.textContent =
+    "Cada ítem es un equipo del registro del proyecto (la descripción, la marca, el modelo y el serial salen del equipo) o un ítem no serializado: accesorio, repuesto o equipo de terceros.";
 
   const tablaItems = document.createElement("table");
   tablaItems.className = "tabla-items";
   const theadItems = document.createElement("thead");
   const filaCabeceraItems = document.createElement("tr");
-  ["Descripción", "Cantidad", "Marca", "Modelo", "N° Serie", "Cumple", ""].forEach((texto) => {
+  ["Equipo", "Descripción", "Cantidad", "Marca", "Modelo", "N° Serie", "Cumple", ""].forEach((texto) => {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = texto;
@@ -494,6 +515,8 @@ async function vistaActaEntregaForm(id, opciones = {}) {
   tablaItems.append(theadItems, tbodyItems);
 
   const itemVacio = () => ({
+    equipo_id: null,
+    no_serializado: null,
     descripcion_equipo: "",
     cantidad: "1",
     marca: "",
@@ -501,7 +524,32 @@ async function vistaActaEntregaForm(id, opciones = {}) {
     numero_serie: "",
     cumple: "si",
   });
-  const items = acta ? acta.items.map((i) => ({ ...i })) : [itemVacio()];
+  // Un ítem anterior a la Fase 4 sin equipo ni marca queda "por revisar".
+  const items = acta
+    ? acta.items.map((i) => ({ ...i, por_revisar: !i.equipo_id && i.no_serializado === null }))
+    : [itemVacio()];
+
+  // Equipos del registro del proyecto elegido (Fase 4).
+  let equiposProyecto = [];
+  async function cargarEquipos(proyectoId) {
+    if (!proyectoId) {
+      equiposProyecto = [];
+      return;
+    }
+    const r = await api("GET", `/equipos${PAGINA_SELECTORES}&proyecto_id=${encodeURIComponent(proyectoId)}`);
+    equiposProyecto = r.status === 200 ? r.cuerpo.equipos : [];
+  }
+  const textoEquipo = (e) => [e.numero_serie, e.modelo || e.descripcion].filter(Boolean).join(" · ");
+  function ponerEquipo(item, equipo) {
+    item.equipo_id = equipo.id;
+    item.no_serializado = false;
+    item.descripcion_equipo =
+      equipo.descripcion || item.descripcion_equipo || equipo.modelo || equipo.numero_serie;
+    item.marca = equipo.marca || "";
+    item.modelo = equipo.modelo || "";
+    item.numero_serie = equipo.numero_serie;
+    item.cantidad = "1";
+  }
 
   function celdaInputItem(item, nombre, tipo, etiqueta, requerido) {
     const td = document.createElement("td");
@@ -522,13 +570,61 @@ async function vistaActaEntregaForm(id, opciones = {}) {
 
   function construirFilaActaEntregaItem(item, onEliminar) {
     const fila = document.createElement("tr");
+
+    // Equipo del registro o "No serializado"; con equipo, sus datos no se digitan.
+    const tdEquipo = document.createElement("td");
+    const selectEquipo = document.createElement("select");
+    selectEquipo.name = "equipo_item";
+    selectEquipo.setAttribute("aria-label", "Equipo del registro o no serializado");
+    const opcionesEquipo = [
+      { valor: "", texto: item.por_revisar ? "Por revisar: elige" : "— Elige —" },
+      ...equiposProyecto.map((e) => ({ valor: String(e.id), texto: textoEquipo(e) })),
+      { valor: "ns", texto: "No serializado" },
+    ];
+    opcionesEquipo.forEach((op) => {
+      const o = document.createElement("option");
+      o.value = op.valor;
+      o.textContent = op.texto;
+      selectEquipo.append(o);
+    });
+    selectEquipo.value = item.equipo_id ? String(item.equipo_id) : item.no_serializado ? "ns" : "";
+    if (item.equipo_id && selectEquipo.value !== String(item.equipo_id)) {
+      // equipo que ya no está en el proyecto: se conserva para no perderlo al guardar
+      const o = document.createElement("option");
+      o.value = String(item.equipo_id);
+      o.textContent = item.numero_serie || `Equipo ${item.equipo_id}`;
+      selectEquipo.append(o);
+      selectEquipo.value = String(item.equipo_id);
+    }
+    selectEquipo.addEventListener("change", () => {
+      const valor = selectEquipo.value;
+      const equipo = equiposProyecto.find((e) => String(e.id) === valor);
+      if (equipo) ponerEquipo(item, equipo);
+      else {
+        item.equipo_id = null;
+        item.no_serializado = valor === "ns" ? true : null;
+      }
+      item.por_revisar = false;
+      redibujarItems();
+    });
+    tdEquipo.append(selectEquipo);
+    if (item.por_revisar) {
+      const marca = document.createElement("span");
+      marca.className = "pill pill--warn";
+      marca.textContent = "Por revisar";
+      tdEquipo.append(" ", marca);
+    }
     fila.append(
+      tdEquipo,
       celdaInputItem(item, "descripcion_equipo", "text", "Descripción del equipo", true),
       celdaInputItem(item, "cantidad", "number", "Cantidad", true),
       celdaInputItem(item, "marca", "text", "Marca", false),
       celdaInputItem(item, "modelo", "text", "Modelo", false),
       celdaInputItem(item, "numero_serie", "text", "N° Serie", false)
     );
+    if (item.equipo_id) {
+      fila.querySelectorAll("input").forEach((input) => (input.readOnly = true));
+    }
 
     const tdCumple = document.createElement("td");
     const selectCumple = document.createElement("select");
@@ -566,7 +662,25 @@ async function vistaActaEntregaForm(id, opciones = {}) {
     });
   }
 
+  await cargarEquipos(acta?.proyecto_id || grid.querySelector("#proyecto_id").value);
+  // ítems anteriores con un serial del registro: el equipo se elige solo
+  items
+    .filter((i) => i.por_revisar && i.numero_serie)
+    .forEach((i) => {
+      const equipo = equiposProyecto.find((e) => e.numero_serie === i.numero_serie.trim());
+      if (equipo) ponerEquipo(i, equipo);
+    });
   redibujarItems();
+  grid.querySelector("#proyecto_id").addEventListener("change", async (evento) => {
+    await cargarEquipos(evento.target.value);
+    items
+      .filter((i) => i.equipo_id && !equiposProyecto.some((e) => e.id === i.equipo_id))
+      .forEach((i) => {
+        i.equipo_id = null;
+        i.no_serializado = null;
+      });
+    redibujarItems();
+  });
 
   const bloqueItems = document.createElement("div");
   bloqueItems.className = "tarjeta-ancha";
@@ -592,7 +706,7 @@ async function vistaActaEntregaForm(id, opciones = {}) {
       : "Crear acta";
 
   if (modoVersion) form.append(bloqueModoVersion(acta.version || 1));
-  form.append(grid, subtituloItems, bloqueItems, guardar);
+  form.append(grid, subtituloItems, ayudaItems, bloqueItems, guardar);
   if (!id) form.append(botonCancelar("#/actas-entrega"));
   tarjeta.append(mensaje, form);
   contenido.append(tarjeta);
@@ -607,12 +721,18 @@ async function vistaActaEntregaForm(id, opciones = {}) {
       if (valor !== "") datos[config.nombre] = valor;
     });
 
+    if (items.some((item) => !item.equipo_id && !item.no_serializado)) {
+      mensaje.append(alerta("error", "Elige el equipo del registro o marca \"No serializado\" en cada ítem."));
+      return;
+    }
     const itemsInvalidos = items.some((item) => !item.descripcion_equipo || !item.cantidad);
     if (itemsInvalidos) {
       mensaje.append(alerta("error", "Completa descripción y cantidad de cada equipo."));
       return;
     }
     datos.items = items.map((item) => ({
+      equipo_id: item.equipo_id || undefined,
+      no_serializado: Boolean(item.no_serializado),
       descripcion_equipo: item.descripcion_equipo,
       cantidad: Number(item.cantidad),
       marca: item.marca || undefined,

@@ -2,12 +2,12 @@
    ESTADOS_PROYECTO, alerta, api, bloqueModoVersion, bloqueoEliminacionProyecto, boton,
    botonCancelar, botonEvidenciasProyecto, confirmarCreacion, construirCampo,
    construirStageTrack, contenido, encabezado, enfocarActividad, fechaCortaTexto,
-   guardarDocumento, marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion,
+   formatearMoneda, guardarDocumento, marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion,
    obtenerClientes, obtenerCotizaciones, obtenerUsuarios, pestanasVista,
    puede, renderPanelVersiones, renderSeccionActividadesProyecto,
    renderSeccionDocumentosProyecto, renderSeccionPresupuestoProyecto, textoEstadoProyecto */
-/* exported bloqueFaseProyecto, controlEliminarProyecto, formularioDatosProyecto, vistaProyectoForm,
-   vistaProyectos */
+/* exported bloqueFaseProyecto, controlEliminarProyecto,
+   formularioDatosProyecto, vistaProyectoForm, vistaProyectos */
 // Proyectos: lista y ficha (cabecera, cinco pestañas y formulario).
 
 async function vistaProyectos() {
@@ -176,6 +176,37 @@ function cabeceraFichaProyecto(proyecto, clientes, usuarios, acciones) {
   return { elemento, ponerFechas };
 }
 
+// Presupuesto (Fase 4): con cotizaciones aceptadas es su suma antes de IVA y no se edita
+// (presupuesto_automatico de GET /proyectos/:id). Devuelve [config, valor].
+function campoPresupuestoProyecto(proyecto) {
+  if (proyecto?.presupuesto_automatico) {
+    return [
+      {
+        nombre: "presupuesto_estimado",
+        etiqueta: "Presupuesto (de las cotizaciones)",
+        tipo: "estatico",
+      },
+      `$${formatearMoneda(Number(proyecto.presupuesto_estimado) || 0)} antes de IVA`,
+    ];
+  }
+  return [
+    { nombre: "presupuesto_estimado", etiqueta: "Presupuesto estimado", tipo: "number" },
+    proyecto?.presupuesto_estimado ?? "",
+  ];
+}
+
+// Valor antes de IVA de las líneas de una cotización (igual que el servidor,
+// src/dominio/comercialEntrega.js).
+function subtotalCotizacion(items) {
+  const total = items.reduce(
+    (suma, i) =>
+      suma +
+      Number(i.cantidad) * Number(i.valor_unitario) * (1 - Number(i.descuento_porcentaje) / 100),
+    0
+  );
+  return Math.round(total * 100) / 100;
+}
+
 // Formulario de datos de un proyecto: nuevo, edición (ficha y fila expandida
 // de la lista) o nueva versión. Devuelve [mensaje, formulario]; al guardar
 // llama alGuardar(respuesta, mensaje).
@@ -187,7 +218,10 @@ function formularioDatosProyecto(opciones) {
     texto: c.nombre_razon_social,
   }));
   const opcionesUsuarios = usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre }));
-  const cotizacionesAceptadas = cotizaciones.filter((c) => c.estado === "aceptada");
+  // Cada cotización es de un solo proyecto (Fase 4): no se ofrecen las de otro.
+  const cotizacionesAceptadas = cotizaciones.filter(
+    (c) => c.estado === "aceptada" && (!c.proyecto_id || Number(c.proyecto_id) === Number(id))
+  );
   const opcionesCotizacion = [
     { valor: "", texto: "Ninguna" },
     ...(id
@@ -220,7 +254,7 @@ function formularioDatosProyecto(opciones) {
         },
         { nombre: "nombre_proyecto", etiqueta: "Nombre del proyecto", requerido: true },
         { nombre: "linea_negocio", etiqueta: "Línea de negocio" },
-        { nombre: "presupuesto_estimado", etiqueta: "Presupuesto estimado", tipo: "number" },
+        campoPresupuestoProyecto(proyecto)[0],
         {
           nombre: "cotizacion_id",
           etiqueta: "Cotización de origen",
@@ -261,10 +295,36 @@ function formularioDatosProyecto(opciones) {
       else if (config.nombre === "responsable_id") valor = String(proyecto.responsable_id);
       else if (config.nombre === "cotizacion_id")
         valor = proyecto.cotizacion_id ? String(proyecto.cotizacion_id) : "";
+      else if (config.nombre === "presupuesto_estimado")
+        valor = campoPresupuestoProyecto(proyecto)[1];
       else valor = proyecto[config.nombre];
     }
     grid.append(construirCampo(config, valor));
   });
+
+  // Proyecto nuevo desde una cotización aceptada (también ?cotizacion=ID): el cliente
+  // es el de la cotización y el presupuesto sale de ella.
+  if (!id) {
+    const selectCotizacion = grid.querySelector("#cotizacion_id");
+    selectCotizacion.addEventListener("change", async () => {
+      const presupuesto = grid.querySelector("#presupuesto_estimado");
+      const cliente = grid.querySelector("#cliente_id");
+      const elegida = cotizacionesAceptadas.find((c) => String(c.id) === selectCotizacion.value);
+      presupuesto.disabled = Boolean(elegida);
+      cliente.disabled = Boolean(elegida);
+      if (!elegida) {
+        presupuesto.value = "";
+        return;
+      }
+      cliente.value = String(elegida.cliente_id);
+      const r = await api("GET", `/cotizaciones/${elegida.id}`);
+      if (r.status !== 200 || selectCotizacion.value !== String(elegida.id)) return;
+      const { items } = r.cuerpo.cotizacion;
+      presupuesto.value = String(subtotalCotizacion(items));
+      const nombre = grid.querySelector("#nombre_proyecto");
+      if (!nombre.value.trim() && items[0]) nombre.value = items[0].descripcion;
+    });
+  }
 
   const guardar = document.createElement("button");
   guardar.type = "submit";
@@ -286,7 +346,10 @@ function formularioDatosProyecto(opciones) {
     camposProyecto
       .filter((c) => c.tipo !== "estatico")
       .forEach((config) => {
-        const valor = form.elements[config.nombre].value.trim();
+        const control = form.elements[config.nombre];
+        // el presupuesto que sale de la cotización lo calcula el servidor (Fase 4)
+        if (!control || (config.nombre === "presupuesto_estimado" && control.disabled)) return;
+        const valor = control.value.trim();
         if (valor !== "") datos[config.nombre] = valor;
       });
     const faltantes = camposProyecto.filter(
@@ -539,10 +602,27 @@ async function vistaProyectoForm(id, opciones = {}) {
 
   if (modoVersion) return;
   if (id) {
-    // Datos y versiones: formulario, equipos a fabricar (modelos, equipos y FAT, Fase 3a),
-    // presupuesto y panel de versiones
+    // Datos y versiones: formulario, cotizaciones (Fase 4), equipos a fabricar (modelos,
+    // equipos y FAT, Fase 3a), presupuesto y panel de versiones
+    let presupuestoProyecto = renderSeccionPresupuestoProyecto(proyecto);
+    // Ligar, quitar o recalcular cambia el presupuesto: se pinta de nuevo (campo y sección).
+    const alCambiarCotizaciones = async () => {
+      const r = await api("GET", `/proyectos/${id}`);
+      if (r.status !== 200 || !tarjeta.isConnected) return;
+      const [config, valor] = campoPresupuestoProyecto(r.cuerpo.proyecto);
+      tarjeta
+        .querySelector("#presupuesto_estimado")
+        ?.closest(".campo")
+        ?.replaceWith(construirCampo(config, valor));
+      const nuevo = renderSeccionPresupuestoProyecto(r.cuerpo.proyecto);
+      presupuestoProyecto.replaceWith(nuevo);
+      presupuestoProyecto = nuevo;
+    };
+    tarjeta.append(
+      await window.seccionCotizacionesProyecto({ proyecto, alCambiar: alCambiarCotizaciones })
+    );
     tarjeta.append(await window.seccionEquiposAFabricar({ proyecto }));
-    tarjeta.append(renderSeccionPresupuestoProyecto(proyecto));
+    tarjeta.append(presupuestoProyecto);
     tarjeta.append(await renderPanelVersiones("proyectos", id));
 
     // Actividades: la fase del proyecto y el Gantt de cada fase

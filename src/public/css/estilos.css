@@ -1155,7 +1155,8 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
 
 /* Lista de materiales (BOM) del expediente (Fase 2c) */
 .seccion-bom .bom-cabecera,
-.seccion-modelos .bom-cabecera {
+.seccion-modelos .bom-cabecera,
+.seccion-cotizaciones .bom-cabecera {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -1164,15 +1165,22 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
 }
 
 .seccion-bom .bom-cabecera h3,
-.seccion-modelos .bom-cabecera h3 {
+.seccion-modelos .bom-cabecera h3,
+.seccion-cotizaciones .bom-cabecera h3 {
   margin: 0;
   font-size: 1.125rem;
 }
 
 /* Los botones van a la derecha (pueden ser varios: una requisición por proyecto). */
 .seccion-bom .bom-cabecera > span,
-.seccion-modelos .bom-cabecera > span {
+.seccion-modelos .bom-cabecera > span,
+.seccion-cotizaciones .bom-cabecera > span {
   margin-right: auto;
+}
+
+/* Cotizaciones del proyecto y presupuesto automático (Fase 4) */
+.seccion-cotizaciones .presupuesto-proyecto {
+  margin: 0 0 12px;
 }
 
 /* Equipos a fabricar de la ficha del proyecto (Fase 3a) */

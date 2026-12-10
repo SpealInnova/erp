@@ -16,6 +16,7 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
   let proyectoId;
   let expedienteId;
   let numeroSerie;
+  let equipoId;
   let token;
   const correoUsuario = `acta-entrega-test-${Date.now()}@speal.test`;
   const anioActual = new Date().getFullYear();
@@ -59,11 +60,12 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
       [`EXP-${sufijoUnico()}`, proyectoId, `M-AEE-${sufijoUnico()}`, usuarioId]
     );
     expedienteId = expediente.insertId;
-    await pool.query(
+    const [equipo] = await pool.query(
       `INSERT INTO equipos (numero_serie, cliente_id, proyecto_id, expediente_id, descripcion, origen)
        VALUES (?, ?, ?, ?, 'Producto para Acta de Entrega', 'expediente')`,
       [numeroSerie, clienteId, proyectoId, expedienteId]
     );
+    equipoId = equipo.insertId;
 
     app = crearApp();
   });
@@ -100,6 +102,7 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
     expect(respuesta.status).toBe(400);
   });
 
+  // Fase 4: cada ítem es un equipo del registro o un ítem no serializado.
   test("crea un acta con equipos, numero_acta correcto y entregante automático", async () => {
     const respuesta = await request(app)
       .post("/actas-entrega-equipos")
@@ -114,15 +117,9 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
         receptor_identificacion: "CC 123456",
         receptor_cargo: "Jefe de Planta",
         items: [
+          { numero_serie: numeroSerie, cantidad: 1, cumple: "si" },
           {
-            descripcion_equipo: "Equipo HidroSpeal 500L",
-            cantidad: 1,
-            marca: "SPEAL",
-            modelo: "HS-500",
-            numero_serie: numeroSerie,
-            cumple: "si",
-          },
-          {
+            no_serializado: true,
             descripcion_equipo: "Manual de usuario",
             cantidad: 1,
             cumple: "si",
@@ -138,34 +135,96 @@ describirSiHayBD("Acta de Entrega de Equipos (integración contra BD real)", () 
     expect(respuesta.body.acta.items).toHaveLength(2);
   });
 
-  test("el ítem con numero_serie existente queda enlazado al Expediente de Diseño", async () => {
+  test("el equipo queda enlazado al registro y a su expediente, con los datos del equipo", async () => {
     const respuesta = await request(app)
       .get(`/actas-entrega-equipos/${actaId}`)
       .set(autorizacion());
     expect(respuesta.status).toBe(200);
     const itemConSerie = respuesta.body.acta.items.find((i) => i.numero_serie === numeroSerie);
     expect(itemConSerie.expediente_id).toBe(expedienteId);
+    expect(itemConSerie.equipo_id).toBe(equipoId);
+    expect(itemConSerie.no_serializado).toBe(0);
+    expect(itemConSerie.descripcion_equipo).toBe("Producto para Acta de Entrega");
   });
 
-  test("un ítem con numero_serie que no existe se permite igual, sin enlazar", async () => {
+  test("el ítem no serializado se guarda sin enlace", async () => {
     const respuesta = await request(app)
       .get(`/actas-entrega-equipos/${actaId}`)
       .set(autorizacion());
-    const itemSinSerie = respuesta.body.acta.items.find((i) => i.descripcion_equipo === "Manual de usuario");
-    expect(itemSinSerie.expediente_id).toBeNull();
+    const manual = respuesta.body.acta.items.find((i) => i.descripcion_equipo === "Manual de usuario");
+    expect(manual.no_serializado).toBe(1);
+    expect(manual.equipo_id).toBeNull();
+    expect(manual.expediente_id).toBeNull();
+  });
+
+  test("un serial que no está en el registro solo se acepta marcado como no serializado", async () => {
+    const base = {
+      proyecto_id: proyectoId,
+      cliente_id: clienteId,
+      objeto: "Entrega con serial mal digitado",
+      receptor_nombre: "Juan Pérez",
+    };
+    const rechazada = await request(app)
+      .post("/actas-entrega-equipos")
+      .set(autorizacion())
+      .send({ ...base, items: [{ numero_serie: "SN-NO-EXISTE", cantidad: 1, cumple: "si" }] });
+    expect(rechazada.status).toBe(409);
+    expect(rechazada.body.error).toMatch(/no serializado/);
+
+    const aceptada = await request(app)
+      .post("/actas-entrega-equipos")
+      .set(autorizacion())
+      .send({
+        ...base,
+        items: [
+          {
+            no_serializado: true,
+            descripcion_equipo: "Repuesto de terceros",
+            numero_serie: "SN-TERCEROS-1",
+            cantidad: 1,
+            cumple: "si",
+          },
+        ],
+      });
+    expect(aceptada.status).toBe(201);
+    expect(aceptada.body.acta.items[0].numero_serie).toBe("SN-TERCEROS-1");
+    expect(aceptada.body.acta.items[0].equipo_id).toBeNull();
+  });
+
+  test("sin equipo ni marca, o con el mismo equipo dos veces, se rechaza", async () => {
+    const base = {
+      proyecto_id: proyectoId,
+      cliente_id: clienteId,
+      objeto: "Entrega incompleta",
+      receptor_nombre: "Juan Pérez",
+    };
+    const sinEquipo = await request(app)
+      .post("/actas-entrega-equipos")
+      .set(autorizacion())
+      .send({ ...base, items: [{ descripcion_equipo: "Algo", cantidad: 1, cumple: "si" }] });
+    expect(sinEquipo.status).toBe(400);
+
+    const repetido = await request(app)
+      .post("/actas-entrega-equipos")
+      .set(autorizacion())
+      .send({
+        ...base,
+        items: [
+          { equipo_id: equipoId, cantidad: 1, cumple: "si" },
+          { numero_serie: numeroSerie, cantidad: 1, cumple: "si" },
+        ],
+      });
+    expect(repetido.status).toBe(409);
   });
 
   test("edita el acta y reemplaza los equipos", async () => {
     const respuesta = await request(app)
       .put(`/actas-entrega-equipos/${actaId}`)
       .set(autorizacion())
-      .send({
-        items: [
-          { descripcion_equipo: "Equipo HidroSpeal 500L", cantidad: 1, cumple: "si" },
-        ],
-      });
+      .send({ items: [{ equipo_id: equipoId, cantidad: 1, cumple: "si" }] });
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.acta.items).toHaveLength(1);
+    expect(respuesta.body.acta.items[0].numero_serie).toBe(numeroSerie);
   });
 
   test("no elimina el acta firmada: se corrige con una nueva versión", async () => {

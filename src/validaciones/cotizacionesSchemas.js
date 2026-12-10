@@ -12,6 +12,8 @@ const itemSchema = z.object({
 
 const crearCotizacionSchema = z.object({
   cliente_id: z.coerce.number().int().positive(),
+  // cotización adicional de un proyecto (Fase 4)
+  proyecto_id: z.coerce.number().int().positive().optional(),
   asesor_comercial_id: z.coerce.number().int().positive(),
   fecha_validez: z.string().optional(),
   items: z.array(itemSchema).min(1),

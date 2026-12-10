@@ -35,6 +35,9 @@ describe("auditor de desconexiones", () => {
     actaS: `ACE-S-${s}`,
     cierreS: `ACS-S-${s}`,
     snS: `SN-S-${s}`,
+    rstS: `RST-S-${s}`,
+    rstF2: `RST-F2-${s}`,
+    cotDoble: `COT-DB-${s}`,
     pryF1: `PRY-F1-${s}`,
     pryF2: `PRY-F2-${s}`,
     cotF2: `COT-F2-${s}`,
@@ -221,6 +224,8 @@ describe("auditor de desconexiones", () => {
       presupuesto_estimado: 10000,
       estado: "seguimiento",
     });
+    // Fase 4: la cotización es del proyecto
+    await pool.query("UPDATE cotizaciones SET proyecto_id = ? WHERE id = ?", [pryS, cotS]);
     const expS = await expediente(C.expS, pryS, {
       modelo: `M-${s}`,
       numero_serie: C.snS,
@@ -280,10 +285,36 @@ describe("auditor de desconexiones", () => {
       descripcion_equipo: "Planta PSA 30",
       cantidad: 1,
       numero_serie: C.snS,
+      equipo_id: equipoS,
+      no_serializado: 0,
       expediente_id: expS,
       cumple: "si",
     });
+    await insertar("acta_entrega_items", {
+      acta_id: actaS,
+      descripcion_equipo: "Kit de repuestos",
+      cantidad: 1,
+      no_serializado: 1,
+      cumple: "si",
+    });
     await cierre(C.cierreS, pryS, actaS);
+    // Falla en campo llevada al expediente como cambio propuesto (Fase 4)
+    const rstS = await insertar("reportes_servicio_tecnico", {
+      numero_reporte: C.rstS,
+      equipo_numero_serie: C.snS,
+      cliente_id: cliente,
+      proyecto_id: pryS,
+      tipo_servicio: "garantia",
+      tecnico_responsable_id: usuario,
+      hallazgos: "Válvula V-3",
+      afecta_diseno: 1,
+    });
+    await insertar("cambios_diseno", {
+      expediente_id: expS,
+      numero: 1,
+      estado: "pendiente",
+      reporte_servicio_id: rstS,
+    });
     await insertar("proyecto_actividades", {
       proyecto_id: pryS,
       fase: "diseno",
@@ -324,6 +355,7 @@ describe("auditor de desconexiones", () => {
       presupuesto_estimado: 5000,
       estado: "planeacion",
     });
+    await pool.query("UPDATE cotizaciones SET proyecto_id = ? WHERE id = ?", [pryF2, cotF2]);
     // Versión 2 vigente; la línea de la BOM pedida y el equipo quedaron con la 1 (D8).
     const expF2 = await expediente(C.expF2, pryF2, { modelo: `m-${s} `, version_diseno: 2 });
     await insertar("requisitos_entrada", { expediente_id: expF2, requisito: "Presión de salida" });
@@ -346,6 +378,16 @@ describe("auditor de desconexiones", () => {
       version_diseno: 1,
       descripcion: "Planta v1",
       origen: "expediente",
+    });
+    // Hallazgo de campo sin decidir si afecta el diseño (D11.b)
+    await insertar("reportes_servicio_tecnico", {
+      numero_reporte: C.rstF2,
+      equipo_numero_serie: C.snF2,
+      cliente_id: cliente,
+      proyecto_id: pryF2,
+      tipo_servicio: "mantenimiento_correctivo",
+      tecnico_responsable_id: usuario,
+      hallazgos: "Fuga en el manifold",
     });
     await orden(C.ocF2a, reqF2, "pte_aprobar", "Válvula esfera", 6000);
     // Solo la aprobada cuenta en el costo (5100 > presupuesto 5000); la pendiente no (D5.a).
@@ -443,10 +485,18 @@ describe("auditor de desconexiones", () => {
       responsable_id: usuario,
     });
 
+    // Cotización de origen de dos proyectos, de antes de la Fase 4 (D1.e)
+    const cotDoble = await cotizacion(C.cotDoble, "aceptada", "Planta compartida");
+    await proyecto(`PRY-DB1-${s}`, { cotizacion_id: cotDoble });
+    await proyecto(`PRY-DB2-${s}`, { cotizacion_id: cotDoble });
+
     medicion = await auditar(leer);
   });
 
   afterAll(async () => {
+    await pool.query("UPDATE cotizaciones SET proyecto_id = NULL WHERE numero_cotizacion LIKE ?", [
+      `%-${s}`,
+    ]);
     for (const [tabla, id] of creados.reverse()) {
       await pool.query(`DELETE FROM ${tabla} WHERE id = ?`, [id]);
     }
@@ -458,6 +508,7 @@ describe("auditor de desconexiones", () => {
     ["D1.b", "pryF1"],
     ["D1.c", "pryF1"],
     ["D1.d", "pryF2"],
+    ["D1.e", "cotDoble"],
     ["D2.a", "expF2"],
     ["D2.c", "reqF2"],
     ["D2.c", "ocF2a"],
@@ -484,6 +535,7 @@ describe("auditor de desconexiones", () => {
     ["D10.b", "actaF3"],
     ["D10.c", "cierreF3"],
     ["D11.a", "rstF3"],
+    ["D11.b", "rstF2"],
     ["D12.a", "pryF1"],
     ["D12.b", "pryF1"],
     ["D12.c", "pryF1"],
@@ -527,11 +579,13 @@ describe("auditor de desconexiones", () => {
       });
   });
 
-  test("los indicadores estructurales cuentan todo y no suman casos", () => {
+  test("ya no quedan indicadores estructurales y los casos suman", () => {
     const d11 = medicion.desconexiones.find((d) => d.clave === "D11");
-    expect(indicador("D11.b").estructural).toBe(true);
-    // Desde la 3b quien recibe una transferencia lo confirma: D9.c ya no es estructural.
-    expect(indicador("D9.c").estructural).toBeFalsy();
+    // Desde la 3b quien recibe una transferencia lo confirma (D9.c) y desde la Fase 4 la falla
+    // en campo llega al expediente (D11.b): ninguno es estructural.
+    expect(medicion.desconexiones.flatMap((d) => d.indicadores).filter((i) => i.estructural)).toEqual(
+      []
+    );
     expect(d11.casos).toBe(
       d11.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
     );

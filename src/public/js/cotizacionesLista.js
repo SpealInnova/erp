@@ -244,22 +244,6 @@
     });
   }
 
-  function seccionProyecto(proyectos) {
-    const bloque = seccion("Proyecto");
-    if (proyectos.length === 0) {
-      bloque.append(crear("p", "subtitulo", "Sin proyecto enlazado."));
-      return bloque;
-    }
-    const chips = crear("div", "chips-docs");
-    proyectos.forEach((p) => {
-      const enlace = crear("a", "chip-doc", p.codigo_pry);
-      enlace.href = `#/proyectos/${p.id}`;
-      chips.append(enlace);
-    });
-    bloque.append(chips);
-    return bloque;
-  }
-
   // alCambiar(): después de guardar, para actualizar la fila.
   async function detalleCotizacion(contenedor, { id, alCambiar }) {
     contenedor.replaceChildren(crear("p", "subtitulo", "Cargando…"));
@@ -317,7 +301,16 @@
     estado.prepend(crear("h4", "", "Estado"));
 
     const derecha = crear("div", "pdet-mitades");
-    derecha.append(estado, seccionProyecto(cotizacion.proyectos));
+    // Proyecto (Fase 4): una aceptada sin proyecto ofrece crearlo o ligarla.
+    const proyecto = ajustarPieza(
+      window.bloqueProyectoCotizacion(cotizacion, {
+        alCambiar: async () => {
+          await alCambiar();
+          if (contenedor.isConnected) await detalleCotizacion(contenedor, { id, alCambiar });
+        },
+      })
+    );
+    derecha.append(estado, proyecto);
     contenedor.replaceChildren(faltan, datos, derecha, ajustarPieza(versiones));
   }
 

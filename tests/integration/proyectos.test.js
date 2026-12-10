@@ -315,7 +315,15 @@ describirSiHayBD("CRUD de Proyectos (integración contra BD real)", () => {
         });
       expect(respuesta.status).toBe(201);
       expect(respuesta.body.proyecto.cotizacion_id).toBe(cotizacionAceptadaId);
+      // Fase 4: la cotización queda ligada al proyecto
+      const [[cotizacion]] = await pool.query("SELECT proyecto_id FROM cotizaciones WHERE id = ?", [
+        cotizacionAceptadaId,
+      ]);
+      expect(cotizacion.proyecto_id).toBe(respuesta.body.proyecto.id);
 
+      await pool.query("UPDATE cotizaciones SET proyecto_id = NULL WHERE id = ?", [
+        cotizacionAceptadaId,
+      ]);
       await pool.query("DELETE FROM proyectos WHERE id = ?", [respuesta.body.proyecto.id]);
     });
   });

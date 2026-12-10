@@ -44,7 +44,6 @@ const desde = (fase) => ORDEN_FASES.slice(ORDEN_FASES.indexOf(fase));
 const enFaseDesde = (estado, fase) => desde(fase).includes(estado);
 
 const codigos = (filas) => filas.map((f) => f.codigo);
-const cerca = (a, b) => Math.abs(Number(a) - Number(b)) <= Math.max(1, Math.abs(Number(b)) * 0.01);
 const contiene = (texto, parte) => normal(texto).includes(normal(parte));
 
 // Lo que tiene cada proyecto (lo usan D12 y D13; se consulta una vez).
@@ -53,7 +52,8 @@ async function hechosDeProyectos(leer, contexto) {
   const filas = await leer(
     `SELECT p.id, p.codigo_pry AS codigo, p.estado,
        (SELECT c.estado FROM cotizaciones c
-         WHERE c.id = p.cotizacion_id AND c.deleted_at IS NULL) AS cotizacion,
+         WHERE (c.id = p.cotizacion_id OR c.proyecto_id = p.id) AND c.deleted_at IS NULL
+         ORDER BY c.estado = 'aceptada' DESC, c.id LIMIT 1) AS cotizacion,
        (SELECT COUNT(*) FROM requisiciones r
          WHERE r.proyecto_id = p.id AND r.deleted_at IS NULL) AS requisiciones,
        (SELECT COUNT(*) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
@@ -124,34 +124,44 @@ const DESCONEXIONES = [
   {
     clave: "D1",
     titulo: "Cotización y proyecto",
+    // Fase 4: cada cotización es de un proyecto (cotizaciones.proyecto_id) y el presupuesto es
+    // la suma antes de IVA de las aceptadas (src/dominio/comercialEntrega.js).
     async medir(leer) {
       const sinProyecto = await leer(
         `SELECT c.numero_cotizacion AS codigo FROM cotizaciones c
-         WHERE c.deleted_at IS NULL AND c.estado = 'aceptada'
+         WHERE c.deleted_at IS NULL AND c.estado = 'aceptada' AND c.proyecto_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM proyectos p
                            WHERE p.cotizacion_id = c.id AND p.deleted_at IS NULL)`
       );
       const enMarcha = await leer(
-        `SELECT codigo_pry AS codigo, cotizacion_id, presupuesto_estimado
-         FROM proyectos WHERE deleted_at IS NULL AND estado IN (?)`,
+        `SELECT p.codigo_pry AS codigo, p.presupuesto_estimado,
+           EXISTS(SELECT 1 FROM cotizaciones c
+                  WHERE (c.proyecto_id = p.id OR c.id = p.cotizacion_id)
+                    AND c.deleted_at IS NULL AND c.estado = 'aceptada') AS con_cotizacion
+         FROM proyectos p WHERE p.deleted_at IS NULL AND p.estado IN (?)`,
         [desde(FASES.PLANEACION)]
       );
       const comparados = await leer(
         `SELECT p.codigo_pry AS codigo, p.presupuesto_estimado AS presupuesto,
-           SUM(i.cantidad * i.valor_unitario * (1 - i.descuento_porcentaje / 100)) AS subtotal,
-           SUM(i.cantidad * i.valor_unitario * (1 - i.descuento_porcentaje / 100)
-               * (1 + i.iva_porcentaje / 100)) AS total
+           SUM(i.cantidad * i.valor_unitario * (1 - i.descuento_porcentaje / 100)) AS subtotal
          FROM proyectos p
-         JOIN cotizaciones c ON c.id = p.cotizacion_id AND c.deleted_at IS NULL
+         JOIN cotizaciones c ON c.proyecto_id = p.id AND c.deleted_at IS NULL
+           AND c.estado = 'aceptada'
          JOIN cotizacion_items i ON i.cotizacion_id = c.id
-         WHERE p.deleted_at IS NULL AND p.presupuesto_estimado > 0
+         WHERE p.deleted_at IS NULL
          GROUP BY p.id, p.codigo_pry, p.presupuesto_estimado`
+      );
+      const compartidas = await leer(
+        `SELECT c.numero_cotizacion AS codigo FROM cotizaciones c
+         JOIN proyectos p ON p.cotizacion_id = c.id AND p.deleted_at IS NULL
+         WHERE c.deleted_at IS NULL
+         GROUP BY c.id, c.numero_cotizacion HAVING COUNT(*) > 1`
       );
       return [
         { texto: "Cotizaciones aceptadas sin proyecto", casos: codigos(sinProyecto) },
         {
-          texto: "Proyectos en marcha sin cotización ligada",
-          casos: codigos(enMarcha.filter((p) => !p.cotizacion_id)),
+          texto: "Proyectos en marcha sin cotización aceptada ligada",
+          casos: codigos(enMarcha.filter((p) => !Number(p.con_cotizacion))),
           total: enMarcha.length,
         },
         {
@@ -160,13 +170,17 @@ const DESCONEXIONES = [
           total: enMarcha.length,
         },
         {
-          texto: "Presupuesto distinto del valor cotizado (con y sin IVA)",
+          texto: "Presupuesto distinto de la suma de las cotizaciones aceptadas (antes de IVA)",
           casos: codigos(
             comparados.filter(
-              (f) => !cerca(f.presupuesto, f.subtotal) && !cerca(f.presupuesto, f.total)
+              (f) => Math.abs(Number(f.presupuesto || 0) - Number(f.subtotal)) >= 1
             )
           ),
           total: comparados.length,
+        },
+        {
+          texto: "Cotizaciones de origen de varios proyectos (por revisar)",
+          casos: codigos(compartidas),
         },
       ];
     },
@@ -180,7 +194,8 @@ const DESCONEXIONES = [
            GROUP_CONCAT(i.descripcion SEPARATOR ' | ') AS cotizado
          FROM expedientes_diseno e
          JOIN proyectos p ON p.id = e.proyecto_id AND p.deleted_at IS NULL
-         JOIN cotizaciones c ON c.id = p.cotizacion_id AND c.deleted_at IS NULL
+         JOIN cotizaciones c ON (c.proyecto_id = p.id OR c.id = p.cotizacion_id)
+           AND c.deleted_at IS NULL
          JOIN cotizacion_items i ON i.cotizacion_id = c.id
          WHERE e.deleted_at IS NULL
          GROUP BY e.id, e.codigo_expediente, e.producto_nombre`
@@ -540,11 +555,11 @@ const DESCONEXIONES = [
   {
     clave: "D10",
     titulo: "Entrega y registro de equipos",
+    // Fase 4: cada ítem es un equipo del registro o un ítem no serializado; el acta de cierre
+    // exige el acta de entrega. Lo que quede aquí son datos anteriores por revisar.
     async medir(leer) {
       const items = await leer(
-        `SELECT a.numero_acta AS codigo, ai.numero_serie,
-           EXISTS(SELECT 1 FROM equipos q
-                  WHERE q.numero_serie = ai.numero_serie AND q.deleted_at IS NULL) AS registrado
+        `SELECT a.numero_acta AS codigo, ai.numero_serie, ai.equipo_id, ai.no_serializado
          FROM acta_entrega_items ai
          JOIN actas_entrega_equipos a ON a.id = ai.acta_id AND a.deleted_at IS NULL`
       );
@@ -552,16 +567,17 @@ const DESCONEXIONES = [
         `SELECT numero_acta AS codigo FROM actas_cierre_satisfaccion
          WHERE deleted_at IS NULL AND acta_entrega_id IS NULL`
       );
+      const sinDefinir = items.filter((i) => !i.equipo_id && i.no_serializado === null);
       const conSerial = items.filter((i) => normal(i.numero_serie));
       return [
         {
-          texto: "Ítems entregados con un serial que no está en el registro de equipos",
-          casos: codigos(conSerial.filter((i) => !i.registrado)),
+          texto: "Ítems entregados con un serial que no está ligado al registro ni marcado no serializado",
+          casos: codigos(sinDefinir.filter((i) => normal(i.numero_serie))),
           total: conSerial.length,
         },
         {
-          texto: "Ítems entregados sin serial (accesorio o dato faltante: no se distingue)",
-          casos: codigos(items.filter((i) => !normal(i.numero_serie))),
+          texto: "Ítems entregados sin serial ni marca de no serializado (por revisar)",
+          casos: codigos(sinDefinir.filter((i) => !normal(i.numero_serie))),
           total: items.length,
         },
         { texto: "Actas de cierre sin acta de entrega", casos: codigos(cierres) },
@@ -571,14 +587,18 @@ const DESCONEXIONES = [
   {
     clave: "D11",
     titulo: "Servicio técnico y diseño",
+    // Fase 4: la falla que afecta el diseño crea un cambio propuesto en el expediente del modelo.
     async medir(leer) {
       const reportes = await leer(
-        `SELECT r.numero_reporte AS codigo, r.proyecto_id, r.hallazgos,
-                q.proyecto_id AS proyecto_equipo, q.expediente_id
+        `SELECT r.numero_reporte AS codigo, r.proyecto_id, r.hallazgos, r.afecta_diseno,
+                q.proyecto_id AS proyecto_equipo, q.expediente_id,
+                EXISTS(SELECT 1 FROM cambios_diseno cd
+                       WHERE cd.reporte_servicio_id = r.id AND cd.deleted_at IS NULL) AS con_cambio
          FROM reportes_servicio_tecnico r
          LEFT JOIN equipos q ON q.numero_serie = r.equipo_numero_serie AND q.deleted_at IS NULL
          WHERE r.deleted_at IS NULL`
       );
+      const conHallazgos = reportes.filter((r) => r.expediente_id && normal(r.hallazgos));
       return [
         {
           texto: "Reportes en un proyecto distinto al del equipo",
@@ -588,10 +608,14 @@ const DESCONEXIONES = [
           total: reportes.length,
         },
         {
-          texto: "Hallazgos de campo que no llegan al expediente del modelo",
-          casos: codigos(reportes.filter((r) => r.expediente_id && normal(r.hallazgos))),
-          total: reportes.length,
-          estructural: true,
+          texto:
+            "Hallazgos de campo sin decidir si afectan el diseño, o marcados sin su cambio en el expediente",
+          casos: codigos(
+            conHallazgos.filter(
+              (r) => r.afecta_diseno === null || (Number(r.afecta_diseno) && !Number(r.con_cambio))
+            )
+          ),
+          total: conHallazgos.length,
         },
       ];
     },

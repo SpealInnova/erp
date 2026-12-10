@@ -63,8 +63,9 @@ vacía en cada corrida). Llevan conteos y códigos
   - cuántas veces se escribe o se elige el mismo dato: producto, seriales, materiales, cantidades,
     cliente y proyecto;
   - lo que hoy no se puede registrar.
-- **Desconexiones provocadas:** el escenario provoca seis a propósito (D1.a, D2.c, D3.c, D4.c, D6.b
-  y D10.a). Si el auditor no encuentra alguna, el script sale con código 1.
+- **Desconexiones provocadas:** el escenario provoca cuatro a propósito (D2.c, D3.c, D4.c y D6.b;
+  hasta la 3b también D1.a y D10.a, que la Fase 4 ya no deja hacer). Si el auditor no encuentra
+  alguna, el script sale con código 1.
 - **Acciones prevenidas (desde la 2b):** el escenario intenta tres cosas que antes se podían y
   comprueba que el ERP las rechaza: OC sin enlace a la requisición (antes D4.a, 400), OC que pasa
   lo pedido (D4.c, 409) y recibir una OC sin aprobar (D5.a, 409). Si alguna no se rechaza, o el
@@ -72,7 +73,8 @@ vacía en cada corrida). Llevan conteos y códigos
   tres más: una requisición que pasa la BOM (409), cambiar la BOM liberada sin cambio de diseño
   (409) y un material fuera de la BOM sin motivo (400). Desde la 3a, tres más: otro expediente del
   mismo modelo (409), un equipo más de los que lleva el proyecto (409) y pasar a Logística sin la
-  FAT del equipo (409).
+  FAT del equipo (409). Desde la 3b, cuatro más (ver la Fase 3b). Desde la 4, dos más: un serial
+  mal digitado en el acta de entrega (409) y un acta de cierre sin acta de entrega (400).
 - **Modelo reutilizado (desde la 3a):** al final, un segundo proyecto lleva el mismo modelo con 2
   equipos, sin rediseñarlo. El informe compara los campos que digita con los del expediente
   completo del primero.
@@ -87,7 +89,7 @@ cuentan todos los registros y no suman al total de casos.
 
 | Clave | Indicadores |
 |---|---|
-| D1 Cotización y proyecto | a. Aceptadas sin proyecto · b. En marcha sin cotización · c. En marcha sin presupuesto · d. Presupuesto distinto del valor cotizado, con y sin IVA |
+| D1 Cotización y proyecto | a. Aceptadas sin proyecto · b. En marcha sin cotización aceptada ligada · c. En marcha sin presupuesto · d. Presupuesto distinto de la suma de las aceptadas, antes de IVA (hasta la 4: del valor cotizado, con y sin IVA) · e. Cotización de origen de varios proyectos, por revisar |
 | D2 Producto en texto libre | a. Producto del expediente que no está en la cotización · b. Equipo entregado que no nombra el producto · c. Requisiciones y OC con líneas sin código (sin contar servicios) |
 | D3 BOM y requisiciones | a. Requisición sin expediente liberado · b. Requisición creada antes de liberar · c. Requisición de proyecto con materiales fuera de la BOM, con o sin motivo (estructural hasta la 2b) · d. Proyecto en Producción o después con líneas de la BOM por pedir |
 | D4 Requisición, OC y recepción | a. OC con líneas sin enlace a su requisición (sin contar cargos adicionales) · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. OC aprobada hace más de 30 días con líneas por recibir |
@@ -96,8 +98,8 @@ cuentan todos los registros y no suman al total de casos.
 | D7 Verificaciones | a. Verificación por revisar, sin un requisito de la lista (hasta la 3b: que no coincide por nombre) |
 | D8 Versión del diseño | a. Requisición con materiales de una versión anterior · b. Equipo fabricado con una versión anterior (hasta la 3b: cambio aprobado después de comprar o de entregar) |
 | D9 Transferencias | a. Sin área receptora · b. Área en texto anterior, por revisar (hasta la 3b: escrita de varias formas) · c. Sin confirmación de recibido (estructural hasta la 3b) |
-| D10 Entrega y equipos | a. Serial entregado que no está en el registro · b. Ítem entregado sin serial · c. Acta de cierre sin acta de entrega |
-| D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. [E] Hallazgos que no llegan al expediente |
+| D10 Entrega y equipos | a. Ítem con serial sin equipo del registro ni marca de no serializado · b. Ítem sin serial ni marca · c. Acta de cierre sin acta de entrega (desde la 4 solo los datos anteriores) |
+| D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. Hallazgos de un equipo con expediente sin decidir si afectan el diseño, o marcados sin su cambio (estructural hasta la 3b) |
 | D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin los expedientes de sus modelos liberados · Producción sin OC aprobada · Calidad/FAT sin todos los equipos registrados con su serial · Logística sin FAT conforme de cada equipo (hasta la 3a: validación conforme del expediente) · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
 | D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. "Recibir materiales" completada sin recepción en el almacén (estructural hasta la 2b) |
 | D14 Personas | a. Filas en el "equipo del proyecto" (oculto) · b. Tareas sin proyecto · c. Actividades de la fase actual sin responsable ni responsable de etapa |
@@ -384,8 +386,66 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     escriben;
   - revisión de sitio en local: 62 de 62 pantallas OK.
 
+## Fase 4: comercial, entrega y servicio (2026-12-10)
+
+- **Cotizaciones del proyecto** (decisiones del usuario del 2026-12-10; reglas en
+  `src/dominio/comercialEntrega.js`):
+  - cada cotización es de un solo proyecto y un proyecto puede tener varias: la de origen y las
+    adicionales. La adicional se crea desde la ficha ("Nueva cotización adicional") o se liga una
+    aceptada del mismo cliente ("Ligar cotización"); la de origen no se quita;
+  - una aceptada sin proyecto muestra "Crear proyecto" (cliente, nombre y presupuesto salen de
+    ella) o "Ligar a un proyecto del cliente".
+- **Presupuesto automático:** la suma, antes de IVA, de las cotizaciones aceptadas del proyecto. Se
+  recalcula al ligar, aceptar, versionar o quitar una cotización y no se edita a mano (400). Sin
+  cotizaciones sigue siendo manual. Un presupuesto anterior que no cuadra queda "por revisar", con
+  el botón "Usar el valor de las cotizaciones".
+- **Acta de entrega:** cada ítem es un equipo del registro del proyecto (se elige; descripción,
+  marca, modelo y serial salen del equipo) o un ítem "No serializado". Un serial que no está en el
+  registro da 409. El acta de cierre exige el acta de entrega; si el proyecto tiene una, se elige
+  sola.
+- **Falla en campo:** la casilla "La falla afecta el diseño del modelo" (solo si el equipo tiene
+  expediente) crea un cambio propuesto en el expediente, con los hallazgos y el motivo. El reporte
+  enlaza el cambio y el cambio dice de qué reporte viene. I+D lo decide como cualquier cambio.
+- **Migraciones 095 a 102.** 096, 098, 099 y 102 son solo datos y se pueden repetir; lo que no se
+  puede decidir solo queda por revisar (`docs/prechequeo-produccion.sql`, secciones 4 a 9, lo lista
+  antes de desplegar):
+  - 096: la cotización de origen queda ligada a su proyecto si es origen de uno solo;
+  - 098: el ítem del acta se liga al equipo con su serial, si es del mismo cliente;
+  - 099: el acta de cierre toma el acta de entrega cuando el proyecto tiene una sola;
+  - 102: el presupuesto vacío se llena con la suma de las aceptadas. Uno cargado no se toca.
+- **Auditor:** D1, D10 y D11 cambian de indicadores (tabla de arriba). D1.e es nuevo. D11.b deja de
+  ser estructural: ya no quedan indicadores estructurales.
+- **Medición (2026-12-10, `erp_eval`):**
+  - después de las migraciones y el escenario: D1.b, D1.c, D1.d y D1.e en 0 de 158 proyectos;
+    D10.b y D10.c en 0. Quedan por revisar los datos anteriores que las corridas pasadas
+    provocaron a propósito: D1.a 157 cotizaciones adicionales sin proyecto, D10.a 156 ítems con
+    el serial mal digitado y D11.b 156 reportes con hallazgos sin decidir;
+  - escenario: 4 provocadas (D1.a y D10.a ya no se pueden provocar) y se rechazan las 15
+    prevenidas (2 nuevas: serial mal digitado en el acta, 409, y acta de cierre sin acta de
+    entrega, 400). El presupuesto sale solo: 170.000.000 antes de IVA, igual a la suma de las 2
+    cotizaciones. La falla crea el cambio N° 2, pendiente. 71 peticiones, 208 campos digitados y
+    113 elegidos (antes 71, 215 y 107): el acta elige los equipos en lugar de digitar su serial,
+    marca y modelo. El serial de la planta se digita 2 veces (equipo y reporte);
+  - auditor después del escenario y 50 proyectos más: D1.a, D10.a y D11.b siguen en 157, 156 y
+    156 (ningún caso nuevo); lo demás de D1, D10 y D11 en 0 de 208 proyectos;
+  - volumen: 50 proyectos y 3.550 peticiones en 52,5 s;
+  - rendimiento (p50): `/proyectos` 25 ms, `/cotizaciones` 4 ms, `/actas-entrega-equipos` 4 ms,
+    `/reportes-servicio-tecnico` 5 ms. Los tableros siguen creciendo con los datos (general 125
+    ms, gerencial 171 ms, tiempos 118 ms) sin cambios de código;
+  - datos ficticios: `--borrar` y cargar funcionan (proyectos sin cotización, con presupuesto
+    manual);
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
 ## Pruebas
 
+- `tests/unit/comercialEntrega.test.js`, `tests/integration/comercialEntrega.test.js`,
+  `tests/integration/migracionComercialEntrega.test.js` y `tests/e2e/comercial-entrega.spec.js`: la
+  Fase 4 (presupuesto antes de IVA que se recalcula al ligar, aceptar, versionar y quitar, y 400 al
+  editarlo a mano; cotización de otro proyecto o cliente 409 y origen protegido; ítems del acta con
+  equipo o no serializados, serial desconocido y equipo de otro proyecto 409; cierre sin acta de
+  entrega 400; falla en campo que crea un solo cambio y no se desmarca; migraciones acotadas y
+  repetibles; y en la pantalla "Crear proyecto", la cotización adicional, el acta y el cambio en el
+  expediente).
 - `tests/unit/trazabilidadDiseno.test.js`, `tests/integration/cambiosDiseno.test.js`,
   `tests/integration/migracionTrazabilidad.test.js` y `tests/e2e/trazabilidad-diseno.spec.js`: la
   Fase 3b (versión que sube una vez y dos aprobaciones a la vez, lo que quedó con la versión

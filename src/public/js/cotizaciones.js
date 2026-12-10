@@ -2,7 +2,7 @@
    alerta, api, bloqueModoVersion, boton, botonCancelar, confirmarCreacion, construirCampo,
    contenido, encabezado, guardarDocumento, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, nombreClienteDe, notaSinPermisoEstado, obtenerClientes,
-   obtenerUsuarios, opcionesSegunPermiso, puede, renderPanelVersiones */
+   obtenerProyectos, obtenerUsuarios, opcionesSegunPermiso, puede, renderPanelVersiones */
 /* exported
    bloqueEstadoCotizacion, formularioCotizacion, tipoPillCotizacion, vistaCotizacionForm,
    vistaCotizaciones */
@@ -133,8 +133,17 @@ function construirFilaItem(item, editable, onCambio, onEliminar) {
 // Formulario de la cotización (nueva, ficha, nueva versión y fila expandida de la lista).
 // Devuelve [mensaje, form]; alGuardar() se llama cuando el servidor la guardó.
 // opciones.modoVersion: corrige la cotización como nueva versión, en cualquier estado.
+// proyectos: activos, para la cotización adicional de un proyecto (Fase 4: queda ligada a él y,
+// aceptada, suma a su presupuesto).
 function formularioCotizacion(opciones) {
-  const { cotizacion = null, modoVersion = false, clientes, usuarios, alGuardar } = opciones;
+  const {
+    cotizacion = null,
+    modoVersion = false,
+    clientes,
+    usuarios,
+    proyectos = [],
+    alGuardar,
+  } = opciones;
   const id = cotizacion?.id;
   const editable = modoVersion || !id || cotizacion.estado === "borrador";
   const opcionesClientes = clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social }));
@@ -178,6 +187,18 @@ function formularioCotizacion(opciones) {
           opciones: opcionesUsuarios,
         },
         { nombre: "fecha_validez", etiqueta: "Fecha de validez", tipo: "date" },
+        {
+          nombre: "proyecto_id",
+          etiqueta: "Proyecto (cotización adicional)",
+          tipo: "select",
+          opciones: [
+            { valor: "", texto: "Ninguno: el proyecto se crea al aceptarla" },
+            ...proyectos.map((p) => ({
+              valor: String(p.id),
+              texto: `${p.codigo_pry} — ${p.nombre_proyecto}`,
+            })),
+          ],
+        },
       ];
 
   camposCabecera.forEach((config) => {
@@ -194,6 +215,16 @@ function formularioCotizacion(opciones) {
     }
     grid.append(construirCampo(config, valor));
   });
+
+  // La cotización adicional es del cliente del proyecto.
+  if (!id) {
+    grid.querySelector("#proyecto_id")?.addEventListener("change", (evento) => {
+      const proyecto = proyectos.find((p) => String(p.id) === evento.target.value);
+      const cliente = grid.querySelector("#cliente_id");
+      if (proyecto) cliente.value = String(proyecto.cliente_id);
+      cliente.disabled = Boolean(proyecto);
+    });
+  }
 
   if (!editable) {
     const avisoSoloLectura = document.createElement("p");
@@ -428,7 +459,11 @@ async function vistaCotizacionForm(id, opciones = {}) {
   marcarMenu("cotizaciones");
   mostrarCargando();
 
-  const [clientes, usuarios] = await Promise.all([obtenerClientes(), obtenerUsuarios()]);
+  const [clientes, usuarios, proyectos] = await Promise.all([
+    obtenerClientes(),
+    obtenerUsuarios(),
+    id ? [] : obtenerProyectos(),
+  ]);
   let cotizacion = null;
   if (id) {
     const r = await api("GET", `/cotizaciones/${id}`);
@@ -468,6 +503,7 @@ async function vistaCotizacionForm(id, opciones = {}) {
     modoVersion,
     clientes,
     usuarios,
+    proyectos,
     alGuardar: () => {
       if (id && !modoVersion) return vistaCotizacionForm(id);
       window.location.hash = id ? `#/cotizaciones/${id}` : "#/cotizaciones";
@@ -478,8 +514,13 @@ async function vistaCotizacionForm(id, opciones = {}) {
   if (id) contenido.append(window.faltantesDeCotizacion(cotizacion, form, { modoVersion }));
   contenido.append(tarjeta);
   if (!id || modoVersion) return;
+  const proyecto = window.bloqueProyectoCotizacion(cotizacion, {
+    alCambiar: () => vistaCotizacionForm(id),
+  });
+  proyecto.style.marginTop = "24px";
   tarjeta.append(
     bloqueEstadoCotizacion(cotizacion, { alCambiar: () => vistaCotizacionForm(id) }),
+    proyecto,
     await renderPanelVersiones("cotizaciones", id)
   );
 }

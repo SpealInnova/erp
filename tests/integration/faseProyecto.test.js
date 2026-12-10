@@ -98,8 +98,8 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
     await pool.query("DELETE FROM requisiciones WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM proyecto_modelos WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM expedientes_diseno WHERE proyecto_id = ?", [ids.proyecto]);
-    await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM cotizaciones WHERE id = ?", [ids.cotizacion]);
+    await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
     await pool.query("DELETE FROM usuarios WHERE id IN (?)", [personas]);
     await pool.end();
@@ -156,7 +156,8 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
       seMarcaSola: false,
     });
     expect(porNombre("Revisar cotización / OC / contrato").destino).toMatchObject({
-      enlace: `#/proyectos/${ids.proyecto}?pestana=datos&resaltar=cotizacion_id`,
+      texto: "Ir a Cotizaciones del proyecto",
+      enlace: `#/proyectos/${ids.proyecto}?pestana=datos&resaltar=cotizaciones`,
       seMarcaSola: true,
     });
     expect(porNombre("Programar reunión de apertura").destino).toBeNull();

@@ -18,11 +18,9 @@ const entorno = require("./evaluacion/entorno");
 const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 
 // Lo que hoy no se puede registrar en el ERP (se anota, no se inventa un atajo).
-const NO_SOPORTADO = [
-  "Ligar la cotización adicional al proyecto (el proyecto admite una sola cotización).",
-  "Elegir los equipos del acta de entrega desde el registro de equipos: el serial se digita.",
-  "Llevar el hallazgo del reporte de servicio al expediente como cambio de diseño.",
-];
+// Desde la Fase 4 todo el recorrido se registra en el ERP: la cotización adicional se liga al
+// proyecto, el acta elige los equipos del registro y la falla en campo llega al expediente.
+const NO_SOPORTADO = [];
 
 function argumento(nombre) {
   const i = process.argv.indexOf(nombre);
@@ -59,11 +57,11 @@ async function recorrer(api, s, evidencia) {
     )
   ).principal;
 
-  async function cotizacionAceptada(items, paso) {
+  async function cotizacionAceptada(items, paso, extra = {}) {
     const cot = (
       await api.post(
         "/cotizaciones",
-        { cliente_id: cliente.id, asesor_comercial_id: yo, fecha_validez: hoy(), items },
+        { cliente_id: cliente.id, asesor_comercial_id: yo, fecha_validez: hoy(), items, ...extra },
         paso
       )
     ).principal;
@@ -79,13 +77,8 @@ async function recorrer(api, s, evidencia) {
     ],
     "Cotización principal"
   );
-  const adicional = await cotizacionAceptada(
-    [{ descripcion: "Kit de repuestos para 2 años", cantidad: 1, valor_unitario: 8000000 }],
-    "Cotización adicional"
-  );
-  codigos.cotizaciones = [principal.numero_cotizacion, adicional.numero_cotizacion];
 
-  // 2. Proyecto ligado a la principal
+  // 2. Proyecto ligado a la principal; el presupuesto sale de la cotización (Fase 4)
   const proyecto = (
     await api.post(
       "/proyectos",
@@ -95,12 +88,19 @@ async function recorrer(api, s, evidencia) {
         nombre_proyecto: `Planta de oxígeno ${s}`,
         linea_negocio: "Gases medicinales",
         cotizacion_id: principal.id,
-        presupuesto_estimado: 162000000,
       },
       "Proyecto"
     )
   ).principal;
   codigos.proyecto = proyecto.codigo_pry;
+  // La cotización adicional se crea desde el proyecto y, aceptada, suma al presupuesto.
+  const adicional = await cotizacionAceptada(
+    [{ descripcion: "Kit de repuestos para 2 años", cantidad: 1, valor_unitario: 8000000 }],
+    "Cotización adicional",
+    { proyecto_id: proyecto.id }
+  );
+  codigos.cotizaciones = [principal.numero_cotizacion, adicional.numero_cotizacion];
+  codigos.presupuesto = (await api.get(`/proyectos/${proyecto.id}/cotizaciones`)).datos.presupuesto;
   const fase = (estado) =>
     api.patch(`/proyectos/${proyecto.id}/estado`, { estado }, `Fase: ${estado}`);
   await fase("planeacion");
@@ -629,47 +629,57 @@ async function recorrer(api, s, evidencia) {
   );
   await fase("logistica");
 
-  // 5. Segundo equipo (sin expediente, D6.b) y acta de entrega con un serial mal digitado (D10.a)
-  await api.post(
-    "/equipos",
+  // 5. Segundo equipo (sin expediente, D6.b) y acta de entrega con los equipos del registro
+  const analizador = (
+    await api.post(
+      "/equipos",
+      {
+        numero_serie: SERIAL_ANALIZADOR,
+        cliente_id: cliente.id,
+        proyecto_id: proyecto.id,
+        descripcion: "Analizador de oxígeno",
+        marca: "SPEAL",
+        modelo: "ANZ-1",
+      },
+      "Equipo adicional"
+    )
+  ).principal;
+  const cabeceraActa = {
+    proyecto_id: proyecto.id,
+    cliente_id: cliente.id,
+    numero_contrato_oc: `OC-CLIENTE-${s}`,
+    objeto: "Entrega de planta PSA y analizador",
+    lugar_entrega: "Sede ficticia",
+    receptor_nombre: "Receptor Ficticio",
+    receptor_identificacion: "1000000000",
+    receptor_cargo: "Jefe de mantenimiento",
+    fecha_elaboracion: hoy(),
+  };
+  // Fase 4: el serial mal digitado ya no pasa (antes era D10.a).
+  await intento(
+    "Acta de entrega con un serial mal digitado",
+    "D10.a",
+    "/actas-entrega-equipos",
     {
-      numero_serie: SERIAL_ANALIZADOR,
-      cliente_id: cliente.id,
-      proyecto_id: proyecto.id,
-      descripcion: "Analizador de oxígeno",
-      marca: "SPEAL",
-      modelo: "ANZ-1",
+      ...cabeceraActa,
+      items: [
+        { numero_serie: SERIAL_ANALIZADOR.replace(/-02$/, "-O2"), cantidad: 1, cumple: "si" },
+      ],
     },
-    "Equipo adicional"
+    409
   );
   const acta = (
     await api.post(
       "/actas-entrega-equipos",
       {
-        proyecto_id: proyecto.id,
-        cliente_id: cliente.id,
-        numero_contrato_oc: `OC-CLIENTE-${s}`,
-        objeto: "Entrega de planta PSA y analizador",
-        lugar_entrega: "Sede ficticia",
-        receptor_nombre: "Receptor Ficticio",
-        receptor_identificacion: "1000000000",
-        receptor_cargo: "Jefe de mantenimiento",
-        fecha_elaboracion: hoy(),
+        ...cabeceraActa,
         items: [
+          { equipo_id: equipoPlanta.id, cantidad: 1, cumple: "si" },
+          { equipo_id: analizador.id, cantidad: 1, cumple: "si" },
           {
-            descripcion_equipo: PRODUCTO,
+            no_serializado: true,
+            descripcion_equipo: "Kit de repuestos para 2 años",
             cantidad: 1,
-            marca: "SPEAL",
-            modelo: MODELO,
-            numero_serie: SERIAL_PLANTA,
-            cumple: "si",
-          },
-          {
-            descripcion_equipo: "Analizador de oxígeno",
-            cantidad: 1,
-            marca: "SPEAL",
-            modelo: "ANZ-1",
-            numero_serie: SERIAL_ANALIZADOR.replace(/-02$/, "-O2"),
             cumple: "si",
           },
         ],
@@ -709,28 +719,38 @@ async function recorrer(api, s, evidencia) {
         motivo: "Baja pureza de oxígeno",
         hallazgos: "La válvula solenoide V-3 no conmuta; pureza medida 88 %",
         recomendaciones: "Cambiar la válvula y revisar el diseño del manifold",
+        // Fase 4: la falla llega al expediente del modelo como cambio propuesto.
+        afecta_diseno: true,
         fecha_servicio: hoy(),
       },
       "Reporte de servicio"
     )
   ).principal;
   codigos.reporte = reporte.numero_reporte;
+  codigos.cambioFalla = reporte.cambio_diseno;
+  const cabeceraCierre = {
+    proyecto_id: proyecto.id,
+    cliente_id: cliente.id,
+    tipo_entrega: "venta",
+    tipo_documento_referencia: "orden_compra",
+    numero_documento_referencia: `OC-CLIENTE-${s}`,
+    objeto: "Cierre del proyecto de la planta PSA",
+    receptor_cliente_nombre: "Receptor Ficticio",
+    receptor_cliente_cargo: "Jefe de mantenimiento",
+    fecha_elaboracion: hoy(),
+    items: [{ elemento: PRODUCTO, cantidad: 1, cumple: "si" }],
+  };
+  await intento(
+    "Acta de cierre sin acta de entrega",
+    "D10.c",
+    "/actas-cierre-satisfaccion",
+    cabeceraCierre,
+    400
+  );
   const cierre = (
     await api.post(
       "/actas-cierre-satisfaccion",
-      {
-        proyecto_id: proyecto.id,
-        cliente_id: cliente.id,
-        acta_entrega_id: acta.id,
-        tipo_entrega: "venta",
-        tipo_documento_referencia: "orden_compra",
-        numero_documento_referencia: `OC-CLIENTE-${s}`,
-        objeto: "Cierre del proyecto de la planta PSA",
-        receptor_cliente_nombre: "Receptor Ficticio",
-        receptor_cliente_cargo: "Jefe de mantenimiento",
-        fecha_elaboracion: hoy(),
-        items: [{ elemento: PRODUCTO, cantidad: 1, cumple: "si" }],
-      },
+      { ...cabeceraCierre, acta_entrega_id: acta.id },
       "Acta de cierre"
     )
   ).principal;
@@ -781,13 +801,12 @@ async function recorrer(api, s, evidencia) {
 // Desconexiones provocadas a propósito: [indicador, de qué código]. Desde la 2b, D4.a (OC sin
 // enlace) y D5.a (costo con OC sin aprobar) ya no se pueden provocar: el escenario comprueba que
 // el ERP las rechaza (codigos.prevenidas).
+// Desde la Fase 4, D1.a (cotización adicional suelta) y D10.a (serial mal digitado) tampoco.
 const ESPERADAS = [
-  ["D1.a", (c) => c.cotizaciones[1]],
   ["D2.c", (c) => c.requisiciones[0]],
   ["D3.c", (c) => c.requisiciones[0]],
   ["D4.c", (c) => c.requisiciones[0]],
   ["D6.b", (c) => c.seriales[1]],
-  ["D10.a", (c) => c.actaEntrega],
 ];
 
 const pesos = (valor) =>
@@ -938,6 +957,7 @@ async function principal() {
     )
   );
   console.log("\nNo se puede registrar hoy:");
+  if (!NO_SOPORTADO.length) console.log("  (nada)");
   NO_SOPORTADO.forEach((n) => console.log(`  - ${n}`));
   console.log("\nDesconexiones provocadas a propósito:");
   esperadas.forEach((e) =>
@@ -973,7 +993,16 @@ async function principal() {
   console.log(
     `Cambio aprobado antes de comprar: el diseño pasó a v${version.del_cambio}; quedaron con la versión anterior ${version.con_version_anterior} requisiciones o equipos`
   );
-  console.log("\nPrevenidas desde la 2b, la 2c, la 3a y la 3b (el ERP las rechaza):");
+  const presupuesto = c.presupuesto;
+  const presupuestoOk = presupuesto.automatico && presupuesto.actual === 170000000;
+  console.log(
+    `Presupuesto de las cotizaciones aceptadas (origen + adicional), antes de IVA: ${pesos(presupuesto.actual)} ${presupuestoOk ? "✓" : "✗ (se esperaba $170.000.000,00)"}`
+  );
+  const falla = c.cambioFalla;
+  console.log(
+    `Falla en campo del reporte ${c.reporte}: ${falla ? `${falla.codigo_expediente}, cambio N° ${falla.numero} (${falla.estado}) ✓` : "no llegó al expediente ✗"}`
+  );
+  console.log("\nPrevenidas desde la 2b, la 2c, la 3a, la 3b y la 4 (el ERP las rechaza):");
   c.prevenidas.forEach((p) =>
     console.log(
       `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`
@@ -988,7 +1017,13 @@ async function principal() {
   );
   fs.writeFileSync(archivo, JSON.stringify(informe, null, 2));
   console.log(`\nGuardado en ${path.relative(process.cwd(), archivo)}`);
-  if (esperadas.some((e) => !e.encontrada) || c.prevenidas.some((p) => !p.ok) || !cuadra) {
+  if (
+    esperadas.some((e) => !e.encontrada) ||
+    c.prevenidas.some((p) => !p.ok) ||
+    !cuadra ||
+    !presupuestoOk ||
+    !falla
+  ) {
     process.exitCode = 1;
   }
 }

@@ -68,6 +68,29 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     cualquiera con sesión, una vez (409); quedan `recibido_por` y `recibido_en`.
   - Aprobar con restricciones exige `restricciones_liberacion` (400). Las listas llegan en
     `catalogos` del expediente y en `GET /expedientes-diseno/catalogos`.
+- Comercial, entrega y servicio (Fase 4, decisiones del 2026-12-10): `src/dominio/comercialEntrega.js`
+  es la única fuente de las reglas.
+  - Cotizaciones del proyecto (`cotizaciones.proyecto_id`): cada cotización es de un solo proyecto y
+    un proyecto puede tener varias; `proyectos.cotizacion_id` sigue marcando la de origen. Solo se
+    liga una aceptada del mismo cliente a un proyecto activo (409 si es de otro proyecto o de otro
+    cliente); la de origen no se quita. Rutas `/proyectos/:id/cotizaciones` (`src/servicios/
+    proyectoCotizaciones.js`): GET, POST (ligar), DELETE `/:cotizacionId` (quitar) y POST
+    `/presupuesto` ("Usar el valor de las cotizaciones"); las usa cualquiera con sesión, igual que
+    editar el proyecto. Crear una cotización con `proyecto_id` es la cotización adicional.
+  - Presupuesto automático: la suma, antes de IVA, de las cotizaciones aceptadas ligadas. Se
+    recalcula al ligar, aceptar, versionar o quitar una cotización (`recalcularPresupuesto`). Con
+    cotizaciones aceptadas, enviar otro `presupuesto_estimado` da 400; sin ellas sigue siendo
+    manual. `GET /proyectos/:id` devuelve `presupuesto_automatico`. Un presupuesto anterior que no
+    cuadra no se toca: queda por revisar.
+  - Acta de entrega: cada ítem es un equipo del registro del proyecto (`equipo_id`, o su serial; la
+    descripción, la marca, el modelo, el serial y el expediente salen del equipo) o un ítem
+    `no_serializado` con su descripción. Serial desconocido, equipo de otro proyecto o equipo
+    repetido: 409. Un ítem sin equipo y con `no_serializado` NULL es anterior y queda por revisar.
+  - Acta de cierre: `acta_entrega_id` obligatorio al crear (400).
+  - Falla en campo: `reportes_servicio_tecnico.afecta_diseno` (NULL = sin decidir). Con `true` se
+    valida antes de guardar (equipo con expediente y hallazgos: 400; expediente rechazado: 409) y
+    se crea un cambio de diseño pendiente en el expediente (`cambios_diseno.reporte_servicio_id`),
+    uno por reporte. Con el cambio creado no se desmarca (400): se decide en el expediente.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -237,7 +260,16 @@ una copia de producción; nunca directo a `main`.
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,
   Registrar FAT y Evidencias de la FAT. "Diseñar un modelo nuevo" abre
   `#/expedientes-diseno/nuevo?proyecto=ID`.
-- "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `equiposAFabricar.js`):
+- Cotizaciones del proyecto (Fase 4, `cotizacionesProyecto.js`, carga después de
+  `equiposAFabricar.js`):
+  - `window.seccionCotizacionesProyecto`: sección de "Datos y versiones" de la ficha
+    (`data-destino="cotizaciones"`), con Ligar cotización, Nueva cotización adicional
+    (`#/cotizaciones/nuevo?proyecto=ID`), Quitar y "Usar el valor de las cotizaciones". Con
+    presupuesto automático, el campo de la ficha es de solo lectura.
+  - `window.bloqueProyectoCotizacion`: bloque "Proyecto" de la cotización. Una aceptada sin
+    proyecto ofrece "Crear proyecto" (`#/proyectos/nuevo?cotizacion=ID`: cliente, nombre y
+    presupuesto salen de ella) o "Ligar a un proyecto del cliente".
+- "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `cotizacionesProyecto.js`):
   `irADestino` guarda la actividad de origen en `sessionStorage` y navega al `enlace`; el enrutador
   llama `alLlegar` después de pintar. Con `?resaltar=` busca `[data-destino]`, un id de campo o un
   `name`, abre su pestaña o `<details>`, lo resalta (`.destino-resaltado`) y pinta el aviso

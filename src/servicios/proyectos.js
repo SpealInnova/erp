@@ -4,6 +4,9 @@ const { obtenerCosto } = require("../repositorios/costoProyecto");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio");
+const cotizacionItemsRepositorio = require("../repositorios/cotizacionItemsRepositorio");
+const proyectoCotizaciones = require("./proyectoCotizaciones");
+const { presupuestoDeCotizaciones } = require("../dominio/comercialEntrega");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
@@ -79,8 +82,20 @@ async function crearProyecto(pool, datos, usuarioId) {
   if (!responsable) {
     throw new ErrorResponsableInvalido();
   }
+  // Con cotización de origen (aceptada, del cliente y sin otro proyecto), el presupuesto sale
+  // de ella, antes de IVA (Fase 4, dominio/comercialEntrega.js).
+  let cotizacion = null;
+  let presupuesto = datos.presupuesto_estimado;
   if (datos.cotizacion_id) {
     await validarCotizacion(pool, datos.cotizacion_id, datos.cliente_id);
+    cotizacion = await proyectoCotizaciones.exigirLigable(pool, datos.cotizacion_id, {
+      id: null,
+      cliente_id: datos.cliente_id,
+      codigo_pry: "proyecto nuevo",
+    });
+    const items = await cotizacionItemsRepositorio.listarPorCotizacion(pool, cotizacion.id);
+    presupuesto = presupuestoDeCotizaciones([{ estado: cotizacion.estado, items }]);
+    proyectoCotizaciones.exigirPresupuestoNoManual(datos.presupuesto_estimado, true, presupuesto);
   }
 
   const id = await insertarConCodigoUnico(
@@ -89,10 +104,12 @@ async function crearProyecto(pool, datos, usuarioId) {
     (codigoPry) =>
       proyectosRepositorio.crear(pool, {
         ...datos,
+        presupuesto_estimado: presupuesto,
         codigo_pry: codigoPry,
         estado: ESTADOS.PROSPECTO,
       })
   );
+  if (cotizacion) await proyectoCotizaciones.fijarProyecto(pool, cotizacion, id, usuarioId);
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -128,7 +145,12 @@ async function obtenerProyectoConResumen(pool, id) {
   const proyecto = await obtenerProyecto(pool, id);
   // Costo antes de IVA (Fase 2b): comprometido, pagado, consumido de almacén,
   // compras directas y costo real (src/repositorios/costoProyecto.js).
-  return { ...proyecto, ...(await obtenerCosto(pool, id)) };
+  // presupuesto_automatico (Fase 4): con cotizaciones aceptadas no se edita a mano.
+  return {
+    ...proyecto,
+    ...(await obtenerCosto(pool, id)),
+    presupuesto_automatico: (await proyectoCotizaciones.presupuestoCalculado(pool, id)) !== null,
+  };
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
@@ -153,8 +175,24 @@ async function actualizarProyecto(pool, id, datos, usuarioId) {
       throw new ErrorResponsableInvalido();
     }
   }
+  let cotizacion = null;
   if (datos.cotizacion_id) {
     await validarCotizacion(pool, datos.cotizacion_id, anterior.cliente_id);
+    cotizacion = await proyectoCotizaciones.exigirLigable(pool, datos.cotizacion_id, anterior);
+  }
+  // Con cotizaciones aceptadas el presupuesto es automático (Fase 4): se recalcula abajo.
+  if (datos.presupuesto_estimado !== undefined) {
+    const automatico =
+      Boolean(cotizacion) || (await proyectoCotizaciones.presupuestoCalculado(pool, id)) !== null;
+    proyectoCotizaciones.exigirPresupuestoNoManual(
+      datos.presupuesto_estimado,
+      automatico,
+      anterior.presupuesto_estimado
+    );
+    if (automatico) {
+      datos = { ...datos };
+      delete datos.presupuesto_estimado;
+    }
   }
   if (datos.codigo_pry && datos.codigo_pry !== anterior.codigo_pry) {
     const existente = await proyectosRepositorio.buscarPorCodigoPry(pool, datos.codigo_pry);
@@ -181,9 +219,13 @@ async function actualizarProyecto(pool, id, datos, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizado,
   });
-  // Ligar la cotización aceptada completa "Revisar cotización / OC / contrato".
-  if (datos.cotizacion_id) {
+  // Ligar la cotización aceptada completa "Revisar cotización / OC / contrato" y fija el
+  // presupuesto en la suma de las cotizaciones (Fase 4).
+  if (cotizacion) {
+    await proyectoCotizaciones.fijarProyecto(pool, cotizacion, id, usuarioId);
+    await proyectoCotizaciones.recalcularPresupuesto(pool, id, usuarioId);
     await proyectoActividadesServicio.sincronizarConDocumentos(pool, id, usuarioId);
+    return proyectosRepositorio.obtenerPorId(pool, id);
   }
 
   return actualizado;

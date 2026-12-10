@@ -19,6 +19,7 @@ const PREFIJOS_FORMULARIO = {
   requisicion: "requisicion_id",
   tipo: "tipo_servicio",
   serie: "equipo_numero_serie",
+  cotizacion: "cotizacion_id",
 };
 
 function prefijarProyecto(consulta) {

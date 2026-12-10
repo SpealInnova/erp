@@ -114,6 +114,16 @@ const {
 } = require("../dominio/erroresActasEntrega");
 const { ErrorEnlaceInconsistente } = require("../dominio/erroresEnlaces");
 const {
+  ErrorCotizacionNoLigable,
+  ErrorCotizacionOrigen,
+  ErrorCotizacionNoEsDelProyecto,
+  ErrorPresupuestoAutomatico,
+  ErrorSerialDesconocido,
+  ErrorEquipoRepetidoEnActa,
+  ErrorFallaSinDatos,
+  ErrorFallaExpedienteRechazado,
+} = require("../dominio/erroresComercialEntrega");
+const {
   ErrorEliminacionBloqueada,
   ErrorTablaSinVersiones,
 } = require("../dominio/erroresVersiones");
@@ -356,6 +366,22 @@ function manejadorErrores(error, req, res, next) {
   }
 
   if (error instanceof ErrorEnlaceInconsistente) {
+    return res.status(400).json({ error: error.message });
+  }
+  // Comercial, entrega y servicio (Fase 4)
+  if (
+    error instanceof ErrorCotizacionNoLigable ||
+    error instanceof ErrorCotizacionOrigen ||
+    error instanceof ErrorSerialDesconocido ||
+    error instanceof ErrorEquipoRepetidoEnActa ||
+    error instanceof ErrorFallaExpedienteRechazado
+  ) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorCotizacionNoEsDelProyecto) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorPresupuestoAutomatico || error instanceof ErrorFallaSinDatos) {
     return res.status(400).json({ error: error.message });
   }
   if (error instanceof ErrorLineaBomNoEncontrada) {

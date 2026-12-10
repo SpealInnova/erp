@@ -22,6 +22,8 @@ const crearReporteSchema = z.object({
   motivo: z.string().optional(),
   hallazgos: z.string().optional(),
   recomendaciones: z.string().optional(),
+  // la falla afecta el diseño del modelo: crea un cambio propuesto en su expediente (Fase 4)
+  afecta_diseno: z.boolean().optional(),
   fecha_servicio: z.string().optional(),
   hora_inicio: z.string().optional(),
   hora_fin: z.string().optional(),

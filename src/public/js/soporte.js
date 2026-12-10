@@ -237,8 +237,44 @@ async function vistaReporteServicioForm(id, opciones = {}) {
 
   const infoEquipo = document.createElement("p");
   infoEquipo.className = "subtitulo info-equipo";
+
+  // Falla en campo (Fase 4): si afecta el diseño del modelo, al guardar se crea un cambio
+  // propuesto en su expediente, ligado al reporte. Solo si el equipo tiene expediente.
+  const bloqueFalla = document.createElement("div");
+  bloqueFalla.hidden = true;
+  const campoFalla = document.createElement("label");
+  campoFalla.className = "campo-casilla";
+  const casillaFalla = document.createElement("input");
+  casillaFalla.type = "checkbox";
+  casillaFalla.id = "afecta_diseno";
+  casillaFalla.checked = Boolean(reporte?.afecta_diseno);
+  const textoFalla = document.createElement("span");
+  campoFalla.append(casillaFalla, textoFalla);
+  const cambio = reporte?.cambio_diseno;
+  bloqueFalla.append(campoFalla);
+  if (cambio) {
+    // el cambio ya existe: se decide en el expediente, no se desmarca aquí
+    casillaFalla.disabled = true;
+    const aviso = document.createElement("p");
+    aviso.className = "subtitulo";
+    const enlace = Object.assign(document.createElement("a"), {
+      href: `#/expedientes-diseno/${cambio.expediente_id}?paso=cambios`,
+      textContent: `Cambio de diseño N° ${cambio.numero} en ${cambio.codigo_expediente}`,
+      className: "enlace-documento",
+    });
+    aviso.append(enlace, ` · ${cambio.estado}. I+D lo decide en el expediente.`);
+    bloqueFalla.append(aviso);
+  }
+  function mostrarFalla(equipo) {
+    const conExpediente = Boolean(equipo?.expediente_id) || Boolean(cambio);
+    bloqueFalla.hidden = !conExpediente;
+    textoFalla.textContent = `La falla afecta el diseño del modelo${
+      equipo?.codigo_expediente ? ` (crea un cambio propuesto en ${equipo.codigo_expediente})` : ""
+    }`;
+  }
+
   if (modoVersion) form.append(bloqueModoVersion(reporte.version || 1));
-  form.append(grid, infoEquipo, guardar);
+  form.append(grid, infoEquipo, bloqueFalla, guardar);
   if (!id) form.append(botonCancelar("#/reportes-servicio"));
   tarjeta.append(mensaje, form);
   contenido.append(tarjeta);
@@ -249,9 +285,11 @@ async function vistaReporteServicioForm(id, opciones = {}) {
   async function completarDesdeEquipo({ conservarProyecto = false } = {}) {
     const serie = inputSerie.value.trim();
     infoEquipo.replaceChildren();
+    mostrarFalla(null);
     if (!serie) return;
     const r = await api("GET", `/equipos?numero_serie=${encodeURIComponent(serie)}`);
     const equipo = r.status === 200 ? r.cuerpo.equipos[0] : null;
+    mostrarFalla(equipo);
     if (!equipo) {
       infoEquipo.append(
         "No hay un equipo registrado con ese número de serie. Si es anterior al ERP, ",
@@ -314,6 +352,11 @@ async function vistaReporteServicioForm(id, opciones = {}) {
       if (config.nombre === "en_garantia") datos.en_garantia = valor === "si";
       else datos[config.nombre] = valor;
     });
+    if (!bloqueFalla.hidden && !casillaFalla.disabled) datos.afecta_diseno = casillaFalla.checked;
+    if (datos.afecta_diseno && !datos.hallazgos) {
+      mensaje.append(alerta("error", "Escribe los hallazgos: son la descripción del cambio de diseño."));
+      return;
+    }
     const faltantes = campos.filter((c) => c.requerido && !datos[c.nombre]);
     if (faltantes.length > 0) {
       mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));

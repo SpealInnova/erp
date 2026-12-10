@@ -168,7 +168,8 @@ async function documentosDelProyecto(pool, proyectoId) {
   const [filas] = await pool.query(
     `SELECT
        (SELECT id FROM proyectos WHERE id = ? AND deleted_at IS NULL) AS proyecto,
-       (SELECT c.id FROM proyectos p JOIN cotizaciones c ON c.id = p.cotizacion_id
+       (SELECT MIN(c.id) FROM proyectos p JOIN cotizaciones c
+          ON (c.id = p.cotizacion_id OR c.proyecto_id = p.id)
           WHERE p.id = ? AND c.deleted_at IS NULL AND c.estado = ?) AS cotizacion_aceptada,
        (SELECT MIN(id) FROM requisiciones WHERE proyecto_id = ? AND deleted_at IS NULL) AS requisicion,
        (SELECT MIN(oc.id) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
