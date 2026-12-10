@@ -978,3 +978,68 @@ td.celda-acciones .boton + .boton {
     outline-offset: 4px;
   }
 }
+
+/* Gestión de riesgos del expediente (Fase 6a, gestionRiesgos.js). */
+.seccion-gestion-riesgos .gr-bloque {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borde-suave);
+}
+
+.seccion-gestion-riesgos .gr-cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.seccion-gestion-riesgos .gr-cab h4 {
+  margin: 0;
+}
+
+.seccion-gestion-riesgos .gr-plan {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 4px 16px;
+}
+
+.seccion-gestion-riesgos .gr-plan .acciones,
+.seccion-gestion-riesgos .gr-etapas {
+  grid-column: 1 / -1;
+}
+
+.seccion-gestion-riesgos .gr-etapas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.seccion-gestion-riesgos .gr-etapas legend {
+  width: 100%;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.seccion-gestion-riesgos .tabla-criterios td {
+  vertical-align: top;
+}
+
+.seccion-gestion-riesgos .tabla-criterios th:first-child,
+.seccion-gestion-riesgos .tabla-criterios td:first-child {
+  width: 40%;
+}
+
+.seccion-gestion-riesgos .tabla-criterios input,
+.seccion-gestion-riesgos .tabla-criterios select {
+  width: 100%;
+}
+
+.seccion-gestion-riesgos .gr-falta {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+  color: var(--ink-soft);
+}

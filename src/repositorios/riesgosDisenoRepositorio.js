@@ -1,8 +1,9 @@
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO riesgos_diseno
-      (expediente_id, peligro, situacion_peligrosa, dano_potencial, severidad, probabilidad, control, responsable_id, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (expediente_id, peligro, situacion_peligrosa, dano_potencial, severidad, probabilidad, control,
+       verificacion_control, aceptable, responsable_id, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       expedienteId,
       datos.peligro,
@@ -11,6 +12,8 @@ async function crear(pool, expedienteId, datos) {
       datos.severidad || null,
       datos.probabilidad || null,
       datos.control || null,
+      datos.verificacion_control || null,
+      datos.aceptable || null,
       datos.responsable_id,
       datos.created_by,
     ]

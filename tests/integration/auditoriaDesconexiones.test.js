@@ -234,6 +234,27 @@ describe("auditor de desconexiones", () => {
     });
     await modeloEn(pryS, expS);
     await liberadoEl(expS, dias(-2));
+    // Gestión de riesgos completa (Fase 6a)
+    await insertar("planes_gestion_riesgos", {
+      expediente_id: expS,
+      uso_previsto: "Generar oxígeno medicinal",
+      mal_uso_previsible: "Operar sin mantenimiento",
+      fuentes_posproduccion: "Reportes de servicio",
+      aprobado_por: usuario,
+      aprobado_en: dias(-3),
+    });
+    await pool.query(
+      "UPDATE expedientes_diseno SET resultado_preliberacion = 'aprobada' WHERE id = ?",
+      [expS]
+    );
+    await insertar("riesgos_diseno", {
+      expediente_id: expS,
+      peligro: "Sobrepresión",
+      control: "Válvula de alivio",
+      verificacion_control: "Prueba de disparo",
+      aceptable: "si",
+      responsable_id: usuario,
+    });
     const bomS = await lineaBom(expS);
     const requisitoS = await insertar("requisitos_entrada", {
       expediente_id: expS,
@@ -459,6 +480,13 @@ describe("auditor de desconexiones", () => {
     // F4: requisición antes de liberar; gasto sin presupuesto
     const pryF4 = await proyecto(C.pryF4, { estado: "planeacion" });
     const expF4 = await expediente(C.expF4, pryF4, { estado_liberacion: "aprobado" });
+    // Aprobado antes de la 6a: sin plan ni lista, y un riesgo sin verificar (D16)
+    await insertar("riesgos_diseno", {
+      expediente_id: expF4,
+      peligro: "Fuga de oxígeno",
+      control: "Prueba de estanqueidad",
+      responsable_id: usuario,
+    });
     await modeloEn(pryF4, expF4);
     await liberadoEl(expF4, dias(-1));
     const reqF4 = await requisicion(C.reqF4, pryF4, { created_at: dias(-3) }, ["Tamiz"]);
@@ -562,6 +590,8 @@ describe("auditor de desconexiones", () => {
     ["D15.a", "reqF5"],
     ["D15.a", "cotF5"],
     ["D15.b", "pryF6"],
+    ["D16.a", "expF4"],
+    ["D16.b", "expF4"],
   ])("%s detecta el caso armado (%s)", (id, caso) => {
     expect(indicador(id).casos).toContain(C[caso]);
   });

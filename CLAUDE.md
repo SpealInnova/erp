@@ -29,8 +29,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
   vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
 - Liberación del expediente de diseño: `src/dominio/liberacionExpediente.js` es la única fuente (los
-  9 puntos, los datos de cada registro, cómo afecta que falten, qué hace el ERP al completarlos y a
-  quién afecta). La usan el bloqueo, la lista, la ficha y el Resumen de Diseño; la API la devuelve
+  9 puntos más, desde la 6a, la gestión de riesgos; los datos de cada registro, cómo afecta que
+  falten, qué hace el ERP al completarlos y a quién afecta). La usan el bloqueo, la lista, la ficha y el Resumen de Diseño; la API la devuelve
   en `pasos` y `faltantes`. Con faltantes solo se bloquea `aprobado` (409,
   `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
   expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
@@ -108,6 +108,23 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     cada registro en ficticio, de prueba o posible real y guarda el detalle en
     `evaluacion-resultados/`, sin correos ni números de identificación. No copia ni borra: el
     usuario decide registro por registro.
+- Gestión de riesgos y control de diseño (Fase 6, decisiones del 2026-12-10; se entrega en 6a–6d).
+  6a, gestión de riesgos: `src/dominio/gestionRiesgos.js` es la única fuente (catálogos del
+  FO-ID-009, los 13 criterios del FO-ID-010 y el resultado).
+  - Paso `gestion_riesgos` de la liberación, después de `riesgos`; solo bloquea `aprobado`. Pide
+    el plan FO-ID-009 aprobado (`planes_gestion_riesgos`, uno por expediente), los 13 criterios
+    cumplidos y `expedientes_diseno.resultado_preliberacion = 'aprobada'`. Cada riesgo pide además
+    `verificacion_control` y `aceptable`.
+  - 8 criterios los calcula el ERP con el plan y los riesgos; 5 se marcan a mano con "cumple" y
+    evidencia (`preliberacion_criterios`; "no aplica" solo en beneficio-riesgo). "aprobada" exige
+    los 13 y ningún riesgo no aceptable (409, `ErrorPreliberacionIncompleta`).
+  - Rutas `/expedientes-diseno/:id/gestion-riesgos` (`src/servicios/gestionRiesgos.js`): GET, PUT
+    `/plan`, POST `/plan/aprobacion`, PUT `/criterios/:criterio` y PUT `/resultado`. Editar el plan
+    y los criterios: cualquiera con sesión, con el expediente pendiente. Aprobar el plan y fijar el
+    resultado: `aprobar_diseno` y otra persona (`exigirOtroAprobador`).
+  - Cambiar el plan, un criterio o un riesgo borra el resultado, con auditoría
+    (`invalidarResultado`); editar el plan borra también su aprobación.
+  - Los expedientes aprobados antes no se tocan: el auditor los muestra en D16.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -286,6 +303,10 @@ una copia de producción; nunca directo a `main`.
   se llena desde la BOM con `#/requisiciones/nuevo?proyecto=ID&expediente=ID` (la BOM de un
   modelo, un botón por proyecto que lo usa), `?proyecto=ID&bom=1` (toda la BOM del proyecto) o
   eligiendo el proyecto.
+- Gestión de riesgos (Fase 6a, `gestionRiesgos.js`, IIFE `window.seccionGestionRiesgos`, carga
+  después de `bomExpediente.js`): el expediente guiado la pinta en el paso "Gestión de riesgos"
+  (no es una sección de `subrecursosExpediente`); `enfocar(campo)` lleva al bloque del plan, los
+  criterios o el resultado desde "Falta por completar".
 - "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
   de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,

@@ -2,6 +2,7 @@ const riesgosDisenoRepositorio = require("../repositorios/riesgosDisenoRepositor
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
+const { invalidarResultado } = require("./gestionRiesgos");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const {
   ErrorExpedienteNoEncontrado,
@@ -49,6 +50,8 @@ async function crearRiesgo(pool, expedienteId, datos, usuarioId) {
     datosAnteriores: null,
     datosNuevos: riesgo,
   });
+  // Fase 6a: con otro riesgo la lista pre-liberación (FO-ID-010) se vuelve a decidir.
+  await invalidarResultado(pool, expediente, usuarioId);
 
   return riesgo;
 }
@@ -89,6 +92,7 @@ async function actualizarRiesgo(pool, id, datos, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizado,
   });
+  await invalidarResultado(pool, expediente, usuarioId);
 
   return actualizado;
 }
@@ -108,6 +112,7 @@ async function eliminarRiesgo(pool, id, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: null,
   });
+  await invalidarResultado(pool, expediente, usuarioId);
 }
 
 module.exports = { crearRiesgo, listarRiesgos, obtenerRiesgo, actualizarRiesgo, eliminarRiesgo };

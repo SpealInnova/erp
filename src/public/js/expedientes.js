@@ -645,7 +645,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Riesgos de diseño",
       nombreSingular: "riesgo",
       ayuda:
-        "Peligros del equipo y cómo se controlan. Severidad × probabilidad (de 1 a 5) da el nivel de riesgo.",
+        "Peligros del equipo y cómo se controlan. Severidad × probabilidad (de 1 a 5) da el nivel de riesgo. Registra cómo se verificó el control y si el riesgo que queda es aceptable.",
       calculadas: [{ etiqueta: "Nivel", valor: nivelRiesgo }],
       campos: [
         { nombre: "peligro", etiqueta: "Peligro", requerido: true },
@@ -659,6 +659,9 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           opciones: CATALOGO_EXPEDIENTE.probabilidad,
         },
         { nombre: "control", etiqueta: "Control" },
+        // Fase 6a (FO-ID-001, Riesgos; FO-ID-010)
+        { nombre: "verificacion_control", etiqueta: "Verificación del control" },
+        { nombre: "aceptable", etiqueta: "Aceptable", tipo: "select", opciones: OPCIONES_CUMPLE, tonos: TONOS_SI_NO },
         {
           nombre: "responsable_id",
           etiqueta: "Responsable",

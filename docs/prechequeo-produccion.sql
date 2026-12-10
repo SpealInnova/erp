@@ -158,3 +158,29 @@ SELECT p.codigo_pry, p.estado, c.nombre_razon_social
 FROM proyectos p
 JOIN clientes c ON c.id = p.cliente_id
 WHERE p.deleted_at IS NULL AND c.deleted_at IS NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- Fase 6a: gestión de riesgos (migraciones 104 a 107).
+-- No bloquean el despliegue. Usan el esquema de hoy, antes de las migraciones.
+-- ---------------------------------------------------------------------------
+
+-- 15) Expedientes pendientes y sus riesgos. Desde la 6a, para liberarlos como
+--     Aprobado cada riesgo pide además la verificación del control y si es
+--     aceptable, y el expediente pide el plan FO-ID-009 aprobado y la lista
+--     FO-ID-010 con resultado "aprobada". Con restricciones o rechazado siguen
+--     igual.
+SELECT e.codigo_expediente, e.modelo, COUNT(r.id) AS riesgos
+FROM expedientes_diseno e
+LEFT JOIN riesgos_diseno r ON r.expediente_id = e.id AND r.deleted_at IS NULL
+WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'pendiente'
+GROUP BY e.id, e.codigo_expediente, e.modelo
+ORDER BY e.codigo_expediente;
+
+-- 16) Expedientes ya aprobados (D16 del auditor): no tienen plan ni lista
+--     pre-liberación porque son de antes. No se tocan; quedan por revisar.
+SELECT e.codigo_expediente, e.modelo,
+       (SELECT COUNT(*) FROM riesgos_diseno r
+        WHERE r.expediente_id = e.id AND r.deleted_at IS NULL) AS riesgos
+FROM expedientes_diseno e
+WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'aprobado'
+ORDER BY e.codigo_expediente;

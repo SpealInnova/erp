@@ -1,5 +1,6 @@
-// Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), cada una con
-// las consultas que la miden. Solo lectura: cada consulta pasa por leer() (ver lectura.js).
+// Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), más las de la
+// Fase 6 (D16), cada una con las consultas que la miden. Solo lectura: cada consulta pasa por
+// leer() (ver lectura.js).
 //
 // Cada desconexión devuelve indicadores { texto, casos, total?, estructural? }:
 //  - casos: códigos de los registros afectados (PRY-, COT-, REQ-...), sin datos personales;
@@ -766,6 +767,45 @@ const DESCONEXIONES = [
       return [
         { texto: "Documentos ligados a un proyecto eliminado", casos: huerfanos },
         { texto: "Proyectos de un cliente eliminado", casos: codigos(sinCliente) },
+      ];
+    },
+  },
+  {
+    clave: "D16",
+    titulo: "Gestión de riesgos",
+    // Desde la Fase 6a, liberar como Aprobado exige el plan FO-ID-009 aprobado, la lista
+    // FO-ID-010 con resultado "aprobada" y, en cada riesgo, la verificación del control y si es
+    // aceptable. Lo que quede aquí son expedientes aprobados antes: quedan por revisar.
+    async medir(leer) {
+      const aprobados = await leer(
+        `SELECT e.codigo_expediente AS codigo, e.resultado_preliberacion,
+                (SELECT COUNT(*) FROM planes_gestion_riesgos p
+                 WHERE p.expediente_id = e.id AND p.deleted_at IS NULL
+                   AND p.aprobado_en IS NOT NULL) AS planes
+         FROM expedientes_diseno e
+         WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'aprobado'`
+      );
+      const riesgos = await leer(
+        `SELECT DISTINCT e.codigo_expediente AS codigo FROM riesgos_diseno r
+         JOIN expedientes_diseno e ON e.id = r.expediente_id AND e.deleted_at IS NULL
+         WHERE r.deleted_at IS NULL AND e.estado_liberacion = 'aprobado'
+           AND (r.verificacion_control IS NULL OR TRIM(r.verificacion_control) = ''
+                OR r.aceptable IS NULL)`
+      );
+      return [
+        {
+          texto:
+            "Expedientes aprobados sin plan de gestión de riesgos aprobado o sin la lista pre-liberación aprobada",
+          casos: codigos(
+            aprobados.filter((f) => !Number(f.planes) || f.resultado_preliberacion !== "aprobada")
+          ),
+          total: aprobados.length,
+        },
+        {
+          texto: 'Expedientes aprobados con riesgos sin verificación del control o sin "aceptable"',
+          casos: codigos(riesgos),
+          total: aprobados.length,
+        },
       ];
     },
   },

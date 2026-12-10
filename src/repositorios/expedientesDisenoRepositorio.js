@@ -24,7 +24,10 @@ const PASOS = {
   requisitos: ["requisitos_entrada", "requisito, fuente, criterio_aceptacion, evidencia, cumple"],
   salidas: ["salidas_diseno", "codigo_version, fecha, estado"],
   revisiones: ["revisiones_diseno", "fecha, hallazgos, acciones, cierre"],
-  riesgos: ["riesgos_diseno", "peligro, severidad, probabilidad, control"],
+  riesgos: [
+    "riesgos_diseno",
+    "peligro, situacion_peligrosa, severidad, probabilidad, control, verificacion_control, aceptable",
+  ],
   // Desde la 3b la verificación va ligada a su requisito por id (requisito_id; si el requisito
   // se eliminó, cuenta como sin ligar) y la transferencia lleva el área de la lista (area).
   verificaciones: [
@@ -36,23 +39,31 @@ const PASOS = {
   validaciones: ["validaciones", "metodo, condicion_prueba, resultado"],
   cambios: ["cambios_diseno", "estado"],
   transferencias: ["transferencias", "area, area_receptora, fecha, cumple"],
+  // Gestión de riesgos (Fase 6a): el plan FO-ID-009 y los criterios del FO-ID-010 marcados a
+  // mano. El resultado de la lista va en el expediente (resultado_preliberacion).
+  planes: [
+    "planes_gestion_riesgos",
+    "uso_previsto, mal_uso_previsible, fuentes_posproduccion, aprobado_en",
+  ],
+  criterios: ["preliberacion_criterios", "criterio, cumple, evidencia"],
 };
 
 async function listarPasos(pool, ids) {
   const claves = Object.keys(PASOS);
   if (!ids.length) return Object.fromEntries(claves.map((clave) => [clave, []]));
-  const listas = await Promise.all(
-    claves.map(async (clave) => {
-      const [tabla, columnas] = PASOS[clave];
-      const [filas] = await pool.query(
-        `SELECT id, expediente_id, ${columnas} FROM ${tabla}
-         WHERE deleted_at IS NULL AND expediente_id IN (?) ORDER BY id`,
-        [ids]
-      );
-      return [clave, filas];
-    })
-  );
-  return Object.fromEntries(listas);
+  // Una consulta tras otra: en paralelo, cada petición tomaba todas las conexiones del pool
+  // (son 11 listas desde la Fase 6a y el pool tiene 10).
+  const listas = {};
+  for (const clave of claves) {
+    const [tabla, columnas] = PASOS[clave];
+    const [filas] = await pool.query(
+      `SELECT id, expediente_id, ${columnas} FROM ${tabla}
+       WHERE deleted_at IS NULL AND expediente_id IN (?) ORDER BY id`,
+      [ids]
+    );
+    listas[clave] = filas;
+  }
+  return listas;
 }
 
 async function contarPorAnio(pool, anio) {

@@ -15,6 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const entorno = require("./evaluacion/entorno");
+const { completarGestionRiesgos } = require("./evaluacion/gestionRiesgos");
 const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 
 // Lo que hoy no se puede registrar en el ERP (se anota, no se inventa un atajo).
@@ -218,10 +219,14 @@ async function recorrer(api, s, evidencia) {
       severidad: "Alta",
       probabilidad: "Baja",
       control: "Válvula de alivio",
+      verificacion_control: "Prueba de disparo de la válvula",
+      aceptable: "si",
       responsable_id: yo,
     },
     "Expediente: riesgos"
   );
+  // Plan FO-ID-009 aprobado y lista FO-ID-010 "aprobada" (Fase 6a).
+  await completarGestionRiesgos(api, exp, yo, hoy());
   // La verificación se liga al requisito por su id (Fase 3b), no por el nombre.
   for (const requisitoId of requisitoIds) {
     await api.post(

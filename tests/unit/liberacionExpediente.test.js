@@ -8,6 +8,7 @@ const expediente = {
   id: 1,
   estado_liberacion: "pendiente",
   modelo: "PSA-250",
+  resultado_preliberacion: "aprobada", // Fase 6a: resultado de la lista FO-ID-010
 };
 const vacias = () => ({
   requisitos: [],
@@ -18,6 +19,8 @@ const vacias = () => ({
   validaciones: [],
   cambios: [],
   transferencias: [],
+  planes: [],
+  criterios: [],
 });
 // Todo registrado y conforme: se puede aprobar.
 const completas = () => ({
@@ -56,9 +59,12 @@ const completas = () => ({
       id: 40,
       expediente_id: 1,
       peligro: "Sobrepresión",
+      situacion_peligrosa: "Tanque sobre 10 bar",
       severidad: "4",
       probabilidad: "3",
       control: "Válvula",
+      verificacion_control: "Prueba de disparo",
+      aceptable: "si",
     },
   ],
   verificaciones: [
@@ -92,26 +98,55 @@ const completas = () => ({
       cumple: "si",
     },
   ],
+  // Fase 6a: plan FO-ID-009 aprobado y los 5 criterios manuales del FO-ID-010.
+  planes: [
+    {
+      id: 90,
+      expediente_id: 1,
+      uso_previsto: "Oxígeno medicinal",
+      mal_uso_previsible: "Sin mantenimiento",
+      fuentes_posproduccion: "Reportes de servicio",
+      aprobado_en: "2026-11-04",
+    },
+  ],
+  criterios: [
+    ["caracteristicas_seguridad", "si"],
+    ["riesgos_por_controles", "si"],
+    ["residual_global", "si"],
+    ["beneficio_riesgo", "no_aplica"],
+    ["archivo_completo", "si"],
+  ].map(([criterio, cumple], i) => ({
+    id: 100 + i,
+    expediente_id: 1,
+    criterio,
+    cumple,
+    evidencia: cumple === "si" ? "Acta" : null,
+  })),
 });
 const faltante = (r, paso, campo) => r.faltantes.find((f) => f.paso === paso && f.campo === campo);
 
 describe("evaluarExpediente (qué falta para liberar)", () => {
   // Fase 3a: el expediente es del modelo; el serial va en el registro de equipos.
   test("un expediente sin nada: falta cada punto y el modelo", () => {
-    const r = evaluarExpediente({ ...expediente, modelo: " " }, vacias());
+    const r = evaluarExpediente(
+      { ...expediente, modelo: " ", resultado_preliberacion: null },
+      vacias()
+    );
     expect(r.pasos_listos).toBe(1); // sin cambios por decidir ya cuenta como listo
-    expect(r.pasos_total).toBe(9);
+    expect(r.pasos_total).toBe(10);
     expect(r.faltan).toEqual([
       "Requisitos de entrada",
       "Salidas de diseño",
       "Revisión de diseño",
       "Evaluar riesgos",
+      "Gestión de riesgos (0/13)",
       "Verificaciones",
       "Validación conforme",
       "Transferencia a producción",
       "Modelo",
     ]);
-    expect(r.faltantes).toHaveLength(8);
+    // 7 puntos, el modelo y 3 de la gestión de riesgos (plan, criterios y resultado)
+    expect(r.faltantes).toHaveLength(11);
     expect(r.faltantes.some((f) => f.campo === "numero_serie")).toBe(false);
     r.faltantes.forEach((f) => {
       expect(f.efecto).not.toBe("");
@@ -123,7 +158,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     const r = evaluarExpediente(expediente, completas());
     expect(r.faltantes).toEqual([]);
     expect(r.faltan).toEqual([]);
-    expect(r.pasos_listos).toBe(9);
+    expect(r.pasos_listos).toBe(10);
     expect(r.riesgos_altos).toBe(1); // 4 × 3 = 12
   });
 
@@ -131,7 +166,6 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     ["requisitos", ["fuente", "criterio_aceptacion", "evidencia", "cumple"]],
     ["salidas", ["codigo_version", "fecha"]],
     ["revisiones", ["fecha", "hallazgos", "acciones"]],
-    ["riesgos", ["severidad", "probabilidad", "control"]],
     ["verificaciones", ["metodo", "criterio", "evidencia"]],
     ["validaciones", ["metodo", "condicion_prueba"]],
     ["transferencias", ["area", "fecha", "cumple"]],
@@ -143,8 +177,61 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       expect(r.faltantes).toHaveLength(1);
       expect(r.faltantes[0]).toMatchObject({ paso, campo, registros: [listas[paso][0].id] });
       expect(r.pasos.find((p) => p.clave === paso).ok).toBe(false);
-      expect(r.pasos_listos).toBe(8);
+      expect(r.pasos_listos).toBe(9);
     });
+  });
+
+  // Los datos de cada riesgo también son criterios del FO-ID-010 (Fase 6a): falta el dato y la
+  // lista pre-liberación queda sin cumplir.
+  test.each(["severidad", "probabilidad", "control", "verificacion_control", "aceptable"])(
+    "riesgos: %s vacío falta en el riesgo y en la lista pre-liberación",
+    (campo) => {
+      const listas = completas();
+      listas.riesgos[0][campo] = "  ";
+      const r = evaluarExpediente(expediente, listas);
+      expect(r.faltantes.map((f) => [f.paso, f.campo])).toEqual([
+        ["riesgos", campo],
+        ["gestion_riesgos", "criterios"],
+      ]);
+      expect(faltante(r, "riesgos", campo).registros).toEqual([40]);
+      expect(r.pasos_listos).toBe(8);
+    }
+  );
+
+  test("gestión de riesgos: plan sin aprobar, criterio sin evidencia y resultado sin decidir", () => {
+    const listas = completas();
+    listas.planes[0].aprobado_en = null;
+    listas.criterios[0].evidencia = "";
+    const r = evaluarExpediente(
+      { ...expediente, resultado_preliberacion: "requiere_acciones" },
+      listas
+    );
+    expect(r.faltantes.map((f) => f.campo)).toEqual([
+      "plan",
+      "criterios",
+      "resultado_preliberacion",
+    ]);
+    expect(faltante(r, "gestion_riesgos", "plan").etiqueta).toBe(
+      "Aprobar el plan de gestión de riesgos (FO-ID-009)"
+    );
+    expect(faltante(r, "gestion_riesgos", "criterios").etiqueta).toBe(
+      "Lista pre-liberación: 2 de 13 criterios sin cumplir"
+    );
+    const paso = r.pasos.find((p) => p.clave === "gestion_riesgos");
+    expect(paso).toMatchObject({ ok: false, texto: "11 de 13 criterios del FO-ID-010", total: 11 });
+  });
+
+  test("gestión de riesgos: el plan y los criterios de otro expediente no cuentan", () => {
+    const listas = completas();
+    listas.planes[0].expediente_id = 2;
+    listas.criterios.forEach((c) => {
+      c.expediente_id = 2;
+    });
+    const r = evaluarExpediente(expediente, listas);
+    expect(faltante(r, "gestion_riesgos", "plan").etiqueta).toBe(
+      "Registrar el plan de gestión de riesgos (FO-ID-009)"
+    );
+    expect(faltante(r, "gestion_riesgos", "criterios").etiqueta).toContain("8 de 13");
   });
 
   test("agrupa por dato, no por registro", () => {
@@ -213,6 +300,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     const listas = completas();
     listas.requisitos[0].cumple = "no";
     listas.transferencias[0].cumple = "no";
+    listas.riesgos[0].aceptable = "no"; // Fase 6a: también "Aceptable: No"
     expect(evaluarExpediente(expediente, listas).faltantes).toEqual([]);
   });
 
@@ -226,14 +314,16 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     ["aprobado", "aprobado_con_restricciones", "rechazado"].forEach((estado_liberacion) => {
       const r = evaluarExpediente({ ...expediente, estado_liberacion }, vacias());
       expect(r.faltantes).toEqual([]);
-      expect(r.pasos).toHaveLength(9);
+      expect(r.pasos).toHaveLength(10);
     });
   });
 });
 
 test("resumirFaltantes cuenta los datos de cada paso", () => {
   const r = evaluarExpediente({ ...expediente, modelo: "" }, { ...completas(), riesgos: [] });
-  expect(resumirFaltantes(r.faltantes)).toBe("Riesgos de diseño (1), Datos del modelo (1)");
+  expect(resumirFaltantes(r.faltantes)).toBe(
+    "Riesgos de diseño (1), Gestión de riesgos (1), Datos del modelo (1)"
+  );
 });
 
 test("los efectos al completar traen paso, campo y texto", () => {

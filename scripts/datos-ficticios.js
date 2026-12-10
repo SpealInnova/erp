@@ -28,6 +28,7 @@ const os = require("os");
 const path = require("path");
 const dotenv = require("dotenv");
 const entorno = require("./evaluacion/entorno");
+const { completarGestionRiesgos } = require("./evaluacion/gestionRiesgos");
 const { hoyEnColombia } = require("../src/dominio/fechaColombia");
 const { PREFIJO, CATALOGO } = require("./datos-ficticios/catalogo");
 const { MODELOS } = require("./datos-ficticios/modelos");
@@ -207,8 +208,12 @@ async function completarExpediente(api, exp, modelo, yo) {
     severidad: "Alta",
     probabilidad: "Baja",
     control: "Válvula de alivio",
+    verificacion_control: "Prueba de disparo de la válvula",
+    aceptable: "si",
     responsable_id: yo,
   });
+  // Plan FO-ID-009 aprobado y lista FO-ID-010 "aprobada" (Fase 6a).
+  await completarGestionRiesgos(api, exp, yo, hoy());
   // La verificación se liga al requisito por su id (Fase 3b).
   for (const requisitoId of requisitoIds) {
     await api.post(`${exp}/verificaciones`, {

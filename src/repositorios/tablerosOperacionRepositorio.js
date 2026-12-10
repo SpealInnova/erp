@@ -7,7 +7,8 @@
 async function listarExpedientes(pool) {
   const [filas] = await pool.query(
     `SELECT e.id, e.codigo_expediente, e.producto_nombre, e.modelo,
-            e.estado_liberacion, e.proyecto_id, p.codigo_pry, u.nombre AS responsable,
+            e.estado_liberacion, e.resultado_preliberacion, e.proyecto_id, p.codigo_pry,
+            u.nombre AS responsable,
             DATE_FORMAT(e.created_at, '%Y-%m-%d') AS creada,
             DATE_FORMAT(e.updated_at, '%Y-%m-%d') AS actualizada
      FROM expedientes_diseno e

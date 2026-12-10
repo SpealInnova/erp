@@ -7,6 +7,11 @@
 // "alCompletar" solo dice lo que el ERP hace de verdad; si no pasa nada
 // automático, queda vacío.
 const { ESTADOS } = require("./estadoExpedienteDiseno");
+const { evaluarGestion } = require("./gestionRiesgos");
+
+// Listas de la gestión de riesgos (Fase 6a): planes_gestion_riesgos y
+// preliberacion_criterios del expediente.
+const LISTAS_GESTION = ["planes", "criterios"];
 
 const NIVEL_RIESGO_ALTO = 10; // severidad × probabilidad (1 a 5 cada una)
 
@@ -135,6 +140,20 @@ const PASOS = [
         etiqueta: "Control",
         efecto: "El riesgo queda sin tratar (FO-ID-010).",
         afecta: [PRODUCCION, SERVICIO],
+      },
+      // Fase 6a (FO-ID-001, Riesgos; FO-ID-010). "Aceptable: No" es un dato completo, pero la
+      // gestión de riesgos no se aprueba con riesgos no aceptables.
+      {
+        campo: "verificacion_control",
+        etiqueta: "Verificación del control",
+        efecto: "No se demuestra que el control funciona (FO-ID-010).",
+        afecta: [CALIDAD],
+      },
+      {
+        campo: "aceptable",
+        etiqueta: "Aceptable",
+        efecto: "No se sabe si el riesgo que queda es aceptable (FO-ID-010, riesgo residual).",
+        afecta: [CALIDAD, CLIENTE],
       },
     ],
   },
@@ -393,6 +412,67 @@ function evaluarPaso(paso, listas) {
   };
 }
 
+// Gestión de riesgos (Fase 6a): plan FO-ID-009 aprobado, los 13 criterios del FO-ID-010 y su
+// resultado "aprobada". Las reglas son de dominio/gestionRiesgos.js; aquí solo se dice qué
+// falta, cómo afecta y a quién.
+const GESTION = { clave: "gestion_riesgos", titulo: "Gestión de riesgos" };
+const DECIDE_DISENO = "Director de Operaciones o Jefe de I+D+i";
+
+function evaluarGestionRiesgos(expediente, { planes, criterios, riesgos }) {
+  const plan = planes[0] || null;
+  const evaluacion = evaluarGestion({ plan, riesgos, marcados: criterios });
+  const faltantes = [];
+  const falta = (campo, etiqueta, efecto, afecta, alCompletar = "") =>
+    faltantes.push({
+      paso: GESTION.clave,
+      titulo: GESTION.titulo,
+      campo,
+      etiqueta,
+      efecto,
+      alCompletar,
+      afecta,
+      registros: [],
+    });
+  if (!plan || !plan.aprobado_en) {
+    falta(
+      "plan",
+      plan
+        ? "Aprobar el plan de gestión de riesgos (FO-ID-009)"
+        : "Registrar el plan de gestión de riesgos (FO-ID-009)",
+      "No hay un plan aprobado que diga cómo se evalúan y aceptan los riesgos (FO-ID-009).",
+      [RESPONSABLE, CALIDAD]
+    );
+  }
+  const sinCumplir = evaluacion.total - evaluacion.cumplidos;
+  if (sinCumplir) {
+    falta(
+      "criterios",
+      `Lista pre-liberación: ${sinCumplir} de ${evaluacion.total} criterios sin cumplir`,
+      "No se demuestra que los riesgos están controlados antes de liberar (FO-ID-010).",
+      [CALIDAD, CLIENTE]
+    );
+  }
+  if (expediente.resultado_preliberacion !== "aprobada") {
+    falta(
+      "resultado_preliberacion",
+      "Resultado de la lista pre-liberación: gestión de riesgos aprobada",
+      "La gestión de riesgos no está aprobada (FO-ID-010, Resultado).",
+      [DECIDE_DISENO]
+    );
+  }
+  const ok = faltantes.length === 0;
+  return {
+    clave: GESTION.clave,
+    ok,
+    texto: ok
+      ? "Gestión de riesgos aprobada"
+      : `${evaluacion.cumplidos} de ${evaluacion.total} criterios del FO-ID-010`,
+    total: evaluacion.cumplidos,
+    corto: `Gestión de riesgos (${evaluacion.cumplidos}/${evaluacion.total})`,
+    faltantes,
+  };
+}
+
 function evaluarEquipo(expediente) {
   const sinDato = EQUIPO.datos.filter((d) => vacio(expediente[d.campo]));
   return {
@@ -418,15 +498,24 @@ function evaluarEquipo(expediente) {
 
 /**
  * listas: registros de cada paso (de uno o de varios expedientes, con
- * expediente_id).
+ * expediente_id), más planes y criterios de la gestión de riesgos (Fase 6a). El
+ * expediente trae resultado_preliberacion.
  * Los faltantes solo se exigen mientras el expediente está pendiente.
  */
 function evaluarExpediente(expediente, listas) {
   const propias = {};
-  PASOS.forEach(({ clave }) => {
-    propias[clave] = listas[clave].filter((x) => x.expediente_id === expediente.id);
+  [...PASOS.map((p) => p.clave), ...LISTAS_GESTION].forEach((clave) => {
+    propias[clave] = (listas[clave] || []).filter((x) => x.expediente_id === expediente.id);
   });
-  const evaluados = [...PASOS.map((p) => evaluarPaso(p, propias)), evaluarEquipo(expediente)];
+  // La gestión de riesgos va justo después de los riesgos, como en el expediente guiado.
+  const evaluados = [
+    ...PASOS.flatMap((p) =>
+      p.clave === "riesgos"
+        ? [evaluarPaso(p, propias), evaluarGestionRiesgos(expediente, propias)]
+        : [evaluarPaso(p, propias)]
+    ),
+    evaluarEquipo(expediente),
+  ];
   const pendiente = expediente.estado_liberacion === ESTADOS.PENDIENTE;
   const riesgosAltos = propias.riesgos.filter(
     (r) =>

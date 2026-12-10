@@ -161,7 +161,7 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
   test("el detalle trae qué falta, cómo afecta, a quién y qué hace completarlo", async () => {
     const e = await obtener(expedienteId);
     expect(e.cliente_nombre).toBe("Cliente para Expediente");
-    expect(e.pasos).toHaveLength(9);
+    expect(e.pasos).toHaveLength(10); // con la gestión de riesgos (Fase 6a)
     expect(e.pasos.find((p) => p.clave === "equipo").ok).toBe(true);
     const requisitos = e.faltantes.find((f) => f.paso === "requisitos");
     expect(requisitos.efecto).toContain("FO-ID-001");
@@ -200,8 +200,11 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
       incompletoId,
     ]);
     const e = await obtener(incompletoId);
-    expect(e.faltantes).toHaveLength(1);
-    expect(e.faltantes[0]).toMatchObject({ paso: "riesgos", campo: "control" });
+    // el control también es un criterio del FO-ID-010 (Fase 6a)
+    expect(e.faltantes.map((f) => [f.paso, f.campo])).toEqual([
+      ["riesgos", "control"],
+      ["gestion_riesgos", "criterios"],
+    ]);
     expect(e.faltantes[0].registros).toHaveLength(1);
     expect((await cambiarEstado(incompletoId, "aprobado")).status).toBe(409);
   });
@@ -225,7 +228,7 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
     expect((await listar("&faltantes=1&estado=aprobado")).total).toBe(0);
 
     const fila = incompletos.expedientes.find((x) => x.id === incompletoId);
-    expect(fila).toMatchObject({ pasos_listos: 8, pasos_total: 9, cambios_pendientes: 0 });
+    expect(fila).toMatchObject({ pasos_listos: 8, pasos_total: 10, cambios_pendientes: 0 });
     // Fase 3b: aprobar con restricciones exige escribirlas (FO-ID-001, Liberación).
     const sinRestricciones = await cambiarEstado(incompletoId, "aprobado_con_restricciones", "  ");
     expect(sinRestricciones.status).toBe(400);

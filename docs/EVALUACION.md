@@ -12,7 +12,7 @@ vacía en cada corrida). Llevan conteos y códigos
 
 | Comando | Dónde corre | Qué hace |
 |---|---|---|
-| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D15 (solo lectura) |
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D16 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
@@ -107,6 +107,7 @@ cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** s
 | D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. "Recibir materiales" completada sin recepción en el almacén (estructural hasta la 2b) |
 | D14 Personas | a. Proyectos activos con responsable inactivo (hasta la 5: filas en el "equipo del proyecto" oculto) · b. Tareas sin proyecto, **[I]** desde la 5 · c. Actividades de la fase actual sin responsable ni responsable de etapa (desde la 5 solo los datos anteriores) |
 | D15 Datos eliminados | a. Documentos de un proyecto eliminado (desde la 5 también cotizaciones) · b. Proyectos de un cliente eliminado |
+| D16 Gestión de riesgos | a. Expediente aprobado sin plan FO-ID-009 aprobado o sin la lista FO-ID-010 "aprobada" · b. Expediente aprobado con riesgos sin verificación del control o sin "aceptable" (desde la 6a solo los datos anteriores) |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -486,6 +487,26 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     Prospecto;
   - revisión de sitio en local: 62 de 62 pantallas OK.
 
+## Fase 6a: gestión de riesgos FO-ID-009 y FO-ID-010 (2026-12-10)
+
+- **Regla única:** `src/dominio/gestionRiesgos.js` (catálogos, los 13 criterios del FO-ID-010 y
+  qué exige el resultado "aprobada"). La liberación la usa como paso `gestion_riesgos`, después de
+  Riesgos; como los demás, solo bloquea "Aprobado".
+- **Migraciones 104 a 107** (aditivas, se pueden repetir): verificación del control y "aceptable"
+  en cada riesgo; `planes_gestion_riesgos` (uno por expediente); `preliberacion_criterios` (los 5
+  manuales); resultado de la lista en el expediente. No cambian datos: los expedientes aprobados
+  antes quedan en D16 por revisar. `docs/prechequeo-produccion.sql`, secciones 15 y 16.
+- **Escenario y datos ficticios:** llenan el plan, los criterios y el resultado
+  (`scripts/evaluacion/gestionRiesgos.js`) y se siguen liberando como Aprobado. La revisión de
+  sitio visita el paso "Gestión de riesgos".
+- **Pool de conexiones:** `listarPasos` hacía sus 11 consultas a la vez y tomaba las 10 conexiones
+  del pool en cada petición (en local, Jest daba "Too many connections"). Ahora van una tras otra.
+- **Medición (2026-12-10, `erp_eval`):**
+  - escenario: 4 provocadas, 15 prevenidas; 79 peticiones, 230 campos digitados y 119 elegidos
+    (71, 208 y 113 en la 5: la gestión de riesgos agrega 8 peticiones y 22 campos);
+  - auditor: D16 en 522 casos, todos expedientes aprobados antes de la 6a (datos anteriores);
+  - revisión de sitio local: 64 de 64 pantallas.
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -541,5 +562,10 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   cantidad que no baja de los equipos, equipos hasta la cantidad y dos a la vez, FAT por equipo y
   la última que cuenta, el paso a Calidad/FAT y a Logística, la BOM por proyecto con 2 equipos y
   dos proyectos del mismo modelo, la auditoría escrita, y 077, 081 y 083 acotadas y repetibles).
+- `tests/unit/gestionRiesgos.test.js`, `tests/integration/gestionRiesgos.test.js` y
+  `tests/e2e/gestion-riesgos.spec.js`: la Fase 6a (los 8 criterios calculados y los 5 manuales,
+  "no aplica" solo en beneficio-riesgo, plan incompleto que no se aprueba, permiso y otra persona
+  para aprobar y fijar el resultado, "aprobada" con faltantes da 409, cambiar el plan, un criterio
+  o un riesgo borra el resultado con auditoría, y liberar como Aprobado después de completarla).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

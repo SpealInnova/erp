@@ -36,7 +36,7 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
 
   await page.goto(`/inicio#/expedientes-diseno/${expediente.id}`);
   const pasos = page.getByRole("navigation", { name: "Pasos del expediente" });
-  await expect(pasos.getByRole("button")).toHaveCount(9);
+  await expect(pasos.getByRole("button")).toHaveCount(10);
   const siguiente = page.getByRole("region", { name: "Siguiente paso del expediente" });
   await expect(siguiente).toContainText("Registrar los requisitos de entrada");
   await expect(page.locator(".exp-lateral")).toContainText(`${proyecto.codigo_pry}`);
@@ -53,7 +53,7 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   await expect(faltan).toContainText("Evidencia (requisito)");
 
   // Paso de verificación: el requisito se elige de la lista y su criterio se trae solo
-  await pasos.getByRole("button", { name: /Paso 5: Verificaciones/ }).click();
+  await pasos.getByRole("button", { name: /Paso 6: Verificaciones/ }).click();
   await page.selectOption("#verificaciones__requisito_id", { label: "Caudal 5 L/s" });
   await expect(page.locator("#verificaciones__criterio")).toHaveValue("Caudal ≥ 5 L/s por 30 min");
   await page.selectOption("#verificaciones__metodo", "ensayo");
@@ -81,7 +81,7 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   await expect(centro.locator(".tabla-items")).toContainText("12 · Alto");
 
   // Liberación: con faltantes no se aprueba, pero sí se puede decidir otra cosa
-  await pasos.getByRole("button", { name: /Paso 9: Liberación/ }).click();
+  await pasos.getByRole("button", { name: /Paso 10: Liberación/ }).click();
   await expect(centro).toContainText("no se puede aprobar");
   await expect(page.locator("#nuevo_estado")).toBeVisible();
 

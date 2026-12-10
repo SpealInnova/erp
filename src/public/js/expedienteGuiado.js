@@ -3,7 +3,9 @@
    Expediente de diseño guiado.
 
    Las 8 secciones del expediente se recorren como pasos, en el orden del
-   control de diseño, y la liberación es el último. En la ficha: los pasos, la
+   control de diseño, y la liberación es el último. Desde la Fase 6a, después
+   de Riesgos va "Gestión de riesgos" (plan FO-ID-009 y lista FO-ID-010,
+   gestionRiesgos.js), que no es una sección de registros. En la ficha: los pasos, la
    relación con otros módulos y qué implica liberar a la izquierda; al centro,
    el paso elegido; arriba, el siguiente paso. En el panel de la lista
    (compacto) van los pasos arriba y el elegido debajo.
@@ -21,6 +23,7 @@
     "salidas",
     "revisiones",
     "riesgos",
+    "gestion_riesgos",
     "verificaciones",
     "validaciones",
     "cambios",
@@ -31,6 +34,7 @@
     salidas: "Planos, listas de materiales",
     revisiones: "Hallazgos y acciones",
     riesgos: "Severidad × probabilidad",
+    gestion_riesgos: "Plan FO-ID-009 y lista FO-ID-010",
     verificaciones: "¿La salida cumple el requisito?",
     validaciones: "Prueba para el uso del cliente",
     cambios: "Requieren aprobación",
@@ -38,6 +42,14 @@
     liberacion: "Decisión final",
   };
   const ESTADO_PASO = { ok: "Completo", en_curso: "En curso", pendiente: "Pendiente" };
+  // Pasos que no son secciones de registros (subrecursosExpediente).
+  const ESPECIALES = {
+    gestion_riesgos: {
+      titulo: "Gestión de riesgos",
+      ayuda:
+        "El plan de gestión de riesgos aprobado (FO-ID-009) y la lista pre-liberación (FO-ID-010) con su resultado.",
+    },
+  };
 
   /**
    *  - irAlEquipo(campo): lleva a los datos del modelo (Fase 3a: el expediente es del modelo).
@@ -88,8 +100,9 @@
     }
 
     const configs = subrecursosExpediente(opcionesUsuarios);
+    const infoPaso = (clave) => ESPECIALES[clave] || configs.find((c) => c.clave === clave);
     const pasos = [
-      ...ORDEN.map((clave) => ({ clave, titulo: configs.find((c) => c.clave === clave).titulo })),
+      ...ORDEN.map((clave) => ({ clave, titulo: infoPaso(clave).titulo })),
       { clave: "liberacion", titulo: "Liberación" },
     ];
     const evaluado = (clave) => actual.pasos.find((p) => p.clave === clave);
@@ -147,7 +160,7 @@
       }
       const faltante = ORDEN.find((clave) => !evaluado(clave).ok);
       if (faltante) {
-        const { titulo, ayuda } = configs.find((c) => c.clave === faltante);
+        const { titulo, ayuda } = infoPaso(faltante);
         const dato = actual.faltantes.find((f) => f.paso === faltante);
         return {
           titulo: `Siguiente paso: ${dato ? dato.etiqueta : titulo}`,
@@ -329,6 +342,19 @@
       cab.append(crear("span", "muted", `Paso ${i + 1} de ${pasos.length}`));
       if (clave === "liberacion") {
         pintarLiberacion(cab);
+        return;
+      }
+      if (clave === "gestion_riesgos") {
+        const seccion = await window.seccionGestionRiesgos({
+          expedienteId: id,
+          editable: pendiente,
+          opcionesUsuarios,
+          alCambiar: recargar,
+        });
+        if (pasoVisible !== i) return; // ya se eligió otro
+        seccion.prepend(cab);
+        centro.replaceChildren(seccion);
+        if (faltante) seccion.enfocar(faltante.campo);
         return;
       }
       const requisitos = await requisitosDe(clave);

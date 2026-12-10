@@ -25,6 +25,7 @@ const { crearValidacionesRutas } = require("./rutas/validacionesRutas");
 const { crearRevisionesDisenoRutas } = require("./rutas/revisionesDisenoRutas");
 const { crearRiesgosDisenoRutas } = require("./rutas/riesgosDisenoRutas");
 const { crearCambiosDisenoRutas } = require("./rutas/cambiosDisenoRutas");
+const { crearGestionRiesgosRutas } = require("./rutas/gestionRiesgosRutas");
 const { crearTransferenciasRutas } = require("./rutas/transferenciasRutas");
 const { crearReportesServicioTecnicoRutas } = require("./rutas/reportesServicioTecnicoRutas");
 const { crearParametrosMedidosRutas } = require("./rutas/parametrosMedidosRutas");
@@ -143,6 +144,11 @@ function crearApp() {
     "/expedientes-diseno/:expedienteId/riesgos-diseno",
     requireAuth,
     crearRiesgosDisenoRutas(pool)
+  );
+  app.use(
+    "/expedientes-diseno/:expedienteId/gestion-riesgos",
+    requireAuth,
+    crearGestionRiesgosRutas(pool)
   );
   app.use(
     "/expedientes-diseno/:expedienteId/cambios-diseno",

@@ -72,11 +72,50 @@ async function preparar(page, etiqueta) {
     });
     await crear(`${base}/riesgos-diseno`, {
       peligro: "Sobrepresión",
+      situacion_peligrosa: "Falla del regulador",
       severidad: "4",
       probabilidad: "3",
       control: "Válvula de alivio",
+      verificacion_control: "Prueba de disparo",
+      aceptable: "si",
       responsable_id: usuario.id,
     });
+    // Gestión de riesgos (Fase 6a): el Gerente General aprueba su propio plan.
+    const gr = `${base}/gestion-riesgos`;
+    await enviar(
+      "put",
+      `${gr}/plan`,
+      {
+        uso_previsto: "Oxígeno para clínica",
+        mal_uso_previsible: "Operar sin mantenimiento",
+        responsable_id: usuario.id,
+        fecha_elaboracion: "2026-11-01",
+        equipo_participante: "Diseño y Calidad",
+        etapas_cubiertas: ["diseno", "uso"],
+        metodo_analisis: "matriz",
+        criterios_aceptabilidad: "Zona baja o media con control",
+        criterio_residual_global: "Ninguno en zona alta",
+        fuentes_posproduccion: "Reportes de servicio",
+        registros_requeridos: "FO-ID-009 y FO-ID-010",
+      },
+      200
+    );
+    await enviar("post", `${gr}/plan/aprobacion`, undefined, 200);
+    for (const criterio of [
+      "caracteristicas_seguridad",
+      "riesgos_por_controles",
+      "residual_global",
+      "beneficio_riesgo",
+      "archivo_completo",
+    ]) {
+      await enviar(
+        "put",
+        `${gr}/criterios/${criterio}`,
+        { cumple: "si", evidencia: "Archivo" },
+        200
+      );
+    }
+    await enviar("put", `${gr}/resultado`, { resultado: "aprobada" }, 200);
     await crear(`${base}/verificaciones`, {
       requisito_id: requisito.id,
       metodo: "ensayo",
@@ -119,13 +158,13 @@ test("fila y panel: qué falta, qué cambia al completarlo y a quién; dónde se
 
   await page.goto("/inicio#/expedientes-diseno");
   const suFila = fila(vacio.codigo_expediente);
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 7 datos");
-  await expect(suFila.locator(".pcard-flujo")).toContainText("2 de 9");
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 10 datos");
+  await expect(suFila.locator(".pcard-flujo")).toContainText("2 de 10");
   await expect(suFila.locator(".pcard-equipo")).toContainText("0 equipos");
   await expect(suFila.locator(".pcard-equipo")).toContainText("en 1 proyecto");
   const filaLista = fila(listo.codigo_expediente);
   await expect(filaLista.locator(".pcard-estado")).toContainText("Listo para liberar");
-  await expect(filaLista.locator(".pcard-flujo")).toContainText("9 de 9");
+  await expect(filaLista.locator(".pcard-flujo")).toContainText("10 de 10");
   await expect(filaLista.locator(".pcard-equipo")).toContainText("1 riesgo alto"); // 4 × 3
 
   // el filtro lo aplica el servidor
@@ -168,7 +207,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   const panel = suFila.locator(".pcard-det");
   const pasos = panel.getByRole("navigation", { name: "Pasos del expediente" });
   const liberar = async (estado) => {
-    await pasos.getByRole("button", { name: /Paso 9: Liberación/ }).click();
+    await pasos.getByRole("button", { name: /Paso 10: Liberación/ }).click();
     await panel.locator("#nuevo_estado").selectOption(estado);
     await panel.getByRole("button", { name: "Actualizar estado" }).click();
   };
@@ -177,7 +216,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   await desplegar(codigo).click();
   await liberar("aprobado");
   await expect(panel.locator(".alerta.error")).toContainText("No se puede aprobar el expediente");
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 7 datos");
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 10 datos");
 
   await completarPorApi(expediente);
   await page.reload();
@@ -188,7 +227,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   await expect(suFila.locator(".pcard-estado")).toContainText("Liberado");
 
   // liberado: los datos quedan de solo lectura, pero se registran cambios
-  await pasos.getByRole("button", { name: /Paso 7: Cambios/ }).click();
+  await pasos.getByRole("button", { name: /Paso 8: Cambios/ }).click();
   await panel.locator("#cambios-diseno__descripcion").fill("Cambiar la válvula de alivio");
   await panel.locator("#cambios-diseno__motivo").fill("Proveedor descontinuado");
   await panel.getByRole("button", { name: "Agregar cambio" }).click();

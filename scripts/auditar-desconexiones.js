@@ -4,7 +4,7 @@
 //       npm run auditar -- staging       (~/.erp-auditoria.env, AUDITORIA_STAGING_*)
 //       npm run auditar -- produccion    (~/.erp-auditoria.env, AUDITORIA_PROD_*)
 //
-// Mide las 15 desconexiones de scripts/desconexiones/consultas.js y deja el resultado (solo
+// Mide las desconexiones de scripts/desconexiones/consultas.js y deja el resultado (solo
 // conteos y códigos) en evaluacion-resultados/linea-base-<entorno>-<fecha>.json; en local, el
 // nombre lleva también la base. Detalle en docs/EVALUACION.md.
 

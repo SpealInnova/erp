@@ -7,6 +7,10 @@ const crearRiesgoSchema = z.object({
   severidad: z.string().optional(),
   probabilidad: z.string().optional(),
   control: z.string().optional(),
+  // Fase 6a (FO-ID-001, Riesgos; FO-ID-010): cómo se verificó el control y si el riesgo que
+  // queda es aceptable.
+  verificacion_control: z.string().max(255).optional(),
+  aceptable: z.enum(["si", "no"]).optional(),
   responsable_id: z.coerce.number().int().positive(),
 });
 

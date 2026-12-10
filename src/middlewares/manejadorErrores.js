@@ -67,6 +67,11 @@ const {
   ErrorTransferenciaYaRecibida,
   ErrorRequisitoInvalido,
 } = require("../dominio/erroresTrazabilidad");
+const {
+  ErrorPlanIncompleto,
+  ErrorCriterioInvalido,
+  ErrorPreliberacionIncompleta,
+} = require("../dominio/erroresGestionRiesgos");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
@@ -300,6 +305,12 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorTransferenciaYaRecibida) {
     return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorPlanIncompleto || error instanceof ErrorPreliberacionIncompleta) {
+    return res.status(409).json({ error: error.message, detalle: error.detalle });
+  }
+  if (error instanceof ErrorCriterioInvalido) {
+    return res.status(400).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {
     return res.status(409).json({ error: error.message, faltantes: error.faltantes });
