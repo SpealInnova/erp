@@ -158,6 +158,10 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       ids.proyecto,
       ids.proyectoSinDocs,
     ]);
+    await q("DELETE FROM proyecto_fase_responsables WHERE proyecto_id IN (?, ?)", [
+      ids.proyecto,
+      ids.proyectoSinDocs,
+    ]);
     await q("DELETE FROM proyectos WHERE id IN (?, ?)", [ids.proyecto, ids.proyectoSinDocs]);
     await q("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
     await q("DELETE FROM usuarios WHERE id IN (?)", [usuarios]);

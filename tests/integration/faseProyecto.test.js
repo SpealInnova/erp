@@ -99,6 +99,9 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
     await pool.query("DELETE FROM proyecto_modelos WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM expedientes_diseno WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM cotizaciones WHERE id = ?", [ids.cotizacion]);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [
+      ids.proyecto,
+    ]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
     await pool.query("DELETE FROM usuarios WHERE id IN (?)", [personas]);

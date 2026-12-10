@@ -95,6 +95,15 @@ async function fijarProyecto(pool, cotizacion, proyectoId, usuarioId) {
   });
 }
 
+// Al eliminar un proyecto sus cotizaciones quedan sin proyecto, con auditoría (Fase 5, D15.a):
+// vuelven a "aceptadas sin proyecto" y se pueden ligar a otro.
+async function liberarCotizaciones(pool, proyectoId, usuarioId) {
+  const ligadas = await cotizacionesRepositorio.listarLigadas(pool, proyectoId);
+  for (const cotizacion of ligadas) {
+    await fijarProyecto(pool, cotizacion, null, usuarioId);
+  }
+}
+
 // Las cotizaciones del proyecto (la de origen marcada) y su presupuesto.
 async function listarCotizaciones(pool, proyectoId) {
   const proyecto = await obtenerProyecto(pool, proyectoId);
@@ -162,6 +171,7 @@ module.exports = {
   exigirPresupuestoNoManual,
   exigirLigable,
   fijarProyecto,
+  liberarCotizaciones,
   listarCotizaciones,
   ligarCotizacion,
   quitarCotizacion,

@@ -69,6 +69,7 @@ describirSiHayBD("Notificaciones (integración contra BD real)", () => {
     ]);
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [responsableId]);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM usuarios WHERE id IN (?, ?)", [responsableId, colaboradorId]);

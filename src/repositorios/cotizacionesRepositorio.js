@@ -198,6 +198,15 @@ async function listarAceptadasSinProyecto(pool, clienteId) {
   return filas.map((f) => ({ ...f, subtotal: Number(f.subtotal) }));
 }
 
+// Las cotizaciones ligadas a un proyecto (filas completas, para la auditoría).
+async function listarLigadas(pool, proyectoId) {
+  const [filas] = await pool.query(
+    "SELECT * FROM cotizaciones WHERE proyecto_id = ? AND deleted_at IS NULL ORDER BY id",
+    [proyectoId]
+  );
+  return filas;
+}
+
 async function fijarProyecto(pool, id, proyectoId) {
   await pool.query("UPDATE cotizaciones SET proyecto_id = ? WHERE id = ?", [proyectoId, id]);
 }
@@ -216,5 +225,6 @@ module.exports = {
   listarDeProyecto,
   listarConItemsDeProyecto,
   listarAceptadasSinProyecto,
+  listarLigadas,
   fijarProyecto,
 };

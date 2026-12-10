@@ -9,7 +9,6 @@ const { crearProyectosRutas } = require("./rutas/proyectosRutas");
 const { crearProyectoCotizacionesRutas } = require("./rutas/proyectoCotizacionesRutas");
 const { crearProyectoActividadesRutas } = require("./rutas/proyectoActividadesRutas");
 const { crearLineaTiempoRutas } = require("./rutas/lineaTiempoRutas");
-const { crearProyectoEquipoRutas } = require("./rutas/proyectoEquipoRutas");
 const { crearProyectoFaseResponsablesRutas } = require("./rutas/proyectoFaseResponsablesRutas");
 const { crearProyectoDocumentosRutas } = require("./rutas/proyectoDocumentosRutas");
 const { crearResumenEtapasRutas } = require("./rutas/resumenEtapasRutas");
@@ -99,7 +98,6 @@ function crearApp() {
   app.use("/proyectos", requireAuth, crearProyectosRutas(pool));
   app.use("/proyectos/:proyectoId/actividades", requireAuth, crearProyectoActividadesRutas(pool));
   app.use("/proyectos/:proyectoId/linea-tiempo", requireAuth, crearLineaTiempoRutas(pool));
-  app.use("/proyectos/:proyectoId/equipo", requireAuth, crearProyectoEquipoRutas(pool));
   app.use(
     "/proyectos/:proyectoId/fase-responsables",
     requireAuth,

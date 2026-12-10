@@ -60,6 +60,7 @@ describe("auditor de desconexiones", () => {
     ocF4b: `OC-F4B-${s}`,
     pryF5: `PRY-F5-${s}`,
     reqF5: `REQ-F5-${s}`,
+    cotF5: `COT-F5-${s}`,
     pryF6: `PRY-F6-${s}`,
     pryF7: `PRY-F7-${s}`,
     expF7: `EXP-F7-${s}`,
@@ -406,8 +407,16 @@ describe("auditor de desconexiones", () => {
       estado: "pendiente",
     });
 
-    // F3: equipo sin expediente, entrega con seriales malos, reporte en otro proyecto
-    const pryF3 = await proyecto(C.pryF3, { estado: "planeacion" });
+    // F3: equipo sin expediente, entrega con seriales malos, reporte en otro proyecto y, desde la
+    // Fase 5, un responsable inactivo (D14.a)
+    const inactivo = await insertar("usuarios", {
+      nombre: "Auditoría Inactivo",
+      correo: `auditoria-inactivo-${s}@speal.test`,
+      password_hash: "x",
+      rol: "usuario",
+      activo: 0,
+    });
+    const pryF3 = await proyecto(C.pryF3, { estado: "planeacion", responsable_id: inactivo });
     await requisicion(C.reqF3, pryF3, { estado: "convertida_oc" });
     await insertar("equipos", {
       numero_serie: C.snF3,
@@ -435,9 +444,10 @@ describe("auditor de desconexiones", () => {
       tipo_servicio: "asistencia",
       tecnico_responsable_id: usuario,
     });
+    // El equipo oculto queda como historial: ya no cuenta para D14.a (Fase 5).
     await insertar("proyecto_equipo", {
-      proyecto_id: pryF3,
-      usuario_id: usuario,
+      proyecto_id: pryF2,
+      usuario_id: inactivo,
       rol_en_proyecto: "Apoyo",
     });
     C.tarea = `TAREA-${await insertar("tareas", {
@@ -471,6 +481,9 @@ describe("auditor de desconexiones", () => {
     // F5: requisición viva de un proyecto eliminado; F6: proyecto de un cliente eliminado
     const pryF5 = await proyecto(C.pryF5, { estado: "planeacion" });
     await requisicion(C.reqF5, pryF5);
+    // Cotización ligada a un proyecto borrado por SQL, de antes de la Fase 5 (D15.a)
+    const cotF5 = await cotizacion(C.cotF5, "aceptada", "Planta del proyecto borrado");
+    await pool.query("UPDATE cotizaciones SET proyecto_id = ? WHERE id = ?", [pryF5, cotF5]);
     await pool.query("UPDATE proyectos SET deleted_at = NOW() WHERE id = ?", [pryF5]);
     const clienteBorrado = await insertar("clientes", {
       nombre_razon_social: `Cliente borrado ${s}`,
@@ -547,9 +560,23 @@ describe("auditor de desconexiones", () => {
     ["D14.b", "tarea"],
     ["D14.c", "pryF1"],
     ["D15.a", "reqF5"],
+    ["D15.a", "cotF5"],
     ["D15.b", "pryF6"],
   ])("%s detecta el caso armado (%s)", (id, caso) => {
     expect(indicador(id).casos).toContain(C[caso]);
+  });
+
+  // Fase 5: las tareas sin proyecto son válidas; D14.b se muestra y no suma.
+  test("D14.b es informativo y no suma a los casos de D14", () => {
+    const d14 = medicion.desconexiones.find((d) => d.clave === "D14");
+    expect(indicador("D14.b").informativo).toBe(true);
+    expect(indicador("D14.b").cantidad).toBeGreaterThan(0);
+    expect(d14.casos).toBe(indicador("D14.a").cantidad + indicador("D14.c").cantidad);
+  });
+
+  test("D14.a ya no cuenta el equipo oculto (pryF2 tiene a un inactivo en el equipo)", () => {
+    expect(indicador("D14.a").casos).not.toContain(C.pryF2);
+    expect(indicador("D14.a").total).toBeGreaterThan(0);
   });
 
   // Fase 2b: el costo ya no cuenta la OC pendiente de aprobar de F2.
@@ -583,9 +610,9 @@ describe("auditor de desconexiones", () => {
     const d11 = medicion.desconexiones.find((d) => d.clave === "D11");
     // Desde la 3b quien recibe una transferencia lo confirma (D9.c) y desde la Fase 4 la falla
     // en campo llega al expediente (D11.b): ninguno es estructural.
-    expect(medicion.desconexiones.flatMap((d) => d.indicadores).filter((i) => i.estructural)).toEqual(
-      []
-    );
+    expect(
+      medicion.desconexiones.flatMap((d) => d.indicadores).filter((i) => i.estructural)
+    ).toEqual([]);
     expect(d11.casos).toBe(
       d11.indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.cantidad, 0)
     );

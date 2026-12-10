@@ -91,6 +91,23 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     valida antes de guardar (equipo con expediente y hallazgos: 400; expediente rechazado: 409) y
     se crea un cambio de diseño pendiente en el expediente (`cambios_diseno.reporte_servicio_id`),
     uno por reporte. Con el cambio creado no se desmarca (400): se decide en el expediente.
+- Personas y datos (Fase 5, decisiones del 2026-12-10): `src/dominio/personasProyecto.js` es la
+  única fuente de las reglas.
+  - La etapa a la que entra un proyecto (al crearlo, al pasarlo de fase o al devolverlo) tiene quién
+    responda: si no tiene responsables de etapa, queda el responsable del proyecto, si está activo
+    (`asegurarResponsableDeEtapa`, con auditoría; no bloquea). El último responsable de la etapa
+    actual de un proyecto activo no se quita (409, `ErrorUltimoResponsableEtapa`).
+  - El "equipo del proyecto" (`proyecto_equipo`) se retiró: no hay rutas ni muestra proyectos en
+    Inicio. La tabla queda como historial (línea de tiempo y auditoría la siguen leyendo).
+  - Un cliente con proyectos, cotizaciones o equipos vivos no se elimina (409 con
+    `detalle.documentos`). Eliminar un proyecto (sin documentos) deja sin proyecto sus
+    cotizaciones, con auditoría.
+  - Las tareas sin proyecto son válidas (internas o personales).
+  - Inventario de datos: `npm run inventariar -- local|staging|produccion`
+    (`scripts/inventariar-datos.js`, solo lectura con `scripts/desconexiones/lectura.js`). Clasifica
+    cada registro en ficticio, de prueba o posible real y guarda el detalle en
+    `evaluacion-resultados/`, sin correos ni números de identificación. No copia ni borra: el
+    usuario decide registro por registro.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -283,7 +300,9 @@ una copia de producción; nunca directo a `main`.
   sesión, igual que editar el proyecto). Reciben los avisos de las actividades sin responsable de su
   etapa, además del responsable del proyecto. Esas actividades les aparecen en "Actividades
   pendientes", el proyecto les aparece en su inicio, y reciben un aviso cuando el proyecto entra a su
-  etapa. Se muestran en la pestaña Actividades de la ficha y en Resumen por etapa.
+  etapa. Se muestran en la pestaña Actividades de la ficha y en Resumen por etapa. Desde la Fase 5,
+  la etapa actual tiene al menos uno, salvo que el responsable del proyecto esté inactivo (ver
+  "Personas y datos").
 
 ## Pendientes conocidos (no asumir que ya existen)
 

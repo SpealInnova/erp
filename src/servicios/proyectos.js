@@ -129,6 +129,8 @@ async function crearProyecto(pool, datos, usuarioId) {
     estadoNuevo: proyecto.estado,
     usuarioId,
   });
+  // La primera etapa tiene quién responda: el responsable del proyecto (Fase 5).
+  await faseResponsables.asegurarResponsableDeEtapa(pool, proyecto, proyecto.estado, usuarioId);
 
   return proyecto;
 }
@@ -323,6 +325,8 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
   await proyectoActividadesServicio.generarActividadesParaFase(pool, id, estadoDestino, usuarioId);
   // Las actividades de la fase cuyo documento ya existe quedan completadas.
   await proyectoActividadesServicio.sincronizarConDocumentos(pool, id, usuarioId);
+  // La etapa a la que entra tiene quién responda (Fase 5): si no, el responsable del proyecto.
+  await faseResponsables.asegurarResponsableDeEtapa(pool, actualizado, estadoDestino, usuarioId);
 
   await notificacionesServicio.notificar(pool, {
     usuarioId: actualizado.responsable_id,
@@ -395,6 +399,7 @@ async function eliminarProyecto(pool, id, { password, justificacion }, usuarioId
     throw new ErrorPasswordInvalida();
   }
 
+  await proyectoCotizaciones.liberarCotizaciones(pool, id, usuarioId);
   await proyectosRepositorio.softDelete(pool, id);
 
   await auditoria.registrar(pool, {

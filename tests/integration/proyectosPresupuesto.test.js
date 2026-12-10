@@ -57,6 +57,7 @@ describirSiHayBD("Presupuesto de proyecto (integración contra BD real)", () => 
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
     await borrarCompras(pool, [requisicionId]);
     await pool.query("DELETE FROM proveedores WHERE id = ?", [proveedorId]);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM notificaciones WHERE usuario_id = ?", [usuarioId]);

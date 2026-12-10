@@ -16,6 +16,8 @@ const { DESCONEXIONES, contarRegistros } = require("./desconexiones/consultas");
 const CARPETA = path.join(__dirname, "..", "evaluacion-resultados");
 const EJEMPLOS = 5;
 
+const noSuma = (indicador) => Boolean(indicador.estructural || indicador.informativo);
+
 // Mide todo con una función leer() de solo lectura. La usan el script y las pruebas.
 async function auditar(leer) {
   const contexto = {};
@@ -25,7 +27,8 @@ async function auditar(leer) {
     resultado.push({
       clave: d.clave,
       titulo: d.titulo,
-      casos: indicadores.filter((i) => !i.estructural).reduce((n, i) => n + i.casos.length, 0),
+      // Ni los estructurales ni los informativos suman (ver docs/EVALUACION.md).
+      casos: indicadores.filter((i) => !noSuma(i)).reduce((n, i) => n + i.casos.length, 0),
       // id estable (D1.a, D1.b...) para comparar mediciones entre fases
       indicadores: indicadores.map((i, n) => ({
         id: `${d.clave}.${String.fromCharCode(97 + n)}`,
@@ -43,7 +46,7 @@ function imprimir(medicion, descripcion) {
     console.log(`${d.clave.padEnd(4)} ${d.titulo}: ${d.casos} caso(s)`);
     d.indicadores.forEach((i) => {
       const sobre = i.total !== undefined ? ` de ${i.total}` : "";
-      const marca = i.estructural ? " [estructural]" : "";
+      const marca = i.estructural ? " [estructural]" : i.informativo ? " [informativo]" : "";
       const ejemplos = [...new Set(i.casos)].slice(0, EJEMPLOS).join(", ");
       console.log(
         `  ${i.id.padEnd(6)} ${i.texto}: ${i.cantidad}${sobre}${marca}${ejemplos ? `  (${ejemplos})` : ""}`
@@ -51,7 +54,7 @@ function imprimir(medicion, descripcion) {
     });
   });
   const total = medicion.desconexiones.reduce((n, d) => n + d.casos, 0);
-  console.log(`\nTotal (sin contar las estructurales): ${total} caso(s)`);
+  console.log(`\nTotal (sin contar estructurales ni informativos): ${total} caso(s)`);
   console.log(
     "Registros vivos: " +
       Object.entries(medicion.registros)

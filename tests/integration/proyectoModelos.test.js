@@ -141,6 +141,9 @@ describirSiHayBD("Modelos del proyecto, equipos y FAT (integración)", () => {
     await pool.query("DELETE FROM proyecto_modelos WHERE proyecto_id IN (?)", [proyectos]);
     await borrarBom(pool, ids.expedientes);
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [usuarios]);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id IN (?)", [
+      proyectos,
+    ]);
     await pool.query("DELETE FROM proyectos WHERE id IN (?)", [proyectos]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
     await borrarUsuariosConAvisos(pool, usuarios);

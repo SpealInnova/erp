@@ -88,6 +88,18 @@ async function softDelete(pool, id) {
   await pool.query("UPDATE clientes SET deleted_at = NOW() WHERE id = ?", [id]);
 }
 
+// Lo que impide eliminar un cliente (Fase 5): sus proyectos, cotizaciones y equipos vivos.
+async function contarDocumentos(pool, id) {
+  const [filas] = await pool.query(
+    `SELECT
+       (SELECT COUNT(*) FROM proyectos WHERE cliente_id = ? AND deleted_at IS NULL) AS proyectos,
+       (SELECT COUNT(*) FROM cotizaciones WHERE cliente_id = ? AND deleted_at IS NULL) AS cotizaciones,
+       (SELECT COUNT(*) FROM equipos WHERE cliente_id = ? AND deleted_at IS NULL) AS equipos`,
+    [id, id, id]
+  );
+  return Object.fromEntries(Object.entries(filas[0]).map(([k, v]) => [k, Number(v)]));
+}
+
 module.exports = {
   CLIENTE_INCOMPLETO,
   crear,
@@ -96,4 +108,5 @@ module.exports = {
   listar,
   actualizar,
   softDelete,
+  contarDocumentos,
 };

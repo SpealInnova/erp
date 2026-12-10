@@ -903,7 +903,7 @@ async function principal() {
     encontrada: indicadores.find((i) => i.id === id).casos.includes(codigo(c)),
   }));
   const otras = indicadores
-    .filter((i) => !i.estructural)
+    .filter((i) => !i.estructural && !i.informativo)
     .map((i) => ({
       id: i.id,
       texto: i.texto,

@@ -46,6 +46,7 @@ describirSiHayBD("Línea de tiempo de proyecto (integración contra BD real)", (
   afterAll(async () => {
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM notificaciones WHERE usuario_id = ?", [usuarioId]);

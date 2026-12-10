@@ -97,11 +97,7 @@ const {
 } = require("../dominio/erroresUsuarios");
 const { ErrorNotificacionNoEncontrada } = require("../dominio/erroresNotificaciones");
 const {
-  ErrorMiembroYaEnEquipo,
-  ErrorMiembroNoEncontrado,
-  ErrorUsuarioInvalido,
-} = require("../dominio/erroresProyectoEquipo");
-const {
+  ErrorUltimoResponsableEtapa,
   ErrorResponsableYaAsignado,
   ErrorResponsableEtapaNoEncontrado,
   ErrorResponsableEtapaInvalido,
@@ -427,19 +423,10 @@ function manejadorErrores(error, req, res, next) {
     return res.status(404).json({ error: error.message });
   }
 
-  if (error instanceof ErrorMiembroNoEncontrado) {
-    return res.status(404).json({ error: error.message });
-  }
-  if (error instanceof ErrorMiembroYaEnEquipo) {
-    return res.status(409).json({ error: error.message });
-  }
-  if (error instanceof ErrorUsuarioInvalido) {
-    return res.status(400).json({ error: error.message });
-  }
   if (error instanceof ErrorResponsableEtapaNoEncontrado) {
     return res.status(404).json({ error: error.message });
   }
-  if (error instanceof ErrorResponsableYaAsignado) {
+  if (error instanceof ErrorResponsableYaAsignado || error instanceof ErrorUltimoResponsableEtapa) {
     return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorResponsableEtapaInvalido) {

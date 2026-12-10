@@ -55,6 +55,10 @@ describirSiHayBD("CRUD de Proyectos (integración contra BD real)", () => {
       "DELETE FROM proyecto_actividades WHERE proyecto_id IN (SELECT id FROM proyectos WHERE responsable_id = ?)",
       [usuarioId]
     );
+    await pool.query(
+      "DELETE FROM proyecto_fase_responsables WHERE proyecto_id IN (SELECT id FROM proyectos WHERE responsable_id = ?)",
+      [usuarioId]
+    );
     await pool.query("DELETE FROM proyectos WHERE responsable_id = ?", [usuarioId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM notificaciones WHERE usuario_id = ?", [usuarioId]);
@@ -113,6 +117,9 @@ describirSiHayBD("CRUD de Proyectos (integración contra BD real)", () => {
     // intermedio: lo que se garantiza es que el consecutivo siempre avanza.
     expect(numeroNuevo).toBeGreaterThan(numeroAnterior);
 
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [
+      respuesta.body.proyecto.id,
+    ]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [respuesta.body.proyecto.id]);
   });
 
@@ -148,6 +155,9 @@ describirSiHayBD("CRUD de Proyectos (integración contra BD real)", () => {
       .send({ codigo_pry: codigoOtro });
     expect(respuesta.status).toBe(409);
 
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [
+      otro.body.proyecto.id,
+    ]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [otro.body.proyecto.id]);
   });
 
@@ -323,6 +333,9 @@ describirSiHayBD("CRUD de Proyectos (integración contra BD real)", () => {
 
       await pool.query("UPDATE cotizaciones SET proyecto_id = NULL WHERE id = ?", [
         cotizacionAceptadaId,
+      ]);
+      await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [
+        respuesta.body.proyecto.id,
       ]);
       await pool.query("DELETE FROM proyectos WHERE id = ?", [respuesta.body.proyecto.id]);
     });

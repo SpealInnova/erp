@@ -19,6 +19,7 @@ vacía en cada corrida). Llevan conteos y códigos
 | `npm run volumen [-- --proyectos N]` | solo `erp_eval` local | Repite el escenario N veces (50 por omisión) |
 | `npm run rendimiento [-- --veces N]` | solo `erp_eval` local | p50/p95 de listas, tableros y la BOM (20 por omisión) |
 | `npm run datos-ficticios -- local\|staging [--borrar]` | `erp_eval` o `erp-test.speal-pad.com` | Carga (o quita) los datos ficticios de la BOM (Fase 2c) |
+| `npm run inventariar -- local\|staging\|produccion` | igual que el auditor | Clasifica cada registro en ficticio, de prueba o posible real (solo lectura, Fase 5) |
 
 ### Auditor (`scripts/auditar-desconexiones.js`)
 
@@ -85,7 +86,8 @@ vacía en cada corrida). Llevan conteos y códigos
 ## Qué mide cada desconexión
 
 Las marcadas **[E]** son estructurales: el ERP no tiene dónde registrar el dato, así que se
-cuentan todos los registros y no suman al total de casos.
+cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** son informativas
+(desde la Fase 5): el dato es válido, se muestra y tampoco suma.
 
 | Clave | Indicadores |
 |---|---|
@@ -102,8 +104,8 @@ cuentan todos los registros y no suman al total de casos.
 | D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. Hallazgos de un equipo con expediente sin decidir si afectan el diseño, o marcados sin su cambio (estructural hasta la 3b) |
 | D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin los expedientes de sus modelos liberados · Producción sin OC aprobada · Calidad/FAT sin todos los equipos registrados con su serial · Logística sin FAT conforme de cada equipo (hasta la 3a: validación conforme del expediente) · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
 | D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. "Recibir materiales" completada sin recepción en el almacén (estructural hasta la 2b) |
-| D14 Personas | a. Filas en el "equipo del proyecto" (oculto) · b. Tareas sin proyecto · c. Actividades de la fase actual sin responsable ni responsable de etapa |
-| D15 Datos eliminados | a. Documentos de un proyecto eliminado · b. Proyectos de un cliente eliminado |
+| D14 Personas | a. Proyectos activos con responsable inactivo (hasta la 5: filas en el "equipo del proyecto" oculto) · b. Tareas sin proyecto, **[I]** desde la 5 · c. Actividades de la fase actual sin responsable ni responsable de etapa (desde la 5 solo los datos anteriores) |
+| D15 Datos eliminados | a. Documentos de un proyecto eliminado (desde la 5 también cotizaciones) · b. Proyectos de un cliente eliminado |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -436,8 +438,63 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     manual);
   - revisión de sitio en local: 62 de 62 pantallas OK.
 
+## Fase 5: personas y datos reales (2026-12-10)
+
+- **Responsables por etapa por omisión** (decisiones del usuario del 2026-12-10; reglas en
+  `src/dominio/personasProyecto.js`): al crear un proyecto, pasarlo de fase o devolverlo, si la
+  etapa a la que entra no tiene responsables queda el responsable del proyecto (si está activo; si
+  no, no bloquea). El último responsable de la etapa actual no se quita (409).
+- **Equipo oculto retirado:** sin rutas (`/proyectos/:id/equipo` da 404) y sin mostrar proyectos
+  en Inicio. La tabla `proyecto_equipo` queda como historial: la línea de tiempo y la auditoría
+  siguen mostrando sus eventos.
+- **Borrar sin dejar huérfanos:** un cliente con proyectos, cotizaciones o equipos vivos no se
+  elimina (409 con la lista). Eliminar un proyecto deja sin proyecto sus cotizaciones (auditado),
+  que se pueden ligar a otro.
+- **Tareas sin proyecto:** son válidas (internas o personales). D14.b pasa a informativo.
+- **Migración 103** (solo datos, se puede repetir): pone al responsable del proyecto en la fase
+  actual de cada proyecto activo que no tiene responsable de etapa. Reactiva una asignación
+  quitada en lugar de duplicarla. Un responsable inactivo queda por revisar (D14.a).
+  `docs/prechequeo-produccion.sql`, secciones 10 a 14, lista lo que queda por revisar.
+- **Inventario de datos** (`npm run inventariar`, solo lectura): por tabla, cada registro vivo
+  queda como ficticio (`[Ficticio]` o `FIC-`, él o lo que lo contiene), de prueba (prueba, test,
+  demo, QA, E2E, EVAL o "ficticio" sin corchetes) o posible real. Da código, nombre, quién lo creó
+  (o su responsable o solicitante) y cuándo; nunca correos, teléfonos ni números de
+  identificación. No copia ni borra: el usuario decide registro por registro.
+- **Auditor:** D14.a = proyectos activos con responsable inactivo; D14.b informativo; D15.a cuenta
+  también las cotizaciones de un proyecto eliminado. Los totales ya no suman los informativos.
+- **Avisos de vencimiento:** con un responsable de etapa en cada proyecto, la consulta de avisos
+  pasó de 12 a 90 ms en `erp_eval` porque empezaba por los responsables y leía todas las
+  actividades de cada proyecto. Ahora empieza por las actividades de la ventana (`STRAIGHT_JOIN`
+  en `listarParaAviso`).
+- **Medición (2026-12-10, `erp_eval`):**
+  - después de la 103: 0 proyectos activos sin responsable en su fase actual;
+  - escenario: D14.c ya no aparece en el proyecto (ninguna "otra desconexión"); 4 provocadas, 15
+    prevenidas; 71 peticiones, 208 campos digitados y 113 elegidos (igual que la 4);
+  - auditor después del escenario y 50 proyectos más: D14 y D15 en 0 de 461 proyectos. D1.a,
+    D10.a y D11.b siguen en 157, 156 y 156 (datos anteriores); el total sube solo por las 4
+    provocadas de cada corrida;
+  - volumen: 50 proyectos y 3.550 peticiones en 52,1 s;
+  - rendimiento (p50): `/proyectos` 18 ms, `/actividades/pendientes` 85 ms (172 ms antes de
+    ajustar los avisos; 59 ms en la 4 con 408 proyectos: crece con las 43.125 pendientes del
+    usuario de la evaluación), tableros general 145 ms, gerencial 195 ms y tiempos 129 ms;
+  - inventario local: los 9 proyectos ficticios y sus 4 clientes, ficticios; lo del escenario y
+    el volumen, de prueba; quedan como posibles reales los ítems de almacén del volumen y el
+    usuario de la evaluación;
+  - datos ficticios: `--borrar` (los clientes ficticios se eliminan después de sus proyectos) y
+    cargar funcionan; cada proyecto ficticio queda con quien lo carga como responsable de
+    Prospecto;
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
 ## Pruebas
 
+- `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
+  `tests/integration/migracionResponsablesEtapa.test.js`, `tests/unit/inventarioDatos.test.js`,
+  `tests/integration/inventarioDatos.test.js` y `tests/e2e/fase-responsables.spec.js`: la Fase 5
+  (responsable de etapa al crear, pasar y devolver, sin duplicar y sin bloquear con un responsable
+  inactivo; el último de la etapa actual no se quita; rutas del equipo retiradas y Inicio sin el
+  equipo; cliente con proyectos, cotizaciones o equipos 409; proyecto eliminado que libera sus
+  cotizaciones con auditoría; 103 acotada y repetible; inventario de solo lectura que clasifica y
+  no saca correos ni identificaciones).
 - `tests/unit/comercialEntrega.test.js`, `tests/integration/comercialEntrega.test.js`,
   `tests/integration/migracionComercialEntrega.test.js` y `tests/e2e/comercial-entrega.spec.js`: la
   Fase 4 (presupuesto antes de IVA que se recalcula al ligar, aceptar, versionar y quitar, y 400 al

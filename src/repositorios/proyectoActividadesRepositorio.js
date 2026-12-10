@@ -187,8 +187,11 @@ async function listarParaAviso(pool, { diasAviso, diasVencida, usuarioId }) {
        UNION
        SELECT ${columnas}, r.usuario_id AS destinatario_id
          FROM proyecto_actividades a
-         JOIN proyectos p ON p.id = a.proyecto_id
-         JOIN proyecto_fase_responsables r
+         -- Primero las actividades de la ventana y luego el responsable de su etapa: desde la
+         -- Fase 5 cada proyecto activo tiene uno, y empezar por ellos lee todas las actividades
+         -- de cada proyecto (90 ms en vez de 12 con 461 proyectos en erp_eval).
+         STRAIGHT_JOIN proyectos p ON p.id = a.proyecto_id
+         STRAIGHT_JOIN proyecto_fase_responsables r
            ON r.proyecto_id = a.proyecto_id AND r.fase = a.fase AND r.deleted_at IS NULL
         WHERE ${enVentana} AND a.responsable_id IS NULL
      ) avisos

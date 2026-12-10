@@ -697,10 +697,17 @@ const DESCONEXIONES = [
     clave: "D14",
     titulo: "Personas",
     async medir(leer) {
-      const equipo = await leer(
-        `SELECT p.codigo_pry AS codigo FROM proyecto_equipo pe
-         JOIN proyectos p ON p.id = pe.proyecto_id AND p.deleted_at IS NULL
-         WHERE pe.deleted_at IS NULL`
+      // Desde la Fase 5 responden el responsable del proyecto y los de cada etapa (el equipo
+      // oculto se retiró): un responsable inactivo deja el proyecto sin quién responda.
+      const inactivo = await leer(
+        `SELECT p.codigo_pry AS codigo FROM proyectos p
+         JOIN usuarios u ON u.id = p.responsable_id
+         WHERE p.deleted_at IS NULL AND p.estado NOT IN ('cerrado', 'cancelado')
+           AND (u.activo = 0 OR u.deleted_at IS NOT NULL)`
+      );
+      const activos = await leer(
+        `SELECT COUNT(*) AS n FROM proyectos
+         WHERE deleted_at IS NULL AND estado NOT IN ('cerrado', 'cancelado')`
       );
       const tareas = await leer(
         `SELECT CONCAT('TAREA-', id) AS codigo FROM tareas
@@ -716,10 +723,12 @@ const DESCONEXIONES = [
       );
       return [
         {
-          texto: 'Personas en el "equipo del proyecto" (oculto en la pantalla)',
-          casos: codigos(equipo),
+          texto: "Proyectos activos con responsable inactivo (hasta la 5: equipo oculto)",
+          casos: codigos(inactivo),
+          total: Number(activos[0].n),
         },
-        { texto: "Tareas sin proyecto", casos: codigos(tareas) },
+        // Las tareas internas o personales son válidas (decisión del 2026-12-10): solo informa.
+        { texto: "Tareas sin proyecto (internas o personales)", casos: codigos(tareas), informativo: true },
         {
           texto: "Proyectos con actividades de su fase sin responsable ni responsable de etapa",
           casos: codigos(sinQuien),
@@ -738,6 +747,7 @@ const DESCONEXIONES = [
         ["actas_cierre_satisfaccion", "numero_acta"],
         ["reportes_servicio_tecnico", "numero_reporte"],
         ["equipos", "numero_serie"],
+        ["cotizaciones", "numero_cotizacion"],
       ];
       const huerfanos = [];
       for (const [tabla, columna] of HIJOS) {

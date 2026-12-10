@@ -103,6 +103,7 @@ describirSiHayBD("Comercial, entrega y servicio (Fase 4, integración)", () => {
     if (ids.proyectos.length) {
       await q("DELETE FROM proyecto_actividades WHERE proyecto_id IN (?)", [ids.proyectos]);
       await q("DELETE FROM transiciones_estado WHERE proyecto_id IN (?)", [ids.proyectos]);
+      await q("DELETE FROM proyecto_fase_responsables WHERE proyecto_id IN (?)", [ids.proyectos]);
       await q("DELETE FROM proyectos WHERE id IN (?)", [ids.proyectos]);
     }
     await q("DELETE FROM cotizacion_items WHERE cotizacion_id IN (?)", [ids.cotizaciones]);
