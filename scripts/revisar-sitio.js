@@ -68,6 +68,7 @@ const FORMULARIOS_NUEVOS = [
   "requisiciones/nuevo",
   "ordenes-compra/nuevo",
   "almacen/items/nuevo",
+  "almacen/carga-inicial",
   "expedientes-diseno/nuevo",
   "reportes-servicio/nuevo",
   "equipos/nuevo",

@@ -24,7 +24,24 @@ class ErrorItemConStock extends Error {
   }
 }
 
+// Carga inicial: el archivo falta o no es un Excel que se pueda leer (400).
+class ErrorArchivoCarga extends Error {}
+
+// Carga inicial con errores en las filas: no se carga nada (400). detalle: { errores }.
+class ErrorCargaConErrores extends Error {
+  constructor(errores) {
+    super(
+      errores.length === 1
+        ? "El archivo tiene 1 error: corrígelo y vuelve a subirlo. No se cargó nada."
+        : `El archivo tiene ${errores.length} errores: corrígelos y vuelve a subirlo. No se cargó nada.`
+    );
+    this.detalle = { errores };
+  }
+}
+
 module.exports = {
+  ErrorArchivoCarga,
+  ErrorCargaConErrores,
   ErrorItemInventarioNoEncontrado,
   ErrorCodigoInventarioDuplicado,
   ErrorMovimientoInventario,

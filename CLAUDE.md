@@ -116,6 +116,19 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   Una requisición sin proyecto es una reposición de almacén y se marca con `reposicion: true`.
   "Consumido de almacén" del proyecto = salidas menos lo que el proyecto devuelve (entradas con
   el proyecto), al costo de cada movimiento.
+- Carga inicial del almacén (decisiones del 2026-12-10): `src/dominio/cargaInventario.js` (lectura
+  del Excel) y `src/servicios/cargaInventario.js`.
+  - Excel FO-AM-001: hojas MATERIALES, EQUIPOS y HERRAMIENTA, más GASES; las columnas se buscan por
+    su título (sirve el formato oficial) y la plantilla agrega COSTO UNITARIO (SIN IVA).
+  - `POST /inventario/carga-inicial/revision` revisa sin guardar; `POST /inventario/carga-inicial`
+    carga todo o nada en una transacción: cada ítem con su auditoría y, si trae cantidad, una
+    entrada "Carga inicial (archivo)" a su costo. Sin avisos de stock mínimo.
+  - Error (bloquea): código repetido en el archivo o que ya existe, vivo o eliminado; datos que
+    faltan; ubicación fuera de las listas. Advertencia (no bloquea): sin cantidad o sin costo.
+  - La hace `registrar_inventario`; `registrar_inventario_gases` solo carga gases.
+  - Se lee con `read-excel-file`. La plantilla (`src/public/plantillas/carga-inicial-inventario.xlsx`)
+    y el inventario ficticio (códigos FIC-I…, solo local y staging) salen de
+    `scripts/plantilla-carga-inventario.js`, con `write-excel-file` (dependencia de desarrollo).
 - Compras conectadas (Fase 2b): requisición → OC → recepción → entrega.
   - Una línea de requisición es ítem del inventario (`inventario_item_id`), servicio
     (`no_inventariable`) o material nuevo (sin código, solo en la requisición).
@@ -261,9 +274,10 @@ una copia de producción; nunca directo a `main`.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).
 - Almacén (`almacen.js`, carga con los módulos en IIFE): `#/almacen` (Inventario, filas
-  expandibles), `#/almacen/items/<id>`, `#/almacen/movimientos` (`?proyecto=ID` o `?item=ID`) y
-  `#/almacen/prestamos`. `montarListado` acepta `filtroEstado` (otro parámetro en lugar de
-  `estado`) y `extra` (parámetros fijos).
+  expandibles), `#/almacen/items/<id>`, `#/almacen/movimientos` (`?proyecto=ID` o `?item=ID`),
+  `#/almacen/prestamos` y `#/almacen/carga-inicial` (subir, revisar y cargar el Excel).
+  `montarListado` acepta `filtroEstado` (otro parámetro en lugar de `estado`) y `extra`
+  (parámetros fijos).
 - Compras conectadas (cargan después de `almacen.js`): `selectorInventario.js` (buscar un ítem por
   código o descripción, tipo de línea, diálogo "Crear ítem") y `almacenCompras.js` (diálogos de
   recepción y entrega, `#/almacen/por-recibir` y `#/almacen/por-entregar`).

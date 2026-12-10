@@ -122,11 +122,26 @@ async function softDelete(pool, id, usuarioId) {
   ]);
 }
 
+// Los ítems (vivos o eliminados) que ya usan alguno de esos códigos: la clave única incluye
+// los eliminados. De a 500 códigos por consulta.
+async function buscarCodigos(pool, codigos) {
+  const encontrados = [];
+  for (let i = 0; i < codigos.length; i += 500) {
+    const [filas] = await pool.query(
+      "SELECT codigo, deleted_at FROM inventario_items WHERE codigo IN (?)",
+      [codigos.slice(i, i + 500)]
+    );
+    encontrados.push(...filas);
+  }
+  return encontrados;
+}
+
 module.exports = {
   crear,
   obtenerPorId,
   obtenerParaMovimiento,
   buscarPorCodigo,
+  buscarCodigos,
   listar,
   contarPorSolicitar,
   actualizar,

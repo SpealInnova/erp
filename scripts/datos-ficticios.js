@@ -459,7 +459,15 @@ async function borrar(api, password) {
     const { movimientos } = (
       await api.get(`/inventario/movimientos?item_id=${item.id}&tamanoPagina=100`)
     ).datos;
-    if (!delCatalogo || movimientos.length > propios) {
+    // El inventario ficticio de la carga inicial (FIC-I…, scripts/plantilla-carga-inventario.js)
+    // tiene a lo sumo su entrada "Carga inicial".
+    const deLaCarga =
+      !delCatalogo &&
+      movimientos.length <= 1 &&
+      movimientos.every(
+        (m) => m.tipo === "entrada" && /^Carga inicial/.test(m.observaciones || "")
+      );
+    if (delCatalogo ? movimientos.length > propios : !deLaCarga) {
       dejados.push(`${item.codigo}: tiene ${movimientos.length} movimientos`);
       continue;
     }

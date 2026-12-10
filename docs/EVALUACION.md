@@ -20,6 +20,7 @@ vacía en cada corrida). Llevan conteos y códigos
 | `npm run rendimiento [-- --veces N]` | solo `erp_eval` local | p50/p95 de listas, tableros y la BOM (20 por omisión) |
 | `npm run datos-ficticios -- local\|staging [--borrar]` | `erp_eval` o `erp-test.speal-pad.com` | Carga (o quita) los datos ficticios de la BOM (Fase 2c) |
 | `npm run inventariar -- local\|staging\|produccion` | igual que el auditor | Clasifica cada registro en ficticio, de prueba o posible real (solo lectura, Fase 5) |
+| `node scripts/plantilla-carga-inventario.js plantilla\|ficticio` | archivo local | Escribe la plantilla de la carga inicial del almacén o un inventario ficticio de 70 ítems `FIC-I…` (`evaluacion-resultados/inventario-ficticio.xlsx`) para subirlo en Almacén → Carga inicial (local o staging, nunca producción); `datos-ficticios --borrar` lo quita mientras solo tenga su carga |
 
 ### Auditor (`scripts/auditar-desconexiones.js`)
 

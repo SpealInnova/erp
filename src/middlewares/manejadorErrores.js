@@ -138,6 +138,8 @@ const {
 } = require("../dominio/erroresArchivosAdjuntos");
 const { ErrorSinPermiso, ErrorAutoAprobacion } = require("../dominio/erroresPermisos");
 const {
+  ErrorArchivoCarga,
+  ErrorCargaConErrores,
   ErrorItemInventarioNoEncontrado,
   ErrorCodigoInventarioDuplicado,
   ErrorMovimientoInventario,
@@ -391,6 +393,12 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorItemInventarioNoEncontrado) {
     return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorArchivoCarga) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorCargaConErrores) {
+    return res.status(400).json({ error: error.message, detalle: error.detalle });
   }
   if (error instanceof ErrorMovimientoIncompleto) {
     return res.status(400).json({ error: error.message });

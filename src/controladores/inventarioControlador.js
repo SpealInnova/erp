@@ -1,4 +1,5 @@
 const inventario = require("../servicios/inventario");
+const cargaInventario = require("../servicios/cargaInventario");
 const ordenesCompra = require("../servicios/ordenesCompra");
 const requisiciones = require("../servicios/requisiciones");
 const { esquemaListado } = require("../validaciones/listados");
@@ -9,6 +10,7 @@ const {
   listarItemsQuerySchema,
   listarMovimientosQuerySchema,
   listarPrestamosQuerySchema,
+  archivoCargaSchema,
 } = require("../validaciones/inventarioSchemas");
 const { AREAS, BLOQUES, NIVELES } = require("../dominio/inventario");
 
@@ -109,6 +111,17 @@ function crearInventarioControlador(pool) {
     });
   }
 
+  // Carga inicial desde el Excel FO-AM-001: revisar (no guarda) y cargar (todo o nada).
+  async function revisarCarga(req, res) {
+    const archivo = req.file ? archivoCargaSchema.parse(req.file) : null;
+    res.status(200).json(await cargaInventario.revisar(pool, archivo, req.usuario.id));
+  }
+
+  async function cargarInicial(req, res) {
+    const archivo = req.file ? archivoCargaSchema.parse(req.file) : null;
+    res.status(201).json(await cargaInventario.cargar(pool, archivo, req.usuario.id));
+  }
+
   // Listas de ubicación del formato, para los selectores.
   function ubicaciones(req, res) {
     res.status(200).json({ areas: AREAS, bloques: BLOQUES, niveles: NIVELES });
@@ -126,6 +139,8 @@ function crearInventarioControlador(pool) {
     porRecibir,
     porEntregar,
     ubicaciones,
+    revisarCarga,
+    cargarInicial,
   };
 }
 

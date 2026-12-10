@@ -1,4 +1,4 @@
-/* global alerta, api, boton, botonCancelar, confirmarCreacion, construirCampo, contenido,
+/* global alerta, api, apiSubirArchivo, boton, botonCancelar, confirmarCreacion, construirCampo, contenido,
    encabezado, formatearMoneda, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, obtenerProyectos, obtenerUsuarios, pill, puede */
 /* ------------------------------------------------------------------
@@ -8,6 +8,7 @@
      ("Solicitar" al llegar al mínimo). El panel registra movimientos, muestra
      el kardex y edita los datos del ítem.
    - #/almacen/items/nuevo y #/almacen/items/<id>: crear un ítem y su ficha.
+   - #/almacen/carga-inicial: carga el inventario desde el Excel FO-AM-001.
    - #/almacen/movimientos: el registro de entradas y salidas (?proyecto=ID o
      ?item=ID lo filtran).
    - #/almacen/prestamos: herramientas prestadas, con su devolución.
@@ -101,7 +102,10 @@
   async function vistaInventario() {
     marcarMenu("almacen-inventario");
     const botones = puedeRegistrar()
-      ? [boton("Nuevo ítem", () => (window.location.hash = "#/almacen/items/nuevo"))]
+      ? [
+          boton("Carga inicial", () => (window.location.hash = "#/almacen/carga-inicial"), true),
+          boton("Nuevo ítem", () => (window.location.hash = "#/almacen/items/nuevo")),
+        ]
       : [];
     contenido.replaceChildren(encabezado("Inventario", botones));
     await montarListado({
@@ -868,7 +872,256 @@
     });
   }
 
+  // ------------------------------------------------------------ Carga inicial
+
+  // #/almacen/carga-inicial: sube el Excel FO-AM-001 (o la plantilla), lo revisa sin guardar
+  // y, si no tiene errores, lo carga todo en una sola operación (todo o nada).
+  const RUTA_PLANTILLA = "/plantillas/carga-inicial-inventario.xlsx";
+
+  function tablaFilasCarga(columnas, filas) {
+    const tarjeta = crear("div", "tarjeta-ancha");
+    const tabla = crear("table", "tabla-kardex");
+    const cabecera = crear("tr");
+    columnas.forEach((texto) => {
+      const th = crear("th", COLUMNAS_NUMERICAS.includes(texto) ? "num" : "", texto);
+      th.scope = "col";
+      cabecera.append(th);
+    });
+    const thead = crear("thead");
+    thead.append(cabecera);
+    const cuerpo = crear("tbody");
+    filas.forEach((celdas) => {
+      const fila = crear("tr");
+      celdas.forEach(([valor, clase]) => fila.append(crear("td", clase || "", valor ?? "")));
+      cuerpo.append(fila);
+    });
+    tabla.append(thead, cuerpo);
+    tarjeta.append(tabla);
+    return tarjeta;
+  }
+
+  // Errores y advertencias: hoja, fila del Excel, código y qué pasa.
+  function tablaProblemas(problemas) {
+    return tablaFilasCarga(
+      ["Hoja", "Fila", "Código", "Qué pasa"],
+      problemas.map((p) => [
+        [p.hoja || "Archivo"],
+        [p.fila ? String(p.fila) : "", "nowrap"],
+        [p.codigo || "", "nowrap"],
+        [p.mensaje],
+      ])
+    );
+  }
+
+  function textoResumen(resumen) {
+    const partes = TIPOS.filter((t) => resumen.por_tipo[t.valor] > 0).map(
+      (t) => `${resumen.por_tipo[t.valor]} ${t.texto.toLowerCase()}`
+    );
+    return `${resumen.items} ítems (${partes.join(", ") || "ninguno"}) · ${
+      resumen.con_existencias
+    } con existencias · valor ${pesos(resumen.valor_total)} sin IVA`;
+  }
+
+  function pintarRevision(destino, revision, alCargar) {
+    destino.replaceChildren();
+    const { errores, advertencias, filas, resumen } = revision;
+    destino.append(crear("p", "subtitulo", `${revision.archivo}: ${textoResumen(resumen)}`));
+    if (errores.length > 0) {
+      destino.append(
+        alerta(
+          "error",
+          `El archivo tiene ${errores.length} ${errores.length === 1 ? "error" : "errores"}. Corrígelo en el Excel y vuelve a revisarlo: mientras haya errores no se carga nada.`
+        ),
+        tablaProblemas(errores)
+      );
+    }
+    if (advertencias.length > 0) {
+      destino.append(
+        alerta(
+          "aviso",
+          `${advertencias.length} ${advertencias.length === 1 ? "advertencia" : "advertencias"} (no impiden la carga):`
+        ),
+        tablaProblemas(advertencias)
+      );
+    }
+    if (filas.length > 0) {
+      const MAXIMO = 200;
+      destino.append(
+        crear(
+          "h3",
+          "",
+          filas.length > MAXIMO ? `Ítems del archivo (primeros ${MAXIMO})` : "Ítems del archivo"
+        ),
+        tablaFilasCarga(
+          [
+            "Tipo",
+            "Código",
+            "Descripción",
+            "Unidad",
+            "Cantidad",
+            "Costo unit.",
+            "Mínimo",
+            "Ubicación",
+          ],
+          filas
+            .slice(0, MAXIMO)
+            .map((f) => [
+              [TEXTO_TIPO[f.tipo]],
+              [f.codigo, "nowrap"],
+              [f.descripcion],
+              [f.unidad],
+              [numero(f.cantidad), "num"],
+              [f.costo ? pesos(f.costo) : "—", "num"],
+              [f.stock_minimo === null ? "" : numero(f.stock_minimo), "num"],
+              [ubicacionTexto(f)],
+            ])
+        )
+      );
+    }
+    if (errores.length === 0 && filas.length > 0) {
+      const cargar = boton(`Cargar ${filas.length} ítems`, () => alCargar(cargar));
+      destino.append(cargar);
+    }
+  }
+
+  async function vistaCargaInicial() {
+    marcarMenu("almacen-inventario");
+    const volver = boton("Volver al inventario", () => (window.location.hash = "#/almacen"), true);
+    contenido.replaceChildren(encabezado("Carga inicial del inventario", [volver]));
+    if (!puedeRegistrar()) {
+      contenido.append(
+        alerta("error", "La carga inicial la hace almacén (o, para los gases, su coordinador).")
+      );
+      return;
+    }
+
+    const pasos = crear("div", "tarjeta");
+    const plantilla = crear("a", "", "Descargar la plantilla de carga (Excel)");
+    plantilla.href = RUTA_PLANTILLA;
+    plantilla.download = "carga-inicial-inventario.xlsx";
+    const paso1 = crear("p", "", "1. Llena la plantilla, una hoja por tipo: ");
+    paso1.append(
+      plantilla,
+      ". También sirve el FO-AM-001 oficial; agrégale la columna COSTO UNITARIO (SIN IVA) para que el inventario quede valorizado."
+    );
+    pasos.append(
+      paso1,
+      crear(
+        "p",
+        "",
+        "2. Súbela y revísala: el ERP marca cada fila con problema (código repetido o que ya existe, datos que faltan, ubicación fuera de la lista). Nada se guarda al revisar."
+      ),
+      crear(
+        "p",
+        "",
+        '3. Sin errores, carga todo de una vez: cada ítem queda creado y, si trae cantidad, con su entrada "Carga inicial" en el kardex a su costo.'
+      )
+    );
+
+    const form = crear("form", "tarjeta");
+    const etiqueta = crear("label", "", "Archivo de Excel (.xlsx)");
+    const input = crear("input");
+    input.type = "file";
+    input.id = "archivo-carga-inicial";
+    input.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    etiqueta.htmlFor = input.id;
+    const revisar = crear("button", "boton boton-pequeno", "Revisar archivo");
+    revisar.type = "submit";
+    const mensaje = crear("div");
+    form.append(etiqueta, input, revisar, mensaje);
+    const resultado = crear("div");
+    contenido.append(pasos, form, resultado);
+
+    const conArchivo = () => {
+      const datos = new FormData();
+      datos.append("archivo", input.files[0]);
+      return datos;
+    };
+
+    async function cargar(botonCargar) {
+      const total = botonCargar.textContent.replace("Cargar ", "");
+      if (
+        !window.confirm(`¿Confirmas cargar ${total} al almacén? No se puede deshacer en bloque.`)
+      ) {
+        return;
+      }
+      botonCargar.disabled = true;
+      revisar.disabled = true;
+      const esperando = crear("p", "subtitulo", `Cargando ${total}… puede tardar hasta un minuto.`);
+      botonCargar.after(esperando);
+      try {
+        const r = await apiSubirArchivo("/inventario/carga-inicial", conArchivo());
+        if (r.status === 201) {
+          const ir = crear("a", "", "Ver el inventario");
+          ir.href = "#/almacen";
+          const listo = alerta("ok", `Carga inicial lista: ${textoResumen(r.cuerpo.resumen)}. `);
+          listo.append(ir);
+          resultado.replaceChildren(listo);
+          form.reset();
+          return;
+        }
+        if (r.cuerpo?.detalle?.errores) {
+          pintarRevision(
+            resultado,
+            {
+              archivo: input.files[0].name,
+              errores: r.cuerpo.detalle.errores,
+              advertencias: [],
+              filas: [],
+              resumen: { items: 0, por_tipo: {}, con_existencias: 0, valor_total: 0 },
+            },
+            cargar
+          );
+          resultado.prepend(alerta("error", r.cuerpo.error));
+          return;
+        }
+        resultado.prepend(alerta("error", r.cuerpo?.error || "No se pudo hacer la carga."));
+        botonCargar.disabled = false;
+      } catch (error) {
+        if (error.message !== "sesion-expirada") {
+          resultado.prepend(alerta("error", "No hay conexión con el servidor."));
+        }
+        botonCargar.disabled = false;
+      } finally {
+        esperando.remove();
+        revisar.disabled = false;
+      }
+    }
+
+    // Otro archivo: la revisión anterior ya no vale.
+    input.addEventListener("change", () => resultado.replaceChildren());
+
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      mensaje.replaceChildren();
+      resultado.replaceChildren();
+      if (!input.files[0]) {
+        mensaje.append(alerta("error", "Elige el archivo de Excel primero."));
+        return;
+      }
+      revisar.disabled = true;
+      mensaje.append(crear("p", "subtitulo", "Revisando el archivo…"));
+      try {
+        const r = await apiSubirArchivo("/inventario/carga-inicial/revision", conArchivo());
+        mensaje.replaceChildren();
+        if (r.status !== 200) {
+          mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo revisar el archivo."));
+          return;
+        }
+        pintarRevision(resultado, r.cuerpo, cargar);
+      } catch (error) {
+        mensaje.replaceChildren();
+        if (error.message !== "sesion-expirada") {
+          mensaje.append(alerta("error", "No hay conexión con el servidor."));
+        }
+      } finally {
+        revisar.disabled = false;
+      }
+    });
+  }
+
   window.vistaAlmacenInventario = vistaInventario;
+  window.vistaAlmacenCargaInicial = vistaCargaInicial;
   window.vistaAlmacenNuevoItem = vistaNuevoItem;
   window.vistaAlmacenItem = vistaFichaItem;
   window.vistaAlmacenMovimientos = vistaMovimientos;

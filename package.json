@@ -34,6 +34,7 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.5.0",
     "mysql2": "^3.11.3",
+    "read-excel-file": "^9.3.25",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -44,7 +45,8 @@
     "globals": "^16.5.0",
     "jest": "^30.5.2",
     "prettier": "^3.3.3",
-    "supertest": "^7.0.0"
+    "supertest": "^7.0.0",
+    "write-excel-file": "^4.1.12"
   },
   "overrides": {
     "js-yaml": "^4.1.0",

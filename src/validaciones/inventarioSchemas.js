@@ -68,6 +68,14 @@ const listarMovimientosQuerySchema = esquemaListado({
 
 const listarPrestamosQuerySchema = esquemaListado({ vencidos: unoOCero });
 
+// Carga inicial: el archivo que entrega multer (su contenido lo revisa el servicio).
+const MAX_ARCHIVO_CARGA = 5 * 1024 * 1024;
+const archivoCargaSchema = z.object({
+  originalname: z.string().max(255),
+  size: z.number().int().max(MAX_ARCHIVO_CARGA),
+  buffer: z.instanceof(Buffer),
+});
+
 module.exports = {
   crearItemSchema,
   actualizarItemSchema,
@@ -75,4 +83,5 @@ module.exports = {
   listarItemsQuerySchema,
   listarMovimientosQuerySchema,
   listarPrestamosQuerySchema,
+  archivoCargaSchema,
 };

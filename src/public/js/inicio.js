@@ -133,6 +133,7 @@ function enrutarRuta(ruta, parametros) {
   // Almacén (almacen.js); ?proyecto=ID o ?item=ID filtran los movimientos
   if (/^#\/almacen$/.test(ruta)) return window.vistaAlmacenInventario();
   if (/^#\/almacen\/items\/nuevo$/.test(ruta)) return window.vistaAlmacenNuevoItem();
+  if (/^#\/almacen\/carga-inicial$/.test(ruta)) return window.vistaAlmacenCargaInicial();
   const verItem = ruta.match(/^#\/almacen\/items\/(\d+)$/);
   if (verItem) return window.vistaAlmacenItem(Number(verItem[1]));
   if (/^#\/almacen\/movimientos$/.test(ruta)) return window.vistaAlmacenMovimientos();
