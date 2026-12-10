@@ -4,6 +4,7 @@ const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { generarAvisosVencimiento } = require("../../src/servicios/avisosActividades");
 const { HOY_COLOMBIA_SQL } = require("../../src/dominio/fechaColombia");
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 
 jest.mock("../../src/servicios/correo", () => ({
   enviarCorreo: jest.fn().mockResolvedValue(undefined),
@@ -66,8 +67,7 @@ describirSiHayBD("Gestor de tareas, tablero general y acceso al gerencial (integ
       ]);
       await pool.query("DELETE FROM tareas WHERE id IN (?)", [tareas]);
     }
-    await pool.query("DELETE FROM notificaciones WHERE usuario_id IN (?)", [usuarios]);
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [usuarios]);
+    await borrarUsuariosConAvisos(pool, usuarios);
     await pool.end();
   });
 
@@ -204,7 +204,8 @@ describirSiHayBD("Gestor de tareas, tablero general y acceso al gerencial (integ
         fecha_fin: await dia(1),
       })
     ).id;
-    await generarAvisosVencimiento(pool);
+    // solo los de este usuario: la revisión general tocaría usuarios de otras suites
+    await generarAvisosVencimiento(pool, { usuarioId: u.responsable });
     const [avisos] = await pool.query(
       "SELECT tipo, mensaje FROM notificaciones WHERE usuario_id = ? AND enlace = ?",
       [u.responsable, `#/tareas/${ids.porVencer}`]

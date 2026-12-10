@@ -88,14 +88,22 @@ async function generarAvisosVencimiento(pool, { usuarioId } = {}) {
     });
     if (yaAvisada) continue;
     // Solo en la aplicación (campana): staging usa una BD con usuarios
-    // reales y no debe mandarles correos.
-    await notificacionesServicio.notificar(pool, {
-      usuarioId: actividad.destinatario_id,
-      tipo,
-      mensaje: actividad.mensaje,
-      enlace,
-    });
-    creadas += 1;
+    // reales y no debe mandarles correos. Si un aviso falla (p. ej. el usuario
+    // se borró en ese instante) se anota y se sigue con los demás.
+    try {
+      await notificacionesServicio.notificar(pool, {
+        usuarioId: actividad.destinatario_id,
+        tipo,
+        mensaje: actividad.mensaje,
+        enlace,
+      });
+      creadas += 1;
+    } catch (error) {
+      console.error(
+        `No se pudo avisar al usuario ${actividad.destinatario_id} (${tipo}):`,
+        error.message
+      );
+    }
   }
   return creadas;
 }

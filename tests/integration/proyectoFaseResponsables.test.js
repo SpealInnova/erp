@@ -7,6 +7,7 @@ const { obtenerTableroGeneral } = require("../../src/servicios/tableroGeneral");
 const { HOY_COLOMBIA_SQL } = require("../../src/dominio/fechaColombia");
 const { sufijoUnico } = require("../helpers/unico");
 const { documentosHasta, borrarDocumentos } = require("../helpers/fase");
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 
 jest.mock("../../src/servicios/correo", () => ({
   enviarCorreo: jest.fn().mockResolvedValue(undefined),
@@ -78,7 +79,6 @@ describirSiHayBD("Responsables por etapa del proyecto (integración)", () => {
 
   afterAll(async () => {
     const personas = [ids.jefe, ids.ana, ids.luis, ids.inactivo];
-    await pool.query("DELETE FROM notificaciones WHERE usuario_id IN (?)", [personas]);
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [personas]);
     await pool.query("DELETE FROM transiciones_estado WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [
@@ -88,7 +88,7 @@ describirSiHayBD("Responsables por etapa del proyecto (integración)", () => {
     await borrarDocumentos(pool, ids.docs);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [personas]);
+    await borrarUsuariosConAvisos(pool, personas);
     await pool.end();
   });
 
@@ -115,7 +115,9 @@ describirSiHayBD("Responsables por etapa del proyecto (integración)", () => {
       ["diseno", "Ana FR"],
       ["diseno", "Luis FR"],
     ]);
-    expect(await avisosDe(ids.ana)).toEqual([
+    // los avisos de vencimiento los puede crear la revisión general de otra suite
+    const asignaciones = (await avisosDe(ids.ana)).filter((a) => a.tipo === "responsable_etapa");
+    expect(asignaciones).toEqual([
       expect.objectContaining({
         tipo: "responsable_etapa",
         mensaje: `Te asignaron como responsable de la etapa "Diseño" del proyecto FR-${sufijo}.`,
@@ -147,7 +149,10 @@ describirSiHayBD("Responsables por etapa del proyecto (integración)", () => {
     expect(recibidas).toContain(ids.sinResponsable);
     expect(recibidas).not.toContain(ids.deLuis);
 
-    await generarAvisosVencimiento(pool);
+    // solo los de estas personas: la revisión general tocaría usuarios de otras suites
+    for (const persona of [ids.ana, ids.jefe, ids.luis]) {
+      await generarAvisosVencimiento(pool, { usuarioId: persona });
+    }
     const enlace = `#/proyectos/${ids.proyecto}/actividades/${ids.sinResponsable}`;
     // a la responsable de la etapa y, como antes, al responsable del proyecto
     for (const persona of [ids.ana, ids.jefe]) {
