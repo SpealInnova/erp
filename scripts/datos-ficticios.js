@@ -431,7 +431,16 @@ async function borrar(api, password) {
       else dejados.push(`${proyecto.codigo_pry}: ${intento.error || `HTTP ${intento.estado}`}`);
     }
     proyectosBorrados += borradosDelCliente;
-    if (borradosDelCliente === proyectos.length) await api.del(`/clientes/${cliente.id}`);
+    // Desde la Fase 5 un cliente con cotizaciones o equipos no se elimina (409): por ejemplo, una
+    // cotización que el equipo le hizo a un cliente ficticio. Se informa y se deja.
+    if (borradosDelCliente === proyectos.length) {
+      const intento = await api.intentar("DELETE", `/clientes/${cliente.id}`);
+      if (intento.estado !== 204) {
+        dejados.push(
+          `${cliente.nombre_razon_social}: ${intento.error || `HTTP ${intento.estado}`}`
+        );
+      }
+    }
   }
 
   const items = await itemsFicticios(api);
