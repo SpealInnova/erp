@@ -24,6 +24,11 @@ function crearExpedientesDisenoControlador(pool) {
     });
   }
 
+  // Listas del FO-ID-001 (Fase 3b), también para el formulario de un expediente nuevo.
+  async function catalogos(req, res) {
+    res.status(200).json({ catalogos: expedientesDisenoServicio.CATALOGOS });
+  }
+
   async function obtener(req, res) {
     const id = Number(req.params.id);
     const expediente = await expedientesDisenoServicio.obtenerConFaltantes(pool, id);
@@ -44,12 +49,13 @@ function crearExpedientesDisenoControlador(pool) {
 
   async function cambiarEstado(req, res) {
     const id = Number(req.params.id);
-    const { estado } = cambiarEstadoSchema.parse(req.body);
+    const { estado, restricciones_liberacion: restricciones } = cambiarEstadoSchema.parse(req.body);
     const expediente = await expedientesDisenoServicio.cambiarEstadoExpediente(
       pool,
       id,
       estado,
-      req.usuario.id
+      req.usuario.id,
+      restricciones
     );
     res.status(200).json({ expediente });
   }
@@ -60,7 +66,7 @@ function crearExpedientesDisenoControlador(pool) {
     res.status(204).send();
   }
 
-  return { crear, listar, obtener, actualizar, cambiarEstado, eliminar };
+  return { crear, listar, catalogos, obtener, actualizar, cambiarEstado, eliminar };
 }
 
 module.exports = { crearExpedientesDisenoControlador };

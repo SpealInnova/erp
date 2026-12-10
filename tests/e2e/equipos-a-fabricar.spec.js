@@ -71,7 +71,7 @@ test("agregar un modelo ya diseñado, registrar 2 equipos con su FAT y pasar a L
   await pedir(
     "PATCH",
     `/expedientes-diseno/${expediente.id}/estado`,
-    { estado: "aprobado_con_restricciones" },
+    { estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" },
     200
   );
 

@@ -173,8 +173,9 @@ function lineaBom(linea, items) {
 
 // Los registros que pide la liberación sin restricciones (src/dominio/liberacionExpediente.js).
 async function completarExpediente(api, exp, modelo, yo) {
+  const requisitoIds = [];
   for (const [requisito, valor] of modelo.requisitos) {
-    await api.post(`${exp}/requisitos-entrada`, {
+    const { principal } = await api.post(`${exp}/requisitos-entrada`, {
       requisito,
       valor,
       fuente: "Ficha técnica del modelo",
@@ -182,6 +183,7 @@ async function completarExpediente(api, exp, modelo, yo) {
       evidencia: "Ficha técnica",
       cumple: "si",
     });
+    requisitoIds.push(principal.id);
   }
   await api.post(`${exp}/salidas-diseno`, {
     salida: "Planos y lista de materiales (BOM del expediente)",
@@ -192,6 +194,7 @@ async function completarExpediente(api, exp, modelo, yo) {
   });
   await api.post(`${exp}/revisiones-diseno`, {
     fecha: hoy(),
+    etapa_revisada: "salidas",
     hallazgos: "Sin hallazgos",
     acciones: "Ninguna",
     responsable_id: yo,
@@ -206,9 +209,10 @@ async function completarExpediente(api, exp, modelo, yo) {
     control: "Válvula de alivio",
     responsable_id: yo,
   });
-  for (const [requisito] of modelo.requisitos) {
+  // La verificación se liga al requisito por su id (Fase 3b).
+  for (const requisitoId of requisitoIds) {
     await api.post(`${exp}/verificaciones`, {
-      requisito_verificado: requisito,
+      requisito_id: requisitoId,
       metodo: "Medición",
       criterio: "Según requisito",
       resultado: "Conforme",
@@ -223,7 +227,8 @@ async function completarExpediente(api, exp, modelo, yo) {
   });
   await api.post(`${exp}/transferencias`, {
     elemento_transferido: "Planos y BOM rev A",
-    area_receptora: "Producción",
+    area: "produccion",
+    metodo: "entrega_controlada",
     responsable_id: yo,
     fecha: hoy(),
     cumple: "si",
@@ -306,7 +311,16 @@ async function cargar(api) {
     }
     if (plan.liberacion === "aprobado") await completarExpediente(api, exp, modelo, yo);
     if (plan.liberacion !== "pendiente") {
-      await api.patch(`${exp}/estado`, { estado: plan.liberacion });
+      // Aprobar con restricciones exige escribirlas (Fase 3b).
+      await api.patch(`${exp}/estado`, {
+        estado: plan.liberacion,
+        ...(plan.liberacion === "aprobado_con_restricciones"
+          ? {
+              restricciones_liberacion:
+                "Diseño ficticio: liberado para pruebas, sin control completo",
+            }
+          : {}),
+      });
     }
     if (plan.conCambio) {
       const cambio = (

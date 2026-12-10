@@ -223,7 +223,7 @@ describirSiHayBD("Fases del proyecto atadas a documentos (integración)", () => 
     const r = await request(app)
       .patch(`/expedientes-diseno/${ids.expediente}/estado`)
       .set(como(ids.gerente))
-      .send({ estado: "aprobado_con_restricciones" });
+      .send({ estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" });
     expect(r.status).toBe(200);
     expect(await actividad("Liberar información para compras")).toMatchObject({
       estado: "completada",

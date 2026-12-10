@@ -9,6 +9,7 @@ const {
   ErrorResponsableNoExiste,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorTransferenciaNoEncontrada } = require("../dominio/erroresTransferencias");
+const { exigirSinRecibir, soloLigaPorRevisar } = require("../dominio/trazabilidadDiseno");
 
 const TABLA = "transferencias";
 
@@ -69,7 +70,9 @@ async function obtenerTransferencia(pool, id) {
 async function actualizarTransferencia(pool, id, datos, usuarioId) {
   const anterior = await obtenerTransferencia(pool, id);
   const expediente = await obtenerExpediente(pool, anterior.expediente_id);
-  asegurarEditable(expediente);
+  // Una transferencia anterior a la 3b sin área de la lista ("por revisar") se puede ligar
+  // aunque el expediente ya esté liberado; lo demás, solo en pendiente.
+  if (!soloLigaPorRevisar(datos, anterior, "area")) asegurarEditable(expediente);
 
   if (datos.responsable_id) {
     const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
@@ -80,6 +83,27 @@ async function actualizarTransferencia(pool, id, datos, usuarioId) {
 
   await transferenciasRepositorio.actualizar(pool, id, datos);
   const actualizada = await transferenciasRepositorio.obtenerPorId(pool, id);
+
+  await auditoria.registrar(pool, {
+    tabla: TABLA,
+    registroId: id,
+    accion: "actualizar",
+    usuarioId,
+    datosAnteriores: anterior,
+    datosNuevos: actualizada,
+  });
+
+  return actualizada;
+}
+
+// "Recibido" (Fase 3b, decisión del usuario del 2026-12-09): lo confirma cualquiera con
+// sesión, en cualquier estado del expediente, una sola vez (409); quedan su nombre y la fecha.
+async function confirmarRecibido(pool, id, usuarioId) {
+  const anterior = await obtenerTransferencia(pool, id);
+  exigirSinRecibir(anterior);
+  const confirmada = await transferenciasRepositorio.confirmarRecibido(pool, id, usuarioId);
+  const actualizada = await transferenciasRepositorio.obtenerPorId(pool, id);
+  if (!confirmada) exigirSinRecibir(actualizada); // otro la confirmó primero
 
   await auditoria.registrar(pool, {
     tabla: TABLA,
@@ -115,5 +139,6 @@ module.exports = {
   listarTransferencias,
   obtenerTransferencia,
   actualizarTransferencia,
+  confirmarRecibido,
   eliminarTransferencia,
 };

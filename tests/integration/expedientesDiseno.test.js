@@ -69,8 +69,11 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
   let incompletoId;
   const obtener = async (id) =>
     (await request(app).get(`/expedientes-diseno/${id}`).set(autorizacion())).body.expediente;
-  const cambiarEstado = (id, estado) =>
-    request(app).patch(`/expedientes-diseno/${id}/estado`).set(autorizacion()).send({ estado });
+  const cambiarEstado = (id, estado, restricciones_liberacion) =>
+    request(app)
+      .patch(`/expedientes-diseno/${id}/estado`)
+      .set(autorizacion())
+      .send({ estado, restricciones_liberacion });
   // El modelo no se repite en toda la base (Fase 3a): uno único por corrida.
   const modelo = `HS-500-${sufijoUnico()}`;
 
@@ -223,9 +226,30 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
 
     const fila = incompletos.expedientes.find((x) => x.id === incompletoId);
     expect(fila).toMatchObject({ pasos_listos: 8, pasos_total: 9, cambios_pendientes: 0 });
-    const conRestricciones = await cambiarEstado(incompletoId, "aprobado_con_restricciones");
+    // Fase 3b: aprobar con restricciones exige escribirlas (FO-ID-001, Liberación).
+    const sinRestricciones = await cambiarEstado(incompletoId, "aprobado_con_restricciones", "  ");
+    expect(sinRestricciones.status).toBe(400);
+    expect(sinRestricciones.body.error).toContain("restricciones");
+    expect((await obtener(incompletoId)).estado_liberacion).toBe("pendiente");
+    const conRestricciones = await cambiarEstado(
+      incompletoId,
+      "aprobado_con_restricciones",
+      "Solo para uso con aire comprimido seco"
+    );
     expect(conRestricciones.status).toBe(200);
-    expect((await obtener(incompletoId)).faltantes).toEqual([]);
+    const liberado = await obtener(incompletoId);
+    expect(liberado.faltantes).toEqual([]);
+    expect(liberado.restricciones_liberacion).toBe("Solo para uso con aire comprimido seco");
+    expect(liberado.version_diseno).toBe(1);
+    expect(liberado.catalogos.areas.map((a) => a.clave)).toContain("servicio_tecnico");
+  });
+
+  test("las listas del FO-ID-001 se piden aparte (formulario nuevo), con sesión", async () => {
+    const r = await request(app).get("/expedientes-diseno/catalogos").set(autorizacion());
+    expect(r.status).toBe(200);
+    expect(r.body.catalogos.tecnologias.map((t) => t.clave)).toContain("SP-OZ");
+    expect(r.body.catalogos.metodos.length).toBeGreaterThan(0);
+    expect((await request(app).get("/expedientes-diseno/catalogos")).status).toBe(401);
   });
 
   test("libera el expediente completo (pendiente -> aprobado)", async () => {

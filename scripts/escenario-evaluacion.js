@@ -115,6 +115,8 @@ async function recorrer(api, s, evidencia) {
         proyecto_id: proyecto.id,
         producto_nombre: PRODUCTO,
         modelo: MODELO,
+        capacidad_nominal: "30 Nm3/h",
+        tecnologia: "SP",
         responsable_diseno_id: yo,
       },
       "Expediente"
@@ -127,8 +129,9 @@ async function recorrer(api, s, evidencia) {
     ["Pureza de oxígeno", "93 % ± 3"],
     ["Presión de salida", "4 bar"],
   ];
+  const requisitoIds = [];
   for (const [requisito, valor] of requisitos) {
-    await api.post(
+    const { principal: registrado } = await api.post(
       `${exp}/requisitos-entrada`,
       {
         requisito,
@@ -140,6 +143,7 @@ async function recorrer(api, s, evidencia) {
       },
       "Expediente: requisitos"
     );
+    requisitoIds.push(registrado.id);
   }
   // Los ítems se escriben una vez, en el inventario; dos ya tienen existencias (Fase 2a).
   const item = async (codigo, descripcion, unidad, extra = {}) =>
@@ -197,6 +201,7 @@ async function recorrer(api, s, evidencia) {
     `${exp}/revisiones-diseno`,
     {
       fecha: hoy(),
+      etapa_revisada: "salidas",
       hallazgos: "Sin hallazgos",
       acciones: "Ninguna",
       responsable_id: yo,
@@ -217,11 +222,12 @@ async function recorrer(api, s, evidencia) {
     },
     "Expediente: riesgos"
   );
-  for (const [requisito] of requisitos) {
+  // La verificación se liga al requisito por su id (Fase 3b), no por el nombre.
+  for (const requisitoId of requisitoIds) {
     await api.post(
       `${exp}/verificaciones`,
       {
-        requisito_verificado: requisito,
+        requisito_id: requisitoId,
         metodo: "Medición",
         criterio: "Según requisito",
         resultado: "Conforme",
@@ -240,18 +246,53 @@ async function recorrer(api, s, evidencia) {
     },
     "Expediente: validación"
   );
+  // Área y método de la lista (Fase 3b); quien recibe lo confirma.
+  const transferencia = (
+    await api.post(
+      `${exp}/transferencias`,
+      {
+        elemento_transferido: "Planos y BOM rev A",
+        area: "produccion",
+        metodo: "entrega_controlada",
+        responsable_id: yo,
+        fecha: hoy(),
+        cumple: "si",
+      },
+      "Expediente: transferencia"
+    )
+  ).principal;
   await api.post(
-    `${exp}/transferencias`,
-    {
-      elemento_transferido: "Planos y BOM rev A",
-      area_receptora: "Producción",
-      responsable_id: yo,
-      fecha: hoy(),
-      cumple: "si",
-    },
-    "Expediente: transferencia"
+    `${exp}/transferencias/${transferencia.id}/recibido`,
+    undefined,
+    "Expediente: recibido"
   );
+  // Aprobar con restricciones exige escribirlas (Fase 3b): se intenta antes de liberar.
+  const sinRestricciones = await api.intentar("PATCH", `${exp}/estado`, {
+    estado: "aprobado_con_restricciones",
+  });
   await api.patch(`${exp}/estado`, { estado: "aprobado" }, "Expediente: liberar");
+  // Un cambio aprobado antes de comprar sube el diseño a la versión 2 (Fase 3b): lo que se
+  // pide y se fabrica después queda con la v2, sin nada en la versión anterior.
+  const cambio = (
+    await api.post(
+      `${exp}/cambios-diseno`,
+      {
+        fecha: hoy(),
+        descripcion: "Manómetro con escala 0-10 bar",
+        motivo: "Revisión con el cliente",
+        estado: "aprobado",
+      },
+      "Cambio de diseño aprobado"
+    )
+  ).principal;
+  const { cambios } = (await api.get(`${exp}/cambios-diseno`)).datos;
+  const aprobado = cambios.find((c) => c.id === cambio.id);
+  codigos.version = {
+    del_cambio: cambio.version_nueva,
+    con_version_anterior:
+      aprobado.con_version_anterior.requisiciones.length +
+      aprobado.con_version_anterior.equipos.length,
+  };
   await fase("compras");
 
   // 4. Compras conectadas (Fase 2b): la requisición lleva el código del inventario, la OC se
@@ -385,6 +426,35 @@ async function recorrer(api, s, evidencia) {
     const { estado, error } = await api.intentar(metodo, ruta, cuerpo);
     prevenidas.push({ que, antes, esperado, estado, error, ok: estado === esperado });
   };
+  // Fase 3b: verificaciones, transferencias y liberación con datos de la lista.
+  await intento(
+    "Verificación ligada al requisito por el nombre, sin elegirlo",
+    "D7.a",
+    `${exp}/verificaciones`,
+    { requisito_verificado: "caudal de oxigeno", resultado: "Conforme" },
+    400
+  );
+  await intento(
+    "Transferencia a un área escrita a mano",
+    "D9.b",
+    `${exp}/transferencias`,
+    { elemento_transferido: "Manual", area: "Producción ", responsable_id: yo },
+    400
+  );
+  await intento(
+    "Confirmar dos veces el recibido de una transferencia",
+    "D9.c",
+    `${exp}/transferencias/${transferencia.id}/recibido`,
+    undefined,
+    409
+  );
+  prevenidas.push({
+    que: "Liberar con restricciones sin escribirlas",
+    antes: "FO-ID-001",
+    esperado: 400,
+    ...sinRestricciones,
+    ok: sinRestricciones.estado === 400,
+  });
   await intento(
     "OC con el ítem descrito distinto y sin enlace a la requisición",
     "D4.a",
@@ -899,7 +969,11 @@ async function principal() {
   console.log(
     `Segundo proyecto del mismo modelo (${reuso.proyecto}): ${reuso.digitados_modelo} campos digitados para llevar el modelo, frente a ${reuso.digitados_expediente} del expediente completo`
   );
-  console.log("\nPrevenidas desde la 2b, la 2c y la 3a (el ERP las rechaza):");
+  const version = c.version;
+  console.log(
+    `Cambio aprobado antes de comprar: el diseño pasó a v${version.del_cambio}; quedaron con la versión anterior ${version.con_version_anterior} requisiciones o equipos`
+  );
+  console.log("\nPrevenidas desde la 2b, la 2c, la 3a y la 3b (el ERP las rechaza):");
   c.prevenidas.forEach((p) =>
     console.log(
       `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`

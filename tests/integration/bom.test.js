@@ -278,6 +278,11 @@ describirSiHayBD("Lista de materiales del expediente (integración)", () => {
         ["nuevo", null, "Compresor de tornillo 7.5 kW", "und", ids.lCompresor],
       ]);
       expect(ids.req1.items[0].bom_expediente).toMatch(/^EXP-/);
+      // Fase 3b: cada línea de la BOM guarda la versión del diseño con la que se pidió.
+      expect(ids.req1.items.map((l) => [l.version_diseno, l.version_vigente])).toEqual([
+        [1, 1],
+        [1, 1],
+      ]);
       const bom = await api.get(bomDe(ids.exp));
       const tamiz = bom.body.lineas.find((l) => l.id === ids.lTamiz);
       expect([tamiz.pedido, tamiz.por_pedir]).toEqual([120, 80]);

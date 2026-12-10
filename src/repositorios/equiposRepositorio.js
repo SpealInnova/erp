@@ -6,6 +6,7 @@ const COLUMNAS_LISTADO = `
   DATE_FORMAT(q.fecha_instalacion, '%Y-%m-%d') AS fecha_instalacion,
   DATE_FORMAT(q.fecha_fabricacion, '%Y-%m-%d') AS fecha_fabricacion,
   e.estado_liberacion AS expediente_estado,
+  q.version_diseno, e.version_diseno AS version_vigente,
   c.nombre_razon_social AS cliente, p.codigo_pry AS proyecto_codigo,
   p.nombre_proyecto AS proyecto_nombre, e.codigo_expediente,
   (p.deleted_at IS NULL AND p.estado NOT IN ('cerrado', 'cancelado')) AS proyecto_activo,
@@ -129,14 +130,15 @@ async function contarReportes(pool, numeroSerie) {
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO equipos
-      (numero_serie, cliente_id, proyecto_id, expediente_id, descripcion, marca, modelo,
-       fecha_fabricacion, fecha_instalacion, origen, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (numero_serie, cliente_id, proyecto_id, expediente_id, version_diseno, descripcion, marca,
+       modelo, fecha_fabricacion, fecha_instalacion, origen, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.numero_serie,
       datos.cliente_id,
       datos.proyecto_id,
       datos.expediente_id || null,
+      datos.version_diseno || null,
       datos.descripcion,
       datos.marca || null,
       datos.modelo || null,

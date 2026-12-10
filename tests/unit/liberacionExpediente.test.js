@@ -65,7 +65,8 @@ const completas = () => ({
     {
       id: 50,
       expediente_id: 1,
-      requisito_verificado: "presion de salida",
+      requisito_id: 10,
+      requisito_verificado: "Presión de salida",
       metodo: "ensayo",
       criterio: "60 psi",
       resultado: "Conforme",
@@ -86,7 +87,7 @@ const completas = () => ({
     {
       id: 70,
       expediente_id: 1,
-      area_receptora: "Producción",
+      area: "produccion",
       fecha: "2026-11-03",
       cumple: "si",
     },
@@ -133,7 +134,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     ["riesgos", ["severidad", "probabilidad", "control"]],
     ["verificaciones", ["metodo", "criterio", "evidencia"]],
     ["validaciones", ["metodo", "condicion_prueba"]],
-    ["transferencias", ["area_receptora", "fecha", "cumple"]],
+    ["transferencias", ["area", "fecha", "cumple"]],
   ])("%s: cada dato vacío falta y señala su registro", (paso, campos) => {
     campos.forEach((campo) => {
       const listas = completas();
@@ -187,6 +188,25 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       registros: [80],
     });
     expect(r.cambios_pendientes).toBe(1);
+  });
+
+  // Fase 3b: la verificación cuenta para el requisito por su id, no por el nombre.
+  test("una verificación por revisar (sin requisito) falta y no verifica ningún requisito", () => {
+    const listas = completas();
+    listas.verificaciones[0].requisito_id = null;
+    const r = evaluarExpediente(expediente, listas);
+    expect(faltante(r, "verificaciones", "requisito_id").registros).toEqual([50]);
+    expect(r.pasos.find((p) => p.clave === "verificaciones").ok).toBe(false);
+  });
+
+  test("el mismo nombre no basta: cuenta el requisito elegido", () => {
+    const listas = completas();
+    listas.requisitos.push({ ...listas.requisitos[0], id: 11, requisito: "Caudal" });
+    listas.verificaciones[0].requisito_id = 11;
+    const r = evaluarExpediente(expediente, listas);
+    const paso = r.pasos.find((p) => p.clave === "verificaciones");
+    expect(paso.ok).toBe(false);
+    expect(paso.texto).toBe("1 de 2 requisitos verificados conformes");
   });
 
   test("'Cumple: No' es un dato completo", () => {

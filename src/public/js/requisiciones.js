@@ -266,7 +266,12 @@ function filaLineaRequisicionLectura(item) {
     const td = document.createElement("td");
     td.textContent = valor ?? "";
     let origen = "";
-    if (item.bom_item_id) origen = `De la BOM (${item.bom_expediente || "expediente"})`;
+    if (item.bom_item_id) {
+      // Fase 3b: la versión del diseño con la que se pidió; "anterior" si ya subió.
+      const anterior = item.version_diseno && item.version_diseno < item.version_vigente;
+      const version = item.version_diseno ? `, v${item.version_diseno}${anterior ? " (anterior)" : ""}` : "";
+      origen = `De la BOM (${item.bom_expediente || "expediente"}${version})`;
+    }
     else if (item.motivo_fuera_bom) origen = `Fuera de la BOM: ${item.motivo_fuera_bom}`;
     if (indice === 1 && origen) {
       const nota = document.createElement("div");

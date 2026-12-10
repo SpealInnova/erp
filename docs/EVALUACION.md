@@ -93,9 +93,9 @@ cuentan todos los registros y no suman al total de casos.
 | D4 Requisición, OC y recepción | a. OC con líneas sin enlace a su requisición (sin contar cargos adicionales) · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. OC aprobada hace más de 30 días con líneas por recibir |
 | D5 Costos (costo real) | a. Costo con OC sin aprobar (0 desde la 2b) · b. Costo real mayor al presupuesto · c. Costo real sin presupuesto |
 | D6 Modelo y unidad | a. Expediente que repite un modelo (los de antes de la 3a; los nuevos dan 409) · b. Equipo sin expediente · c. Proyecto en Calidad/FAT o después con equipos por registrar (hasta la 3a: expediente liberado sin serial) |
-| D7 Verificaciones | a. Verificación que no coincide con ningún requisito |
-| D8 Cambios sin propagar | a. Cambio aprobado después de comprar · b. Cambio aprobado después de entregar |
-| D9 Transferencias | a. Sin área receptora · b. Área escrita de varias formas · c. [E] Sin confirmación de recibido |
+| D7 Verificaciones | a. Verificación por revisar, sin un requisito de la lista (hasta la 3b: que no coincide por nombre) |
+| D8 Versión del diseño | a. Requisición con materiales de una versión anterior · b. Equipo fabricado con una versión anterior (hasta la 3b: cambio aprobado después de comprar o de entregar) |
+| D9 Transferencias | a. Sin área receptora · b. Área en texto anterior, por revisar (hasta la 3b: escrita de varias formas) · c. Sin confirmación de recibido (estructural hasta la 3b) |
 | D10 Entrega y equipos | a. Serial entregado que no está en el registro · b. Ítem entregado sin serial · c. Acta de cierre sin acta de entrega |
 | D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. [E] Hallazgos que no llegan al expediente |
 | D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin los expedientes de sus modelos liberados · Producción sin OC aprobada · Calidad/FAT sin todos los equipos registrados con su serial · Logística sin FAT conforme de cada equipo (hasta la 3a: validación conforme del expediente) · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
@@ -336,8 +336,61 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     (cada proyecto con su modelo × 1 y sin equipos) y volver a cargar (no duplica) funcionan;
   - revisión de sitio en local: 62 de 62 pantallas OK.
 
+## Fase 3b: trazabilidad del diseño (2026-12-09)
+
+- **Versión del diseño** (decisión del usuario del 2026-12-09; reglas en
+  `src/dominio/trazabilidadDiseno.js`):
+  - empieza en v1 y sube al aprobar un cambio, una sola vez (reenviar la aprobación, o rechazarlo y
+    volverlo a aprobar, no la sube otra vez). Va en una transacción con el expediente bloqueado:
+    dos aprobaciones a la vez dejan versiones distintas;
+  - la línea de la requisición que sale de la BOM y el equipo guardan la versión con la que se
+    hicieron. El cambio aprobado lista "Quedaron con la versión anterior" (requisiciones y equipos,
+    con enlace) y esos registros llevan la marca "v1 (anterior)";
+  - los cambios aprobados antes de la 3b no tienen versión: el expediente queda en v1.
+- **Verificaciones:** el requisito se elige de la lista (`requisito_id`). Las anteriores cuyo nombre
+  no coincide quedan "por revisar"; se ligan con un selector aunque el expediente esté liberado.
+- **Transferencias:** área y método de una lista cerrada (FO-ID-001). "Confirmar recibido" lo hace
+  cualquiera con sesión, una vez (409 si ya estaba), y quedan quién y cuándo.
+- **FO-ID-001:** capacidad nominal y tecnología (sugerencias del listado maestro de seriales),
+  etapa revisada y fecha compromiso en las revisiones, y restricciones de la liberación:
+  obligatorias al aprobar con restricciones (400) y visibles en "Equipos a fabricar".
+- **Migraciones 084 a 094.** 087, 089, 091 y 094 son solo datos y se pueden repetir:
+  - 087 y 089: lo pedido de la BOM y los equipos con expediente quedan en v1;
+  - 091: liga cada verificación al requisito con el mismo nombre (la intercalación de la base no
+    distingue mayúsculas ni tildes); lo demás queda por revisar;
+  - 094: toma el área de la lista cuando el texto coincide; el texto se conserva.
+- **Auditor:** D7, D8 y D9 cambian de indicadores (tabla de arriba). D9.c deja de ser estructural:
+  ahora el recibido se registra.
+- **Medición (2026-12-09, `erp_eval`):**
+  - antes de la 3b: D7.a 0 de 382, D8 0, D9.a y D9.b 0 y D9.c 127 [E];
+  - migraciones: la 091 ligó 424 de 424 verificaciones (0 por revisar) y la 094 dio área a 140 de
+    140 transferencias. Quedan en v1 361 líneas de la BOM pedidas y 145 equipos. Hay 24 cambios
+    aprobados de antes, sin versión;
+  - escenario: siguen las 6 provocadas y se rechazan las 13 prevenidas (4 nuevas: verificación sin
+    elegir el requisito, área escrita a mano, recibido dos veces y aprobar con restricciones sin
+    escribirlas). Un cambio aprobado antes de comprar sube el diseño a v2 y nada queda en la
+    versión anterior. 71 peticiones, 215 campos digitados y 107 elegidos (antes 69, 211 y 103): el
+    requisito de la verificación ahora se elige (3 campos menos digitados); son nuevos la capacidad
+    y la tecnología, la etapa revisada, el método de la transferencia, el recibido y el cambio;
+  - segundo proyecto del mismo modelo: 1 campo digitado, frente a 65 del expediente completo;
+  - auditor después del escenario y 30 proyectos más: D7 0 de 478, D8 0 (206 requisiciones y 156
+    equipos), D9.a y D9.b 0 y D9.c 128 de 159: las anteriores a la 3b; las 31 nuevas tienen su
+    recibido;
+  - volumen: 30 proyectos y 2.130 peticiones en 60,1 s;
+  - rendimiento (p50): `/expedientes-diseno/:id` 7 ms, `/proyectos/:id/modelos` 5 ms, las BOM 4 y
+    5 ms. Los tableros siguen creciendo con los datos (general 115 ms, gerencial 143 ms, tiempos
+    124 ms) sin cambios de código;
+  - datos ficticios: `--borrar` y cargar funcionan; las 3 liberaciones con restricciones las
+    escriben;
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
 ## Pruebas
 
+- `tests/unit/trazabilidadDiseno.test.js`, `tests/integration/cambiosDiseno.test.js`,
+  `tests/integration/migracionTrazabilidad.test.js` y `tests/e2e/trazabilidad-diseno.spec.js`: la
+  Fase 3b (versión que sube una vez y dos aprobaciones a la vez, lo que quedó con la versión
+  anterior, verificación ligada al requisito y "por revisar", recibido una vez y dos a la vez,
+  restricciones obligatorias, migraciones acotadas y repetibles).
 - `tests/integration/auditoriaDesconexiones.test.js`:
   - arma en `erp_test` un caso de cada indicador y verifica que el auditor lo encuentre;
   - comprueba que un proyecto en regla no aparezca en ninguno;

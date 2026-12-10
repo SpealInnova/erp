@@ -261,6 +261,9 @@
       irAlEquipo: (campo) => enfocar(form.elements[campo]),
       alCambiar: (nuevo) => {
         pintarFaltantes(nuevo);
+        // Un cambio aprobado sube la versión del diseño (Fase 3b): se ve en el encabezado.
+        const version = form.querySelector("#version");
+        if (version) version.textContent = `v${nuevo.version_diseno || 1}`;
         alCambiar?.(nuevo);
       },
       compacto,

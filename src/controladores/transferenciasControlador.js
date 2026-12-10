@@ -47,7 +47,14 @@ function crearTransferenciasControlador(pool) {
     res.status(204).send();
   }
 
-  return { crear, listar, obtener, actualizar, eliminar };
+  // Fase 3b: cualquiera con sesión confirma que el área la recibió.
+  async function confirmarRecibido(req, res) {
+    const id = Number(req.params.id);
+    const transferencia = await transferenciasServicio.confirmarRecibido(pool, id, req.usuario.id);
+    res.status(200).json({ transferencia });
+  }
+
+  return { crear, listar, obtener, actualizar, eliminar, confirmarRecibido };
 }
 
 module.exports = { crearTransferenciasControlador };

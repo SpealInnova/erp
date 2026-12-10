@@ -1,6 +1,10 @@
 const cambiosDisenoRepositorio = require("../repositorios/cambiosDisenoRepositorio");
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
+const requisicionItemsRepositorio = require("../repositorios/requisicionItemsRepositorio");
+const equiposRepositorio = require("../repositorios/equiposRepositorio");
 const auditoria = require("./auditoria");
+const { enTransaccion } = require("./transaccion");
+const trazabilidad = require("../dominio/trazabilidadDiseno");
 const { exigirPermiso, exigirOtroAprobador } = require("./autorizacion");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const {
@@ -66,6 +70,42 @@ function conAprobacionAutomatica(datos, usuarioId, estadoAnterior = null) {
   return { ...datos, aprobado_por: null, aprobado_en: null };
 }
 
+// Escribe el cambio (escribir(conexion) devuelve su id) y, si pasa a "aprobado", sube la
+// versión del diseño (Fase 3b, dominio/trazabilidadDiseno.js). Todo en una transacción con
+// el expediente bloqueado: dos aprobaciones a la vez no dejan la misma versión y la misma
+// aprobación no la sube dos veces. Devuelve { id, version } (version: la nueva o null).
+async function escribirConVersion(pool, expedienteId, estadoNuevo, escribir, cambioId = null) {
+  return enTransaccion(pool, async (conexion) => {
+    const expediente = await expedientesDisenoRepositorio.bloquear(conexion, expedienteId);
+    const antes = cambioId ? await cambiosDisenoRepositorio.obtenerPorId(conexion, cambioId) : null;
+    const id = await escribir(conexion);
+    const version = trazabilidad.versionAlDecidir({
+      estadoAnterior: antes ? antes.estado : null,
+      estadoNuevo,
+      versionDelCambio: antes ? antes.version_nueva : null,
+      versionVigente: expediente.version_diseno,
+    });
+    if (version) {
+      await cambiosDisenoRepositorio.fijarVersion(conexion, id, version);
+      await expedientesDisenoRepositorio.fijarVersion(conexion, expedienteId, version);
+    }
+    return { id, version };
+  });
+}
+
+// La versión nueva del expediente queda en la auditoría.
+async function auditarVersion(pool, expedienteAntes, usuarioId) {
+  const despues = await expedientesDisenoRepositorio.obtenerPorId(pool, expedienteAntes.id);
+  await auditoria.registrar(pool, {
+    tabla: "expedientes_diseno",
+    registroId: expedienteAntes.id,
+    accion: "actualizar",
+    usuarioId,
+    datosAnteriores: expedienteAntes,
+    datosNuevos: despues,
+  });
+}
+
 async function crearCambio(pool, expedienteId, datos, usuarioId) {
   const expediente = await obtenerExpediente(pool, expedienteId);
   asegurarAdmiteCambios(expediente);
@@ -79,10 +119,9 @@ async function crearCambio(pool, expedienteId, datos, usuarioId) {
     usuarioId
   );
 
-  const id = await cambiosDisenoRepositorio.crear(pool, expedienteId, {
-    ...datosCompletos,
-    created_by: usuarioId,
-  });
+  const { id, version } = await escribirConVersion(pool, expedienteId, datosCompletos.estado, (c) =>
+    cambiosDisenoRepositorio.crear(c, expedienteId, { ...datosCompletos, created_by: usuarioId })
+  );
   const cambio = await cambiosDisenoRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -93,13 +132,33 @@ async function crearCambio(pool, expedienteId, datos, usuarioId) {
     datosAnteriores: null,
     datosNuevos: cambio,
   });
+  if (version) await auditarVersion(pool, expediente, usuarioId);
 
   return cambio;
 }
 
+// Cada cambio aprobado con versión dice qué quedó con la versión anterior (Fase 3b):
+// requisiciones (por sus líneas de la BOM) y equipos hechos antes de esa versión.
 async function listarCambios(pool, expedienteId) {
   await obtenerExpediente(pool, expedienteId);
-  return cambiosDisenoRepositorio.listarPorExpediente(pool, expedienteId);
+  const cambios = await cambiosDisenoRepositorio.listarPorExpediente(pool, expedienteId);
+  if (!cambios.some((c) => c.version_nueva)) return cambios;
+  const [lineas, equipos] = await Promise.all([
+    requisicionItemsRepositorio.listarDeBomExpediente(pool, expedienteId),
+    equiposRepositorio.listarPorExpediente(pool, expedienteId),
+  ]);
+  const deEquipos = equipos.map((q) => ({ ...q, codigo_pry: q.proyecto_codigo }));
+  return cambios.map((c) =>
+    c.version_nueva
+      ? {
+          ...c,
+          con_version_anterior: trazabilidad.conVersionAnterior(c.version_nueva, {
+            lineas,
+            equipos: deEquipos,
+          }),
+        }
+      : c
+  );
 }
 
 async function obtenerCambio(pool, id) {
@@ -118,7 +177,16 @@ async function actualizarCambio(pool, id, datos, usuarioId) {
 
   const datosCompletos = conAprobacionAutomatica(datos, usuarioId, anterior.estado);
 
-  await cambiosDisenoRepositorio.actualizar(pool, id, datosCompletos);
+  const { version } = await escribirConVersion(
+    pool,
+    anterior.expediente_id,
+    datosCompletos.estado || anterior.estado,
+    async (c) => {
+      await cambiosDisenoRepositorio.actualizar(c, id, datosCompletos);
+      return id;
+    },
+    id
+  );
   const actualizado = await cambiosDisenoRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -129,6 +197,7 @@ async function actualizarCambio(pool, id, datos, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizado,
   });
+  if (version) await auditarVersion(pool, expediente, usuarioId);
 
   return actualizado;
 }

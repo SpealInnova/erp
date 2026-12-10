@@ -25,13 +25,17 @@ const PASOS = {
   salidas: ["salidas_diseno", "codigo_version, fecha, estado"],
   revisiones: ["revisiones_diseno", "fecha, hallazgos, acciones, cierre"],
   riesgos: ["riesgos_diseno", "peligro, severidad, probabilidad, control"],
+  // Desde la 3b la verificación va ligada a su requisito por id (requisito_id; si el requisito
+  // se eliminó, cuenta como sin ligar) y la transferencia lleva el área de la lista (area).
   verificaciones: [
     "verificaciones",
-    "requisito_verificado, metodo, criterio, resultado, evidencia",
+    `(SELECT r.id FROM requisitos_entrada r
+       WHERE r.id = verificaciones.requisito_id AND r.deleted_at IS NULL) AS requisito_id,
+     requisito_verificado, metodo, criterio, resultado, evidencia`,
   ],
   validaciones: ["validaciones", "metodo, condicion_prueba, resultado"],
   cambios: ["cambios_diseno", "estado"],
-  transferencias: ["transferencias", "area_receptora, fecha, cumple"],
+  transferencias: ["transferencias", "area, area_receptora, fecha, cumple"],
 };
 
 async function listarPasos(pool, ids) {
@@ -81,14 +85,16 @@ async function listarModelos(pool, excluirId = null) {
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO expedientes_diseno
-      (codigo_expediente, proyecto_id, producto_nombre, modelo,
+      (codigo_expediente, proyecto_id, producto_nombre, modelo, capacidad_nominal, tecnologia,
        responsable_diseno_id, estado_liberacion, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.codigo_expediente,
       datos.proyecto_id,
       datos.producto_nombre,
       datos.modelo || null,
+      datos.capacidad_nominal || null,
+      datos.tecnologia || null,
       datos.responsable_diseno_id,
       datos.estado_liberacion,
       datos.created_by,
@@ -147,9 +153,27 @@ async function actualizar(pool, id, datos) {
   await pool.query(`UPDATE expedientes_diseno SET ${asignaciones} WHERE id = ?`, [...valores, id]);
 }
 
-async function actualizarEstado(pool, id, estado) {
-  await pool.query("UPDATE expedientes_diseno SET estado_liberacion = ? WHERE id = ?", [
-    estado,
+// restricciones: las de una liberación con restricciones (Fase 3b); NULL en otro estado.
+async function actualizarEstado(pool, id, estado, restricciones = null) {
+  await pool.query(
+    "UPDATE expedientes_diseno SET estado_liberacion = ?, restricciones_liberacion = ? WHERE id = ?",
+    [estado, restricciones, id]
+  );
+}
+
+// Bloquea el expediente hasta el fin de la transacción: dos cambios aprobados a la vez no
+// dejan la misma versión (Fase 3b).
+async function bloquear(conexion, id) {
+  const [filas] = await conexion.query(
+    "SELECT id, version_diseno FROM expedientes_diseno WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return filas[0] || null;
+}
+
+async function fijarVersion(conexion, id, version) {
+  await conexion.query("UPDATE expedientes_diseno SET version_diseno = ? WHERE id = ?", [
+    version,
     id,
   ]);
 }
@@ -169,5 +193,7 @@ module.exports = {
   listarPasos,
   actualizar,
   actualizarEstado,
+  bloquear,
+  fijarVersion,
   softDelete,
 };

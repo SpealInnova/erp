@@ -34,6 +34,11 @@ async function obtenerPorId(pool, id) {
   return filas[0] || null;
 }
 
+// Fase 3b: la versión del diseño que dejó el cambio al aprobarse.
+async function fijarVersion(conexion, id, version) {
+  await conexion.query("UPDATE cambios_diseno SET version_nueva = ? WHERE id = ?", [version, id]);
+}
+
 async function listarPorExpediente(pool, expedienteId) {
   const [filas] = await pool.query(
     "SELECT * FROM cambios_diseno WHERE expediente_id = ? AND deleted_at IS NULL ORDER BY numero",
@@ -60,6 +65,7 @@ module.exports = {
   contarPorExpediente,
   crear,
   obtenerPorId,
+  fijarVersion,
   listarPorExpediente,
   actualizar,
   softDelete,

@@ -49,7 +49,7 @@ async function preparar(page, etiqueta) {
   // Un registro completo y conforme en cada paso.
   async function completarPorApi(expediente) {
     const base = `/expedientes-diseno/${expediente.id}`;
-    await crear(`${base}/requisitos-entrada`, {
+    const { requisito } = await crear(`${base}/requisitos-entrada`, {
       requisito: "Caudal 5 L/s",
       fuente: "cliente",
       criterio_aceptacion: "≥ 5 L/s",
@@ -78,7 +78,7 @@ async function preparar(page, etiqueta) {
       responsable_id: usuario.id,
     });
     await crear(`${base}/verificaciones`, {
-      requisito_verificado: "Caudal 5 L/s",
+      requisito_id: requisito.id,
       metodo: "ensayo",
       criterio: "≥ 5 L/s",
       resultado: "conforme",
@@ -92,7 +92,8 @@ async function preparar(page, etiqueta) {
     });
     await crear(`${base}/transferencias`, {
       elemento_transferido: "Planos",
-      area_receptora: "Producción",
+      area: "produccion",
+      metodo: "entrega_controlada",
       responsable_id: usuario.id,
       fecha: "2026-11-03",
       cumple: "si",

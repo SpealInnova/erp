@@ -2,6 +2,7 @@
 
 const COLUMNAS = `m.id, m.proyecto_id, m.expediente_id, m.cantidad, m.created_at, m.updated_at,
   e.codigo_expediente, e.producto_nombre, e.modelo, e.estado_liberacion,
+  e.version_diseno, e.restricciones_liberacion,
   e.proyecto_id AS proyecto_origen_id, po.codigo_pry AS proyecto_origen_codigo`;
 
 const DESDE = `FROM proyecto_modelos m

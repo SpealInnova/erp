@@ -158,12 +158,13 @@ module.exports = async function globalTeardown() {
       idsUsuarios,
       `${PREFIJO_DATOS_E2E}%`,
     ]);
-    // Expedientes de diseño de las pruebas y sus secciones (antes que los proyectos).
+    // Expedientes de diseño de las pruebas y sus secciones (antes que los proyectos). La
+    // verificación apunta a su requisito (Fase 3b): se borra antes.
     const expedientesE2E = `SELECT id FROM expedientes_diseno WHERE proyecto_id IN (${proyectosE2E})`;
     for (const seccion of [
+      "verificaciones",
       "requisitos_entrada",
       "salidas_diseno",
-      "verificaciones",
       "validaciones",
       "revisiones_diseno",
       "riesgos_diseno",

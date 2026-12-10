@@ -137,6 +137,8 @@ async function crearEquipoDeModelo(pool, { proyecto, linea, datos }, usuarioId) 
     cliente_id: proyecto.cliente_id,
     proyecto_id: proyecto.id,
     expediente_id: linea.expediente_id,
+    // La versión vigente del diseño al registrarlo (Fase 3b).
+    version_diseno: linea.version_diseno,
     descripcion: linea.producto_nombre,
     modelo: linea.modelo || null,
     fecha_fabricacion: datos.fecha_fabricacion || null,

@@ -52,8 +52,9 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   const faltan = page.getByRole("region", { name: "Falta por completar" });
   await expect(faltan).toContainText("Evidencia (requisito)");
 
-  // Paso de verificación: el requisito se elige y su criterio se trae solo
+  // Paso de verificación: el requisito se elige de la lista y su criterio se trae solo
   await pasos.getByRole("button", { name: /Paso 5: Verificaciones/ }).click();
+  await page.selectOption("#verificaciones__requisito_id", { label: "Caudal 5 L/s" });
   await expect(page.locator("#verificaciones__criterio")).toHaveValue("Caudal ≥ 5 L/s por 30 min");
   await page.selectOption("#verificaciones__metodo", "ensayo");
   await page.selectOption("#verificaciones__resultado", "conforme");

@@ -567,6 +567,16 @@ async function vistaEquipoForm(id) {
       { nombre: "e_modelo", etiqueta: "Modelo", valor: equipo.modelo },
       { nombre: "e_cliente", etiqueta: "Cliente", valor: equipo.cliente },
       { nombre: "e_proyecto", etiqueta: "Proyecto", valor: `${equipo.proyecto_codigo} · ${equipo.proyecto_nombre}` },
+      // Fase 3b: versión del diseño con la que se fabricó (y la vigente, si ya subió).
+      {
+        nombre: "e_version",
+        etiqueta: "Versión del diseño",
+        valor: !equipo.version_diseno
+          ? "—"
+          : equipo.version_diseno < equipo.version_vigente
+            ? `v${equipo.version_diseno} (anterior; vigente v${equipo.version_vigente})`
+            : `v${equipo.version_diseno}`,
+      },
     ].forEach((c) => ficha.append(construirCampo({ ...c, tipo: "estatico" }, c.valor)));
     const nota = document.createElement("p");
     nota.className = "subtitulo";

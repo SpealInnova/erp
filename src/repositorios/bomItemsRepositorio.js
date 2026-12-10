@@ -27,7 +27,7 @@ const COLUMNAS_BASE = `b.id, b.expediente_id, b.inventario_item_id, b.cantidad, 
   COALESCE(ii.unidad, b.unidad) AS unidad,
   ii.codigo, ii.tipo AS tipo_item, ii.cantidad AS en_almacen,
   cd.numero AS cambio_numero,
-  e.codigo_expediente, e.estado_liberacion, e.proyecto_id, e.modelo`;
+  e.codigo_expediente, e.estado_liberacion, e.proyecto_id, e.modelo, e.version_diseno`;
 
 // Parámetros: [excluir].
 const COLUMNAS = `${COLUMNAS_BASE}, ${PEDIDO} AS pedido`;

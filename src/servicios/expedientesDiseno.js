@@ -14,6 +14,7 @@ const { exigirPermiso } = require("./autorizacion");
 const { formatearCodigoExp } = require("../dominio/codigoExpedienteDiseno");
 const { transicionar, ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const { evaluarExpediente, EFECTOS_AL_COMPLETAR } = require("../dominio/liberacionExpediente");
+const trazabilidad = require("../dominio/trazabilidadDiseno");
 const {
   ErrorExpedienteNoEncontrado,
   ErrorProyectoNoExiste,
@@ -136,8 +137,33 @@ async function obtenerConFaltantes(pool, id) {
     proyectoModelosRepositorio.listarProyectosDeExpediente(pool, id),
     equiposRepositorio.listarPorExpediente(pool, id),
   ]);
-  return { ...expediente, bom, proyectos, equipos, efectos: EFECTOS_AL_COMPLETAR };
+  return {
+    ...expediente,
+    bom,
+    proyectos,
+    equipos,
+    efectos: EFECTOS_AL_COMPLETAR,
+    catalogos: CATALOGOS,
+  };
 }
+
+// Listas del FO-ID-001 que el front muestra (Fase 3b): una sola fuente, en el dominio.
+const CATALOGOS = {
+  areas: trazabilidad.AREAS_TRANSFERENCIA,
+  metodos: trazabilidad.METODOS_TRANSFERENCIA,
+  etapas: trazabilidad.ETAPAS_REVISION,
+  tecnologias: trazabilidad.TECNOLOGIAS,
+};
+
+// Capacidad y tecnología (Fase 3b) son opcionales: vaciarlas las deja sin dato.
+const OPCIONALES = ["capacidad_nominal", "tecnologia"];
+const sinVacios = (datos) =>
+  Object.fromEntries(
+    Object.entries(datos).map(([campo, valor]) => [
+      campo,
+      OPCIONALES.includes(campo) && valor === "" ? null : valor,
+    ])
+  );
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
 // "faltantes": solo los pendientes con algo por completar. Se evalúan en
@@ -180,7 +206,7 @@ async function actualizarExpediente(pool, id, datos, usuarioId) {
     await exigirModeloLibre(pool, datos.modelo, id);
   }
 
-  await expedientesDisenoRepositorio.actualizar(pool, id, datos);
+  await expedientesDisenoRepositorio.actualizar(pool, id, sinVacios(datos));
   const actualizado = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -195,11 +221,13 @@ async function actualizarExpediente(pool, id, datos, usuarioId) {
   return actualizado;
 }
 
-async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId) {
+// restricciones: obligatorias al aprobar con restricciones (Fase 3b, FO-ID-001 Liberación).
+async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId, restricciones) {
   const anterior = await obtenerExpediente(pool, id);
   transicionar(anterior.estado_liberacion, estadoDestino);
   // Toda transición sale de "pendiente" hacia una decisión final (liberar o rechazar).
   await exigirPermiso(pool, usuarioId, "aprobar_diseno");
+  const textoRestricciones = trazabilidad.restriccionesPara(estadoDestino, restricciones);
   // Incompleto solo puede quedar aprobado con restricciones o rechazado.
   if (estadoDestino === ESTADOS.APROBADO) {
     const [{ faltantes }] = await conFaltantes(pool, [anterior]);
@@ -208,7 +236,7 @@ async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId) {
     }
   }
 
-  await expedientesDisenoRepositorio.actualizarEstado(pool, id, estadoDestino);
+  await expedientesDisenoRepositorio.actualizarEstado(pool, id, estadoDestino, textoRestricciones);
   const actualizado = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -265,6 +293,7 @@ async function eliminarExpediente(pool, id, usuarioId) {
 }
 
 module.exports = {
+  CATALOGOS,
   crearExpediente,
   obtenerConFaltantes,
   listarExpedientes,

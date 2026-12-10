@@ -220,7 +220,7 @@ describirSiHayBD("Modelos del proyecto, equipos y FAT (integración)", () => {
       ids.lineaBom = linea.body.linea.id;
       const liberar = await api.patch(
         `/expedientes-diseno/${ids.expediente}/estado`,
-        { estado: "aprobado_con_restricciones" },
+        { estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" },
         "gerente"
       );
       expect(liberar.status).toBe(200);
@@ -310,6 +310,8 @@ describirSiHayBD("Modelos del proyecto, equipos y FAT (integración)", () => {
         cliente_id: ids.cliente,
         modelo,
         origen: "expediente",
+        version_diseno: 1, // Fase 3b: la versión del diseño con la que se fabricó
+        version_vigente: 1,
       });
       expect(await auditoriaDe("equipos", primero.body.equipo.id)).toEqual(["crear"]);
       const repetido = await registrarEquipo(ids.proyectoB, ids.lineaB, `SN-PB1-${s}`);

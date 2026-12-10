@@ -377,6 +377,10 @@
       const enlace = crear("a", "code", equipo.numero_serie);
       enlace.href = `#/equipos/${equipo.id}`;
       serial.append(enlace);
+      // Fase 3b: fabricado con una versión del diseño anterior a la vigente.
+      if (equipo.version_diseno && equipo.version_diseno < equipo.version_vigente) {
+        serial.append(" ", pill(`v${equipo.version_diseno} (anterior)`, "warn"));
+      }
       const celdaFat = crear("td");
       celdaFat.append(pillFat(equipo.fat));
       if (equipo.pruebas_fat > 1) {
@@ -419,7 +423,7 @@
     titulo.append(
       enlace,
       nombre,
-      crear("span", "muted", linea.producto_nombre),
+      crear("span", "muted", `${linea.producto_nombre} · v${linea.version_diseno || 1}`),
       " ",
       pill(
         textoEstadoExpediente(linea.estado_liberacion),
@@ -438,6 +442,12 @@
       avance.append(" · los equipos se registran cuando el diseño esté liberado");
     }
     bloque.append(titulo, avance);
+    // Fase 3b: lo que el diseño liberado con restricciones no permite, a la vista del proyecto.
+    if (linea.restricciones_liberacion) {
+      bloque.append(
+        alerta("aviso", `Restricciones de la liberación: ${linea.restricciones_liberacion}`)
+      );
+    }
 
     if (conAcciones) {
       const acciones = crear("div", "acciones-modelo");

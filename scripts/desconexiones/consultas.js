@@ -10,6 +10,7 @@
 const { ESTADOS: FASES, TEXTO_ESTADO } = require("../../src/dominio/estadoProyecto");
 const { normal } = require("../../src/dominio/liberacionExpediente");
 const { estadoDeModelos, claveModelo } = require("../../src/dominio/modelosProyecto");
+const { esVersionAnterior } = require("../../src/dominio/trazabilidadDiseno");
 const { costoRealDe } = require("../../src/repositorios/costoProyecto");
 const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
 const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
@@ -446,26 +447,22 @@ const DESCONEXIONES = [
   },
   {
     clave: "D7",
-    titulo: "Verificaciones ligadas al requisito por su nombre",
+    titulo: "Verificaciones ligadas al requisito",
+    // Desde la Fase 3b la verificación se liga al requisito por su id (verificaciones.requisito_id);
+    // la migración 091 ligó las anteriores cuyo nombre coincidía. Las demás quedan por revisar.
     async medir(leer) {
       const verificaciones = await leer(
-        `SELECT e.codigo_expediente AS codigo, v.expediente_id, v.requisito_verificado
+        `SELECT e.codigo_expediente AS codigo,
+           (SELECT r.id FROM requisitos_entrada r
+             WHERE r.id = v.requisito_id AND r.deleted_at IS NULL) AS requisito_id
          FROM verificaciones v
          JOIN expedientes_diseno e ON e.id = v.expediente_id AND e.deleted_at IS NULL
          WHERE v.deleted_at IS NULL`
       );
-      const requisitos = await leer(
-        `SELECT expediente_id, requisito FROM requisitos_entrada WHERE deleted_at IS NULL`
-      );
-      const nombres = new Set(requisitos.map((r) => `${r.expediente_id}|${normal(r.requisito)}`));
       return [
         {
-          texto: "Verificaciones cuyo requisito no coincide con ningún requisito del expediente",
-          casos: codigos(
-            verificaciones.filter(
-              (v) => !nombres.has(`${v.expediente_id}|${normal(v.requisito_verificado)}`)
-            )
-          ),
+          texto: "Verificaciones por revisar (sin un requisito de la lista)",
+          casos: codigos(verificaciones.filter((v) => !v.requisito_id)),
           total: verificaciones.length,
         },
       ];
@@ -473,33 +470,37 @@ const DESCONEXIONES = [
   },
   {
     clave: "D8",
-    titulo: "Cambios de diseño sin propagar",
+    titulo: "Cambios de diseño y versión de lo comprado y fabricado",
+    // Desde la Fase 3b cada cambio aprobado sube la versión del diseño y las líneas de la BOM
+    // pedidas y los equipos guardan la suya (dominio/trazabilidadDiseno.js). Cuenta lo que quedó
+    // con una versión anterior a la vigente: el cambio lo lista para revisarlo.
     async medir(leer) {
-      const cambios = await leer(
-        `SELECT e.codigo_expediente AS codigo,
-           COALESCE(cd.aprobado_en, cd.updated_at) AS aprobado_en,
-           (SELECT MIN(oc.created_at) FROM ordenes_compra oc
-              JOIN requisiciones r ON r.id = oc.requisicion_id
-             WHERE r.proyecto_id = e.proyecto_id AND oc.deleted_at IS NULL
-               AND r.deleted_at IS NULL) AS primera_compra,
-           (SELECT MIN(a.fecha_elaboracion) FROM actas_entrega_equipos a
-             WHERE a.proyecto_id = e.proyecto_id AND a.deleted_at IS NULL) AS primera_entrega
-         FROM cambios_diseno cd
-         JOIN expedientes_diseno e ON e.id = cd.expediente_id AND e.deleted_at IS NULL
-         WHERE cd.deleted_at IS NULL AND cd.estado = 'aprobado'`
+      const lineas = await leer(
+        `SELECT r.numero_requisicion AS codigo, ri.version_diseno, e.version_diseno AS vigente
+         FROM requisicion_items ri
+         JOIN bom_items b ON b.id = ri.bom_item_id
+         JOIN expedientes_diseno e ON e.id = b.expediente_id AND e.deleted_at IS NULL
+         JOIN requisiciones r ON r.id = ri.requisicion_id AND r.deleted_at IS NULL`
       );
-      const despues = (campo) =>
-        codigos(cambios.filter((c) => c[campo] && new Date(c.aprobado_en) > new Date(c[campo])));
+      const equipos = await leer(
+        `SELECT q.numero_serie AS codigo, q.version_diseno, e.version_diseno AS vigente
+         FROM equipos q
+         JOIN expedientes_diseno e ON e.id = q.expediente_id AND e.deleted_at IS NULL
+         WHERE q.deleted_at IS NULL`
+      );
+      const anteriores = (filas) =>
+        filas.filter((f) => esVersionAnterior(f.version_diseno, f.vigente));
+      const requisiciones = new Set(codigos(lineas));
       return [
         {
-          texto: "Cambios aprobados con compras ya hechas (sin saber qué versión se compró)",
-          casos: despues("primera_compra"),
-          total: cambios.length,
+          texto: "Requisiciones con materiales de una versión anterior del diseño",
+          casos: [...new Set(codigos(anteriores(lineas)))],
+          total: requisiciones.size,
         },
         {
-          texto: "Cambios aprobados con equipos ya entregados (sin saber cuáles lo tienen)",
-          casos: despues("primera_entrega"),
-          total: cambios.length,
+          texto: "Equipos fabricados con una versión anterior del diseño",
+          casos: codigos(anteriores(equipos)),
+          total: equipos.length,
         },
       ];
     },
@@ -507,42 +508,31 @@ const DESCONEXIONES = [
   {
     clave: "D9",
     titulo: "Transferencias a otras áreas",
+    // Desde la Fase 3b el área es de una lista cerrada (transferencias.area) y quien recibe lo
+    // confirma (recibido_por, recibido_en). El texto anterior que no coincidió queda por revisar.
     async medir(leer) {
       const filas = await leer(
-        `SELECT e.codigo_expediente AS codigo, t.area_receptora
+        `SELECT e.codigo_expediente AS codigo, t.area, t.area_receptora, t.recibido_en
          FROM transferencias t
          JOIN expedientes_diseno e ON e.id = t.expediente_id AND e.deleted_at IS NULL
          WHERE t.deleted_at IS NULL`
       );
-      const formas = new Map();
-      filas
-        .filter((f) => normal(f.area_receptora))
-        .forEach((f) => {
-          const clave = normal(f.area_receptora).replace(/\s+/g, " ");
-          formas.set(
-            clave,
-            new Set([...(formas.get(clave) || []), String(f.area_receptora).trim()])
-          );
-        });
-      const ambiguas = new Set([...formas].filter(([, s]) => s.size > 1).map(([k]) => k));
+      const sinArea = filas.filter((f) => !f.area);
       return [
         {
           texto: "Transferencias sin área receptora",
-          casos: codigos(filas.filter((f) => !normal(f.area_receptora))),
+          casos: codigos(sinArea.filter((f) => !normal(f.area_receptora))),
           total: filas.length,
         },
         {
-          texto: "Transferencias a un área escrita de varias formas",
-          casos: codigos(
-            filas.filter((f) => ambiguas.has(normal(f.area_receptora).replace(/\s+/g, " ")))
-          ),
+          texto: "Transferencias con el área en texto anterior, por revisar",
+          casos: codigos(sinArea.filter((f) => normal(f.area_receptora))),
           total: filas.length,
         },
         {
           texto: "Transferencias sin confirmación de quién recibió",
-          casos: codigos(filas),
+          casos: codigos(filas.filter((f) => !f.recibido_en)),
           total: filas.length,
-          estructural: true,
         },
       ];
     },

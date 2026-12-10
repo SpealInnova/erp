@@ -65,14 +65,15 @@ describirSiHayBD("Resúmenes de Diseño, Soporte y Entregas (integración)", () 
         [`EXP-TOP-${sufijo}`, ids.pSeguimiento, ids.usuario]
       )
     ).insertId;
-    await q(
+    const requisito = await q(
       `INSERT INTO requisitos_entrada (expediente_id, requisito, cumple) VALUES (?, 'Pureza mínima 93 %', 'si')`,
       [ids.expPendiente]
     );
+    // Fase 3b: la verificación va ligada a su requisito por id.
     await q(
-      `INSERT INTO verificaciones (expediente_id, requisito_verificado, resultado)
-       VALUES (?, 'Pureza mínima 93 %', 'conforme')`,
-      [ids.expPendiente]
+      `INSERT INTO verificaciones (expediente_id, requisito_id, requisito_verificado, resultado)
+       VALUES (?, ?, 'Pureza mínima 93 %', 'conforme')`,
+      [ids.expPendiente, requisito.insertId]
     );
     await q(
       `INSERT INTO salidas_diseno (expediente_id, salida, responsable_id, estado)
@@ -161,8 +162,8 @@ describirSiHayBD("Resúmenes de Diseño, Soporte y Entregas (integración)", () 
     ]);
     await q("DELETE FROM reportes_servicio_tecnico WHERE id IN (?)", [ids.reportes]);
     await q("DELETE FROM equipos WHERE id IN (?)", [[ids.equipoA, ids.equipoB]]);
-    await q("DELETE FROM requisitos_entrada WHERE expediente_id = ?", [ids.expPendiente]);
     await q("DELETE FROM verificaciones WHERE expediente_id = ?", [ids.expPendiente]);
+    await q("DELETE FROM requisitos_entrada WHERE expediente_id = ?", [ids.expPendiente]);
     await q("DELETE FROM salidas_diseno WHERE expediente_id = ?", [ids.expPendiente]);
     await q("DELETE FROM auditoria WHERE usuario_id = ?", [ids.usuario]);
     await q("DELETE FROM expedientes_diseno WHERE id IN (?)", [

@@ -62,6 +62,11 @@ const {
   ErrorModeloRepetido,
   ErrorResponsableFatInvalido,
 } = require("../dominio/erroresModelos");
+const {
+  ErrorRestriccionesFaltantes,
+  ErrorTransferenciaYaRecibida,
+  ErrorRequisitoInvalido,
+} = require("../dominio/erroresTrazabilidad");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
@@ -281,6 +286,12 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorResponsableFatInvalido) {
     return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorRestriccionesFaltantes || error instanceof ErrorRequisitoInvalido) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorTransferenciaYaRecibida) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {
     return res.status(409).json({ error: error.message, faltantes: error.faltantes });

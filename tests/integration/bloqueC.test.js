@@ -63,6 +63,7 @@ describirSiHayBD(
     afterAll(async () => {
       await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
       await pool.query("DELETE FROM verificaciones WHERE expediente_id = ?", [expedienteId]);
+      await pool.query("DELETE FROM requisitos_entrada WHERE expediente_id = ?", [expedienteId]);
       await pool.query("DELETE FROM validaciones WHERE expediente_id = ?", [expedienteId]);
       await pool.query("DELETE FROM revisiones_diseno WHERE expediente_id = ?", [expedienteId]);
       await pool.query("DELETE FROM expedientes_diseno WHERE id = ?", [expedienteId]);
@@ -73,12 +74,19 @@ describirSiHayBD(
     });
 
     const autorizacion = () => ({ Authorization: `Bearer ${token}` });
+    let requisitoId;
 
     test("crea una verificación y la lista", async () => {
+      // Fase 3b: la verificación se liga a un requisito del expediente por su id.
+      const [requisito] = await pool.query(
+        "INSERT INTO requisitos_entrada (expediente_id, requisito) VALUES (?, 'Caudal mínimo')",
+        [expedienteId]
+      );
+      requisitoId = requisito.insertId;
       const crear = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/verificaciones`)
         .set(autorizacion())
-        .send({ requisito_verificado: "Caudal mínimo", metodo: "Medición en banco", resultado: "Cumple" });
+        .send({ requisito_id: requisitoId, metodo: "Medición en banco", resultado: "Cumple" });
       expect(crear.status).toBe(201);
 
       const listar = await request(app)
@@ -114,9 +122,23 @@ describirSiHayBD(
       const primera = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/revisiones-diseno`)
         .set(autorizacion())
-        .send({ responsable_id: usuarioId, hallazgos: "Falta cotizar un componente", cierre: "no" });
+        .send({
+          responsable_id: usuarioId,
+          hallazgos: "Falta cotizar un componente",
+          cierre: "no",
+          etapa_revisada: "salidas",
+          fecha_compromiso: "2026-12-20",
+        });
       expect(primera.status).toBe(201);
       expect(primera.body.revision.numero).toBe(1);
+      // Fase 3b: etapa revisada (de la lista) y fecha compromiso del FO-ID-001.
+      expect(primera.body.revision.etapa_revisada).toBe("salidas");
+      expect(String(primera.body.revision.fecha_compromiso)).toContain("2026-12-");
+      const etapaInvalida = await request(app)
+        .post(`/expedientes-diseno/${expedienteId}/revisiones-diseno`)
+        .set(autorizacion())
+        .send({ responsable_id: usuarioId, etapa_revisada: "otra" });
+      expect(etapaInvalida.status).toBe(400);
 
       const segunda = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/revisiones-diseno`)
@@ -130,12 +152,12 @@ describirSiHayBD(
       await request(app)
         .patch(`/expedientes-diseno/${expedienteId}/estado`)
         .set(autorizacion())
-        .send({ estado: "aprobado_con_restricciones" });
+        .send({ estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" });
 
       const verificacion = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/verificaciones`)
         .set(autorizacion())
-        .send({ requisito_verificado: "Otro" });
+        .send({ requisito_id: requisitoId });
       expect(verificacion.status).toBe(409);
 
       const validacion = await request(app)

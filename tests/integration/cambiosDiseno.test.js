@@ -15,6 +15,8 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
   let clienteId;
   let proyectoId;
   let expedienteId;
+  let requisicionId;
+  let equipoId;
   let token;
   const correoUsuario = `cambios-diseno-test-${Date.now()}@speal.test`;
 
@@ -55,11 +57,38 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
     );
     expedienteId = expediente.insertId;
 
+    // Hecho con la versión 1: una línea de requisición desde la BOM y un equipo.
+    const [bom] = await pool.query(
+      "INSERT INTO bom_items (expediente_id, descripcion, unidad, cantidad) VALUES (?, 'Válvula', 'und', 1)",
+      [expedienteId]
+    );
+    const [requisicion] = await pool.query(
+      `INSERT INTO requisiciones (numero_requisicion, proyecto_id, solicitante_id, procedencia, estado)
+       VALUES (?, ?, ?, 'nacional', 'solicitada')`,
+      [`REQ-${sufijoUnico()}`, proyectoId, usuarioId]
+    );
+    requisicionId = requisicion.insertId;
+    await pool.query(
+      `INSERT INTO requisicion_items (requisicion_id, bom_item_id, version_diseno, descripcion, cantidad, unidad)
+       VALUES (?, ?, 1, 'Válvula', 1, 'und')`,
+      [requisicionId, bom.insertId]
+    );
+    const [equipo] = await pool.query(
+      `INSERT INTO equipos (numero_serie, cliente_id, proyecto_id, expediente_id, version_diseno, descripcion, origen)
+       VALUES (?, ?, ?, ?, 1, 'Equipo v1', 'expediente')`,
+      [`SN-CA-${sufijoUnico()}`, clienteId, proyectoId, expedienteId]
+    );
+    equipoId = equipo.insertId;
+
     app = crearApp();
   });
 
   afterAll(async () => {
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
+    await pool.query("DELETE FROM requisicion_items WHERE requisicion_id = ?", [requisicionId]);
+    await pool.query("DELETE FROM requisiciones WHERE id = ?", [requisicionId]);
+    await pool.query("DELETE FROM bom_items WHERE expediente_id = ?", [expedienteId]);
+    await pool.query("DELETE FROM equipos WHERE id = ?", [equipoId]);
     await pool.query("DELETE FROM cambios_diseno WHERE expediente_id = ?", [expedienteId]);
     await pool.query("DELETE FROM expedientes_diseno WHERE id = ?", [expedienteId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
@@ -119,12 +148,87 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
     expect(respuesta.body.cambio.aprobado_en).not.toBeNull();
   });
 
+  const versionVigente = async () => {
+    const [[fila]] = await pool.query(
+      "SELECT version_diseno FROM expedientes_diseno WHERE id = ?",
+      [expedienteId]
+    );
+    return fila.version_diseno;
+  };
+
+  test("aprobar un cambio sube la versión del diseño y lo deja en la auditoría", async () => {
+    const [[cambio]] = await pool.query("SELECT version_nueva FROM cambios_diseno WHERE id = ?", [
+      cambioId,
+    ]);
+    expect(cambio.version_nueva).toBe(2);
+    expect(await versionVigente()).toBe(2);
+    const [auditoria] = await pool.query(
+      `SELECT datos_nuevos FROM auditoria
+       WHERE tabla = 'expedientes_diseno' AND registro_id = ? AND usuario_id = ?`,
+      [expedienteId, usuarioId]
+    );
+    expect(auditoria).toHaveLength(1);
+    const datos = auditoria[0].datos_nuevos;
+    expect((typeof datos === "string" ? JSON.parse(datos) : datos).version_diseno).toBe(2);
+  });
+
+  test("reenviar la aprobación, o rechazarlo y volverlo a aprobar, no sube la versión otra vez", async () => {
+    const ruta = `/expedientes-diseno/${expedienteId}/cambios-diseno/${cambioId}`;
+    for (const estado of ["aprobado", "rechazado", "aprobado"]) {
+      const respuesta = await request(app).put(ruta).set(autorizacion()).send({ estado });
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.cambio.version_nueva).toBe(2);
+    }
+    expect(await versionVigente()).toBe(2);
+  });
+
+  test("el cambio aprobado lista las requisiciones y los equipos que quedaron con la versión anterior", async () => {
+    const respuesta = await request(app)
+      .get(`/expedientes-diseno/${expedienteId}/cambios-diseno`)
+      .set(autorizacion());
+    expect(respuesta.status).toBe(200);
+    const aprobado = respuesta.body.cambios.find((c) => c.id === cambioId);
+    expect(aprobado.con_version_anterior.requisiciones).toEqual([
+      expect.objectContaining({ id: requisicionId, version_diseno: 1, lineas: 1 }),
+    ]);
+    expect(aprobado.con_version_anterior.equipos).toEqual([
+      expect.objectContaining({ id: equipoId, version_diseno: 1 }),
+    ]);
+    const pendiente = respuesta.body.cambios.find((c) => c.id !== cambioId);
+    expect(pendiente.con_version_anterior).toBeUndefined();
+  });
+
+  test("dos aprobaciones a la vez dejan versiones distintas", async () => {
+    const base = `/expedientes-diseno/${expedienteId}/cambios-diseno`;
+    const [lista] = await pool.query(
+      "SELECT id FROM cambios_diseno WHERE expediente_id = ? AND estado = 'pendiente'",
+      [expedienteId]
+    );
+    const otro = await request(app)
+      .post(base)
+      .set(autorizacion())
+      .send({ descripcion: "Cambio C" });
+    const ids = [lista[0].id, otro.body.cambio.id];
+    const respuestas = await Promise.all(
+      ids.map((id) =>
+        request(app).put(`${base}/${id}`).set(autorizacion()).send({ estado: "aprobado" })
+      )
+    );
+    expect(respuestas.map((r) => r.status)).toEqual([200, 200]);
+    const versiones = respuestas.map((r) => r.body.cambio.version_nueva).sort();
+    expect(versiones).toEqual([3, 4]);
+    expect(await versionVigente()).toBe(4);
+  });
+
   test("liberado, acepta cambios nuevos y su decisión, pero no eliminarlos", async () => {
     const base = `/expedientes-diseno/${expedienteId}`;
     const liberar = await request(app)
       .patch(`${base}/estado`)
       .set(autorizacion())
-      .send({ estado: "aprobado_con_restricciones" });
+      .send({
+        estado: "aprobado_con_restricciones",
+        restricciones_liberacion: "Restricción de prueba",
+      });
     expect(liberar.status).toBe(200);
 
     const nuevo = await request(app)

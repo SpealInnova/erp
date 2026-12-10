@@ -332,9 +332,10 @@
         return;
       }
       const requisitos = await requisitosDe(clave);
-      const config = subrecursosExpediente(opcionesUsuarios, { requisitos }).find(
-        (c) => c.clave === clave
-      );
+      const config = subrecursosExpediente(opcionesUsuarios, {
+        requisitos,
+        catalogos: actual.catalogos,
+      }).find((c) => c.clave === clave);
       let acciones = null;
       const editable = pendiente || (liberado && clave === "cambios");
       const seccion = await renderSeccionSubrecurso(

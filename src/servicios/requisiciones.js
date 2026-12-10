@@ -63,6 +63,8 @@ function lineaDesdeBom(item, indice, { lineasBom, pedidoAqui, procedencia }) {
     inventario_item_id: lineaBom.inventario_item_id || null,
     no_inventariable: false,
     bom_item_id: id,
+    // La versión vigente del diseño al pedirla (Fase 3b).
+    version_diseno: lineaBom.version_diseno,
     descripcion: lineaBom.descripcion,
     unidad: lineaBom.unidad,
     cantidad: item.cantidad,
@@ -125,6 +127,7 @@ async function prepararLineas(conexion, items, procedencia, contexto = {}) {
     lineas.push({
       ...linea,
       bom_item_id: null,
+      version_diseno: null,
       motivo_fuera_bom: conMotivo ? linea.motivo_fuera_bom : null,
     });
   }

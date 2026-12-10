@@ -132,7 +132,7 @@ describirSiHayBD(
         .set(autorizacion())
         .send({
           elemento_transferido: "Planos y BOM finales",
-          area_receptora: "Producción",
+          area: "produccion",
           responsable_id: usuarioId,
           cumple: "si",
         });
@@ -149,7 +149,7 @@ describirSiHayBD(
       await request(app)
         .patch(`/expedientes-diseno/${expedienteId}/estado`)
         .set(autorizacion())
-        .send({ estado: "aprobado_con_restricciones" });
+        .send({ estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" });
 
       const riesgo = await request(app)
         .post(`/expedientes-diseno/${expedienteId}/riesgos-diseno`)

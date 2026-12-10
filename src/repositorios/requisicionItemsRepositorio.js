@@ -11,6 +11,7 @@ async function insertarMuchos(pool, requisicionId, items) {
     item.inventario_item_id || null,
     item.no_inventariable ? 1 : 0,
     item.bom_item_id || null,
+    item.bom_item_id ? item.version_diseno || null : null,
     item.descripcion,
     item.cantidad,
     item.unidad,
@@ -18,8 +19,8 @@ async function insertarMuchos(pool, requisicionId, items) {
   ]);
   await pool.query(
     `INSERT INTO requisicion_items
-       (requisicion_id, inventario_item_id, no_inventariable, bom_item_id, descripcion, cantidad,
-        unidad, motivo_fuera_bom)
+       (requisicion_id, inventario_item_id, no_inventariable, bom_item_id, version_diseno,
+        descripcion, cantidad, unidad, motivo_fuera_bom)
      VALUES ?`,
     [valores]
   );
@@ -36,10 +37,12 @@ const RECIBIDO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimient
 const ENTREGADO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
      WHERE m.requisicion_item_id = ri.id AND m.tipo = 'salida')`;
 
-// bom_expediente: el expediente de la línea de la BOM de donde viene (Fase 2c).
+// bom_expediente: el expediente de la línea de la BOM de donde viene (Fase 2c);
+// version_vigente: la versión de su diseño hoy (Fase 3b; ri.version_diseno es con la que se pidió).
 const COLUMNAS = `ri.*, ii.codigo, ii.tipo AS tipo_item, ii.cantidad AS en_almacen,
   ii.deleted_at AS item_eliminado, ${COMPRADO} AS comprado, ${RECIBIDO} AS recibido,
-  ${ENTREGADO} AS entregado, be.codigo_expediente AS bom_expediente`;
+  ${ENTREGADO} AS entregado, be.codigo_expediente AS bom_expediente,
+  be.version_diseno AS version_vigente`;
 
 const aNumeros = (f) => ({
   ...f,
@@ -84,6 +87,23 @@ async function fijarCodigo(conexion, id, inventarioItemId) {
   );
 }
 
+// Líneas pedidas de la BOM de un expediente, con la versión del diseño con la que se pidieron
+// (Fase 3b: "Quedaron con la versión anterior" de cada cambio aprobado).
+async function listarDeBomExpediente(pool, expedienteId) {
+  const [filas] = await pool.query(
+    `SELECT ri.id, ri.requisicion_id, ri.version_diseno, r.numero_requisicion, r.proyecto_id,
+            p.codigo_pry
+     FROM requisicion_items ri
+     JOIN bom_items b ON b.id = ri.bom_item_id
+     JOIN requisiciones r ON r.id = ri.requisicion_id AND r.deleted_at IS NULL
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
+     WHERE b.expediente_id = ?
+     ORDER BY r.id, ri.id`,
+    [expedienteId]
+  );
+  return filas;
+}
+
 async function eliminarPorRequisicion(pool, requisicionId) {
   await pool.query("DELETE FROM requisicion_items WHERE requisicion_id = ?", [requisicionId]);
 }
@@ -93,5 +113,6 @@ module.exports = {
   listarPorRequisicion,
   contarEnlaces,
   fijarCodigo,
+  listarDeBomExpediente,
   eliminarPorRequisicion,
 };

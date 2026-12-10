@@ -1,10 +1,12 @@
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO verificaciones
-      (expediente_id, requisito_verificado, metodo, criterio, resultado, evidencia, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      (expediente_id, requisito_id, requisito_verificado, metodo, criterio, resultado, evidencia,
+       created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       expedienteId,
+      datos.requisito_id,
       datos.requisito_verificado,
       datos.metodo || null,
       datos.criterio || null,

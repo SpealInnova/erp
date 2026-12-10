@@ -9,15 +9,18 @@ async function contarPorExpediente(pool, expedienteId) {
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO revisiones_diseno
-      (expediente_id, numero, fecha, hallazgos, acciones, responsable_id, cierre, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (expediente_id, numero, fecha, etapa_revisada, hallazgos, acciones, responsable_id,
+       fecha_compromiso, cierre, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       expedienteId,
       datos.numero,
       datos.fecha || null,
+      datos.etapa_revisada || null,
       datos.hallazgos || null,
       datos.acciones || null,
       datos.responsable_id,
+      datos.fecha_compromiso || null,
       datos.cierre || "no",
       datos.created_by,
     ]
