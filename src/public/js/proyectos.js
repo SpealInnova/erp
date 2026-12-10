@@ -2,12 +2,12 @@
    ESTADOS_PROYECTO, alerta, api, bloqueModoVersion, bloqueoEliminacionProyecto, boton,
    botonCancelar, botonEvidenciasProyecto, confirmarCreacion, construirCampo,
    construirStageTrack, contenido, encabezado, enfocarActividad, fechaCortaTexto,
-   guardarDocumento, marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion,
-   obtenerClientes, obtenerCotizaciones, obtenerUsuarios, opcionesSegunPermiso, pestanasVista,
+   formatearMoneda, guardarDocumento, marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion,
+   obtenerClientes, obtenerCotizaciones, obtenerUsuarios, pestanasVista,
    puede, renderPanelVersiones, renderSeccionActividadesProyecto,
    renderSeccionDocumentosProyecto, renderSeccionPresupuestoProyecto, textoEstadoProyecto */
-/* exported bloqueFaseProyecto, controlEliminarProyecto, formularioDatosProyecto, vistaProyectoForm,
-   vistaProyectos */
+/* exported bloqueFaseProyecto, controlEliminarProyecto,
+   formularioDatosProyecto, vistaProyectoForm, vistaProyectos */
 // Proyectos: lista y ficha (cabecera, cinco pestañas y formulario).
 
 async function vistaProyectos() {
@@ -100,17 +100,19 @@ function controlEliminarProyecto(p, recargar) {
       true
     );
 
-    const cancelarEliminar = boton(
-      "Cancelar",
-      () => mostrar(false),
-      true
-    );
+    const cancelarEliminar = boton("Cancelar", () => mostrar(false), true);
 
     formEliminar.addEventListener("submit", (evento) => {
       evento.preventDefault();
       confirmarEliminar.click();
     });
-    formEliminar.append(inputPassword, textareaJustificacion, mensajeEliminar, confirmarEliminar, cancelarEliminar);
+    formEliminar.append(
+      inputPassword,
+      textareaJustificacion,
+      mensajeEliminar,
+      confirmarEliminar,
+      cancelarEliminar
+    );
     return formEliminar;
   }
 
@@ -174,15 +176,52 @@ function cabeceraFichaProyecto(proyecto, clientes, usuarios, acciones) {
   return { elemento, ponerFechas };
 }
 
+// Presupuesto (Fase 4): con cotizaciones aceptadas es su suma antes de IVA y no se edita
+// (presupuesto_automatico de GET /proyectos/:id). Devuelve [config, valor].
+function campoPresupuestoProyecto(proyecto) {
+  if (proyecto?.presupuesto_automatico) {
+    return [
+      {
+        nombre: "presupuesto_estimado",
+        etiqueta: "Presupuesto (de las cotizaciones)",
+        tipo: "estatico",
+      },
+      `$${formatearMoneda(Number(proyecto.presupuesto_estimado) || 0)} antes de IVA`,
+    ];
+  }
+  return [
+    { nombre: "presupuesto_estimado", etiqueta: "Presupuesto estimado", tipo: "number" },
+    proyecto?.presupuesto_estimado ?? "",
+  ];
+}
+
+// Valor antes de IVA de las líneas de una cotización (igual que el servidor,
+// src/dominio/comercialEntrega.js).
+function subtotalCotizacion(items) {
+  const total = items.reduce(
+    (suma, i) =>
+      suma +
+      Number(i.cantidad) * Number(i.valor_unitario) * (1 - Number(i.descuento_porcentaje) / 100),
+    0
+  );
+  return Math.round(total * 100) / 100;
+}
+
 // Formulario de datos de un proyecto: nuevo, edición (ficha y fila expandida
 // de la lista) o nueva versión. Devuelve [mensaje, formulario]; al guardar
 // llama alGuardar(respuesta, mensaje).
 function formularioDatosProyecto(opciones) {
   const { proyecto, modoVersion = false, clientes, usuarios, cotizaciones, alGuardar } = opciones;
   const id = proyecto?.id;
-  const opcionesClientes = clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social }));
+  const opcionesClientes = clientes.map((c) => ({
+    valor: String(c.id),
+    texto: c.nombre_razon_social,
+  }));
   const opcionesUsuarios = usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre }));
-  const cotizacionesAceptadas = cotizaciones.filter((c) => c.estado === "aceptada");
+  // Cada cotización es de un solo proyecto (Fase 4): no se ofrecen las de otro.
+  const cotizacionesAceptadas = cotizaciones.filter(
+    (c) => c.estado === "aceptada" && (!c.proyecto_id || Number(c.proyecto_id) === Number(id))
+  );
   const opcionesCotizacion = [
     { valor: "", texto: "Ninguna" },
     ...(id
@@ -190,7 +229,9 @@ function formularioDatosProyecto(opciones) {
       : cotizacionesAceptadas
     ).map((c) => ({
       valor: String(c.id),
-      texto: id ? c.numero_cotizacion : `${c.numero_cotizacion} — ${nombreClienteDe(clientes, c.cliente_id)}`,
+      texto: id
+        ? c.numero_cotizacion
+        : `${c.numero_cotizacion} — ${nombreClienteDe(clientes, c.cliente_id)}`,
     })),
   ];
 
@@ -213,8 +254,13 @@ function formularioDatosProyecto(opciones) {
         },
         { nombre: "nombre_proyecto", etiqueta: "Nombre del proyecto", requerido: true },
         { nombre: "linea_negocio", etiqueta: "Línea de negocio" },
-        { nombre: "presupuesto_estimado", etiqueta: "Presupuesto estimado", tipo: "number" },
-        { nombre: "cotizacion_id", etiqueta: "Cotización de origen", tipo: "select", opciones: opcionesCotizacion },
+        campoPresupuestoProyecto(proyecto)[0],
+        {
+          nombre: "cotizacion_id",
+          etiqueta: "Cotización de origen",
+          tipo: "select",
+          opciones: opcionesCotizacion,
+        },
       ]
     : [
         {
@@ -234,7 +280,12 @@ function formularioDatosProyecto(opciones) {
         { nombre: "nombre_proyecto", etiqueta: "Nombre del proyecto", requerido: true },
         { nombre: "linea_negocio", etiqueta: "Línea de negocio" },
         { nombre: "presupuesto_estimado", etiqueta: "Presupuesto estimado", tipo: "number" },
-        { nombre: "cotizacion_id", etiqueta: "Cotización de origen", tipo: "select", opciones: opcionesCotizacion },
+        {
+          nombre: "cotizacion_id",
+          etiqueta: "Cotización de origen",
+          tipo: "select",
+          opciones: opcionesCotizacion,
+        },
       ];
 
   camposProyecto.forEach((config) => {
@@ -242,11 +293,38 @@ function formularioDatosProyecto(opciones) {
     if (proyecto) {
       if (config.nombre === "cliente") valor = nombreClienteDe(clientes, proyecto.cliente_id);
       else if (config.nombre === "responsable_id") valor = String(proyecto.responsable_id);
-      else if (config.nombre === "cotizacion_id") valor = proyecto.cotizacion_id ? String(proyecto.cotizacion_id) : "";
+      else if (config.nombre === "cotizacion_id")
+        valor = proyecto.cotizacion_id ? String(proyecto.cotizacion_id) : "";
+      else if (config.nombre === "presupuesto_estimado")
+        valor = campoPresupuestoProyecto(proyecto)[1];
       else valor = proyecto[config.nombre];
     }
     grid.append(construirCampo(config, valor));
   });
+
+  // Proyecto nuevo desde una cotización aceptada (también ?cotizacion=ID): el cliente
+  // es el de la cotización y el presupuesto sale de ella.
+  if (!id) {
+    const selectCotizacion = grid.querySelector("#cotizacion_id");
+    selectCotizacion.addEventListener("change", async () => {
+      const presupuesto = grid.querySelector("#presupuesto_estimado");
+      const cliente = grid.querySelector("#cliente_id");
+      const elegida = cotizacionesAceptadas.find((c) => String(c.id) === selectCotizacion.value);
+      presupuesto.disabled = Boolean(elegida);
+      cliente.disabled = Boolean(elegida);
+      if (!elegida) {
+        presupuesto.value = "";
+        return;
+      }
+      cliente.value = String(elegida.cliente_id);
+      const r = await api("GET", `/cotizaciones/${elegida.id}`);
+      if (r.status !== 200 || selectCotizacion.value !== String(elegida.id)) return;
+      const { items } = r.cuerpo.cotizacion;
+      presupuesto.value = String(subtotalCotizacion(items));
+      const nombre = grid.querySelector("#nombre_proyecto");
+      if (!nombre.value.trim() && items[0]) nombre.value = items[0].descripcion;
+    });
+  }
 
   const guardar = document.createElement("button");
   guardar.type = "submit";
@@ -268,7 +346,10 @@ function formularioDatosProyecto(opciones) {
     camposProyecto
       .filter((c) => c.tipo !== "estatico")
       .forEach((config) => {
-        const valor = form.elements[config.nombre].value.trim();
+        const control = form.elements[config.nombre];
+        // el presupuesto que sale de la cotización lo calcula el servidor (Fase 4)
+        if (!control || (config.nombre === "presupuesto_estimado" && control.disabled)) return;
+        const valor = control.value.trim();
         if (valor !== "") datos[config.nombre] = valor;
       });
     const faltantes = camposProyecto.filter(
@@ -305,13 +386,19 @@ function formularioDatosProyecto(opciones) {
   return [mensaje, form];
 }
 
-// Cambio de fase con observación (ficha y fila expandida de la lista).
+// Cambio de fase con observación (ficha y fila expandida de la lista). Lo decide
+// el servidor (GET /proyectos/:id/fase, src/dominio/requisitosDeFase.js):
+//  - pasar a la siguiente exige su documento; lo que falta se muestra antes;
+//  - devolver a una anterior exige motivo y solo lo hacen el responsable y el
+//    Gerente General;
+//  - cerrar desde Seguimiento; cancelar con su permiso.
 function bloqueFaseProyecto(proyecto, { alCambiar }) {
   const bloque = document.createElement("div");
   bloque.className = "tarjeta-ancha ficha-fase";
   const titulo = document.createElement("h3");
   titulo.textContent = "Fase del proyecto";
   const mensaje = document.createElement("div");
+  const faltan = document.createElement("div");
   const fila = document.createElement("div");
   fila.className = "formulario-grid";
   fila.append(
@@ -320,18 +407,77 @@ function bloqueFaseProyecto(proyecto, { alCambiar }) {
         nombre: "nueva_fase",
         etiqueta: "Cambiar a la fase",
         tipo: "select",
-        opciones: opcionesSegunPermiso(ESTADOS_PROYECTO, proyecto.estado, (destino) =>
-          destino !== "cancelado" || puede("cancelar_proyecto")
-        ),
+        opciones: [{ valor: proyecto.estado, texto: textoEstadoProyecto(proyecto.estado) }],
       },
       proyecto.estado
     ),
-    construirCampo({ nombre: "observacion_fase", etiqueta: "Observación (opcional)" }, "")
+    construirCampo(
+      { nombre: "observacion_fase", etiqueta: "Observación (obligatoria al devolver)" },
+      ""
+    )
   );
+  const selectorFase = fila.querySelector("#nueva_fase");
+  let anteriores = [];
+
+  function pintarFaltantes(faltantes, destino) {
+    if (!faltantes || faltantes.length === 0) {
+      faltan.replaceChildren();
+      return;
+    }
+    faltan.replaceChildren(
+      window.datosFaltantes.bloqueFaltantes({
+        aviso: `Para pasar a ${textoEstadoProyecto(destino)} el proyecto necesita este documento.`,
+        grupos: [
+          {
+            titulo: "",
+            faltantes,
+            accion: (f) => {
+              if (!f.accion) return null;
+              const enlace = document.createElement("a");
+              enlace.className = "btn-mini";
+              enlace.href = f.accion.enlace;
+              enlace.textContent = f.accion.texto;
+              return enlace;
+            },
+          },
+        ],
+      })
+    );
+  }
+
+  api("GET", `/proyectos/${proyecto.id}/fase`).then((r) => {
+    if (r.status !== 200) return;
+    const f = r.cuerpo.fase;
+    anteriores = f.anteriores;
+    const opciones = [{ valor: f.actual, texto: textoEstadoProyecto(f.actual) }];
+    if (f.siguiente) {
+      const falta = f.faltantes.length ? " (falta su documento)" : "";
+      opciones.push({ valor: f.siguiente, texto: `${textoEstadoProyecto(f.siguiente)}${falta}` });
+    }
+    if (f.actual === "seguimiento") opciones.push({ valor: "cerrado", texto: "Cerrado" });
+    if (!["cerrado", "cancelado"].includes(f.actual) && puede("cancelar_proyecto")) {
+      opciones.push({ valor: "cancelado", texto: "Cancelado" });
+    }
+    [...f.anteriores]
+      .reverse()
+      .forEach((a) =>
+        opciones.push({ valor: a, texto: `Devolver a ${textoEstadoProyecto(a)} (con motivo)` })
+      );
+    selectorFase.replaceChildren(...opciones.map((o) => new Option(o.texto, o.valor)));
+    selectorFase.value = f.actual;
+    pintarFaltantes(f.faltantes, f.siguiente);
+  });
+
   const actualizar = boton("Actualizar fase", async () => {
     mensaje.replaceChildren();
-    const nuevaFase = document.getElementById("nueva_fase").value;
-    const observacion = document.getElementById("observacion_fase").value.trim();
+    const nuevaFase = selectorFase.value;
+    const observacion = fila.querySelector("#observacion_fase").value.trim();
+    if (anteriores.includes(nuevaFase) && !observacion) {
+      mensaje.append(
+        alerta("error", "Para devolver el proyecto a una fase anterior escribe el motivo.")
+      );
+      return;
+    }
     const r = await api("PATCH", `/proyectos/${proyecto.id}/estado`, {
       estado: nuevaFase,
       observacion: observacion || undefined,
@@ -340,9 +486,10 @@ function bloqueFaseProyecto(proyecto, { alCambiar }) {
       alCambiar();
       return;
     }
+    if (r.status === 409 && r.cuerpo?.faltantes) pintarFaltantes(r.cuerpo.faltantes, nuevaFase);
     mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo cambiar la fase."));
   });
-  bloque.append(titulo, fila, actualizar, mensaje);
+  bloque.append(titulo, fila, actualizar, mensaje, faltan);
   return bloque;
 }
 
@@ -361,7 +508,10 @@ async function vistaProyectoForm(id, opciones = {}) {
   if (id) {
     const r = await api("GET", `/proyectos/${id}`);
     if (r.status !== 200) {
-      contenido.replaceChildren(encabezado("Proyecto"), alerta("error", "No se encontró el proyecto."));
+      contenido.replaceChildren(
+        encabezado("Proyecto"),
+        alerta("error", "No se encontró el proyecto.")
+      );
       return;
     }
     proyecto = r.cuerpo.proyecto;
@@ -403,8 +553,16 @@ async function vistaProyectoForm(id, opciones = {}) {
   };
   const definicionesPestanas = [
     { clave: "actividades", texto: "Actividades" },
-    { clave: "etapas", texto: "Resumen por etapa", alActivar: pestanaQueCarga(window.vistaResumenEtapas) },
-    { clave: "linea", texto: "Línea de tiempo", alActivar: pestanaQueCarga(window.vistaLineaTiempo) },
+    {
+      clave: "etapas",
+      texto: "Resumen por etapa",
+      alActivar: pestanaQueCarga(window.vistaResumenEtapas),
+    },
+    {
+      clave: "linea",
+      texto: "Línea de tiempo",
+      alActivar: pestanaQueCarga(window.vistaLineaTiempo),
+    },
     {
       clave: "documentos",
       texto: "Documentos",
@@ -415,10 +573,13 @@ async function vistaProyectoForm(id, opciones = {}) {
   const pestanas = conFicha ? pestanasVista(definicionesPestanas) : null;
   // "Siguiente paso" va arriba de las pestañas: qué sigue, quién y qué implica.
   const lugarSiguientePaso = document.createElement("div");
-  if (pestanas) contenido.append(lugarSiguientePaso, pestanas.lista, ...Object.values(pestanas.paneles));
+  if (pestanas)
+    contenido.append(lugarSiguientePaso, pestanas.lista, ...Object.values(pestanas.paneles));
 
   const tarjeta = document.createElement("div");
   tarjeta.className = "tarjeta-ancha";
+  // "Ir a los datos del proyecto" de una actividad (destinos.js) resalta esta tarjeta.
+  tarjeta.dataset.destino = "datos-proyecto";
   tarjeta.append(
     ...formularioDatosProyecto({
       proyecto,
@@ -441,8 +602,27 @@ async function vistaProyectoForm(id, opciones = {}) {
 
   if (modoVersion) return;
   if (id) {
-    // Datos y versiones: formulario, presupuesto y panel de versiones
-    tarjeta.append(renderSeccionPresupuestoProyecto(proyecto));
+    // Datos y versiones: formulario, cotizaciones (Fase 4), equipos a fabricar (modelos,
+    // equipos y FAT, Fase 3a), presupuesto y panel de versiones
+    let presupuestoProyecto = renderSeccionPresupuestoProyecto(proyecto);
+    // Ligar, quitar o recalcular cambia el presupuesto: se pinta de nuevo (campo y sección).
+    const alCambiarCotizaciones = async () => {
+      const r = await api("GET", `/proyectos/${id}`);
+      if (r.status !== 200 || !tarjeta.isConnected) return;
+      const [config, valor] = campoPresupuestoProyecto(r.cuerpo.proyecto);
+      tarjeta
+        .querySelector("#presupuesto_estimado")
+        ?.closest(".campo")
+        ?.replaceWith(construirCampo(config, valor));
+      const nuevo = renderSeccionPresupuestoProyecto(r.cuerpo.proyecto);
+      presupuestoProyecto.replaceWith(nuevo);
+      presupuestoProyecto = nuevo;
+    };
+    tarjeta.append(
+      await window.seccionCotizacionesProyecto({ proyecto, alCambiar: alCambiarCotizaciones })
+    );
+    tarjeta.append(await window.seccionEquiposAFabricar({ proyecto }));
+    tarjeta.append(presupuestoProyecto);
     tarjeta.append(await renderPanelVersiones("proyectos", id));
 
     // Actividades: la fase del proyecto y el Gantt de cada fase
@@ -452,6 +632,7 @@ async function vistaProyectoForm(id, opciones = {}) {
       bloqueFase,
       await renderSeccionActividadesProyecto(id, opcionesUsuarios, {
         actividadId: opciones.actividadId,
+        proyecto: { id: proyecto.id, codigo_pry: proyecto.codigo_pry },
         alCargar: cabecera.ponerFechas,
       })
     );
@@ -466,10 +647,14 @@ async function vistaProyectoForm(id, opciones = {}) {
         return;
       }
       if (String(evento.detail.proyectoId) !== String(id)) return;
-      lugarSiguientePaso.replaceChildren(await window.panelSiguientePaso(proyecto, opcionesUsuarios));
+      lugarSiguientePaso.replaceChildren(
+        await window.panelSiguientePaso(proyecto, opcionesUsuarios)
+      );
     };
     document.addEventListener("actividades-cambiaron", refrescarPaso);
-    if (opciones.actividadId) enfocarActividad(opciones.actividadId);
+    if (opciones.actividadId) {
+      enfocarActividad(opciones.actividadId, { conEvidencias: opciones.conEvidencias });
+    }
   }
 }
 

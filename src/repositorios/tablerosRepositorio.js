@@ -2,6 +2,13 @@
 // como texto 'YYYY-MM-DD' desde SQL para que el navegador no tenga que
 // adivinar zonas horarias (mysql2 serializa DATE como ISO en UTC).
 
+const { subtotalSql, totalSql } = require("./valorOrdenCompra");
+const { comprometidoDe, pagadoDe } = require("./costoProyecto");
+const { ESTADOS_APROBADA } = require("../dominio/valorOrdenCompra");
+
+// Lo que se le debe al proveedor por las líneas de la OC (con IVA, Fase 2b).
+const VALOR_OC = `COALESCE(SUM(${totalSql("oci")}), 0)`;
+
 const VALOR_ITEM_COTIZACION = `ci.cantidad * ci.valor_unitario
   * (1 - ci.descuento_porcentaje / 100) * (1 + ci.iva_porcentaje / 100)`;
 
@@ -41,14 +48,18 @@ async function listarCarteraProyectos(pool, estados) {
   }));
 }
 
+// Comprometido por proyecto: líneas de OC aprobadas, antes de IVA (la misma
+// regla de src/repositorios/costoProyecto.js).
 async function sumarComprometidoPorProyecto(pool) {
   const [filas] = await pool.query(
-    `SELECT r.proyecto_id, SUM(oci.cantidad * oci.precio_unitario) AS comprometido
+    `SELECT r.proyecto_id, SUM(${subtotalSql("oci")}) AS comprometido
      FROM orden_compra_items oci
      JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     WHERE oc.deleted_at IS NULL AND r.deleted_at IS NULL
-     GROUP BY r.proyecto_id`
+     WHERE oc.deleted_at IS NULL AND r.deleted_at IS NULL AND r.proyecto_id IS NOT NULL
+       AND oc.estado IN (?)
+     GROUP BY r.proyecto_id`,
+    [ESTADOS_APROBADA]
   );
   return new Map(filas.map((f) => [f.proyecto_id, Number(f.comprometido)]));
 }
@@ -101,16 +112,20 @@ async function listarClientesConActividad(pool, estadosTerminados) {
   return filas.map((f) => ({ ...f, proyectos_activos: Number(f.proyectos_activos) }));
 }
 
+// Una requisición sin proyecto es una reposición de almacén (Fase 2a): sale en
+// los tableros de compras con ese texto en lugar del código del proyecto.
+const CODIGO_O_REPOSICION = "COALESCE(p.codigo_pry, 'Reposición almacén') AS codigo_pry";
+
 async function listarRequisiciones(pool) {
   const [filas] = await pool.query(
     `SELECT r.id, r.numero_requisicion, r.estado, r.procedencia,
-            p.id AS proyecto_id, p.codigo_pry, u.nombre AS solicitante,
+            p.id AS proyecto_id, ${CODIGO_O_REPOSICION}, u.nombre AS solicitante,
             DATE_FORMAT(r.created_at, '%Y-%m-%d') AS creada,
             (SELECT COUNT(*) FROM requisicion_items ri WHERE ri.requisicion_id = r.id) AS items,
             (SELECT DATE_FORMAT(MIN(oc.created_at), '%Y-%m-%d') FROM ordenes_compra oc
               WHERE oc.requisicion_id = r.id AND oc.deleted_at IS NULL) AS primera_oc
      FROM requisiciones r
-     JOIN proyectos p ON p.id = r.proyecto_id
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN usuarios u ON u.id = r.solicitante_id
      WHERE r.deleted_at IS NULL
      ORDER BY r.created_at DESC, r.id DESC`
@@ -121,16 +136,16 @@ async function listarRequisiciones(pool) {
 async function listarOrdenesCompra(pool) {
   const [filas] = await pool.query(
     `SELECT oc.id, oc.numero_oc, oc.estado, oc.created_by, pr.razon_social AS proveedor,
-            p.id AS proyecto_id, p.codigo_pry, r.procedencia,
+            p.id AS proyecto_id, ${CODIGO_O_REPOSICION}, r.procedencia,
             DATE_FORMAT(oc.created_at, '%Y-%m-%d') AS creada,
             COUNT(oci.id) AS items,
-            COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS valor,
+            ${VALOR_OC} AS valor,
             (SELECT descripcion FROM orden_compra_items
               WHERE orden_compra_id = oc.id ORDER BY id LIMIT 1) AS primer_item
      FROM ordenes_compra oc
      JOIN proveedores pr ON pr.id = oc.proveedor_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     JOIN proyectos p ON p.id = r.proyecto_id
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
      WHERE oc.deleted_at IS NULL AND r.deleted_at IS NULL
      GROUP BY oc.id, oc.numero_oc, oc.estado, oc.created_by, pr.razon_social, p.id, p.codigo_pry,
@@ -177,19 +192,16 @@ async function contarProveedores(pool) {
   return Number(filas[0].total);
 }
 
-// Presupuesto frente a lo comprometido en OC y lo ya pagado, por proyecto en curso.
-async function listarPresupuestoProyectos(pool, estadosTerminados, estadosPagados) {
+// Presupuesto frente a lo comprometido en OC aprobadas y lo ya pagado, por
+// proyecto en curso, antes de IVA (src/repositorios/costoProyecto.js).
+async function listarPresupuestoProyectos(pool, estadosTerminados) {
   const [filas] = await pool.query(
     `SELECT p.id, p.codigo_pry, p.nombre_proyecto, p.presupuesto_estimado,
-            COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS comprometido,
-            COALESCE(SUM(CASE WHEN oc.estado IN (?) THEN oci.cantidad * oci.precio_unitario END), 0) AS pagado
+            (${comprometidoDe("p.id")}) AS comprometido,
+            (${pagadoDe("p.id")}) AS pagado
      FROM proyectos p
-     LEFT JOIN requisiciones r ON r.proyecto_id = p.id AND r.deleted_at IS NULL
-     LEFT JOIN ordenes_compra oc ON oc.requisicion_id = r.id AND oc.deleted_at IS NULL
-     LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
-     WHERE p.deleted_at IS NULL AND p.estado NOT IN (?)
-     GROUP BY p.id, p.codigo_pry, p.nombre_proyecto, p.presupuesto_estimado`,
-    [estadosPagados, estadosTerminados]
+     WHERE p.deleted_at IS NULL AND p.estado NOT IN (?)`,
+    [estadosTerminados]
   );
   return filas.map((f) => ({
     ...f,
@@ -202,16 +214,16 @@ async function listarPresupuestoProyectos(pool, estadosTerminados, estadosPagado
 async function listarOrdenesPorAprobar(pool) {
   const [filas] = await pool.query(
     `SELECT oc.id, oc.numero_oc, oc.created_by, pr.razon_social AS proveedor,
-            p.id AS proyecto_id, p.codigo_pry, r.procedencia,
+            p.id AS proyecto_id, ${CODIGO_O_REPOSICION}, r.procedencia,
             DATE_FORMAT(oc.created_at, '%Y-%m-%d') AS creada,
             COUNT(oci.id) AS items,
-            COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS valor,
+            ${VALOR_OC} AS valor,
             (SELECT descripcion FROM orden_compra_items
               WHERE orden_compra_id = oc.id ORDER BY id LIMIT 1) AS primer_item
      FROM ordenes_compra oc
      JOIN proveedores pr ON pr.id = oc.proveedor_id
      JOIN requisiciones r ON r.id = oc.requisicion_id
-     JOIN proyectos p ON p.id = r.proyecto_id
+     LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
      WHERE oc.deleted_at IS NULL AND oc.estado = 'pte_aprobar'
      GROUP BY oc.id, oc.numero_oc, oc.created_by, pr.razon_social, p.id, p.codigo_pry, r.procedencia, oc.created_at

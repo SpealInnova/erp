@@ -18,7 +18,9 @@ class ErrorResponsableInvalido extends Error {
 
 class ErrorCotizacionInvalida extends Error {
   constructor() {
-    super("La cotización indicada no existe, no está aceptada, o no corresponde al cliente del proyecto");
+    super(
+      "La cotización indicada no existe, no está aceptada, o no corresponde al cliente del proyecto"
+    );
   }
 }
 
@@ -43,6 +45,22 @@ class ErrorPasswordInvalida extends Error {
   }
 }
 
+// Pasar a una fase exige el documento de dominio/requisitosDeFase.js.
+// faltantes: en el formato de "Falta por completar".
+class ErrorFaseSinDocumento extends Error {
+  constructor(mensaje, faltantes) {
+    super(mensaje);
+    this.faltantes = faltantes;
+  }
+}
+
+// Devolver el proyecto a una fase anterior exige el motivo.
+class ErrorRetrocesoSinMotivo extends Error {
+  constructor() {
+    super("Para devolver el proyecto a una fase anterior escribe el motivo.");
+  }
+}
+
 module.exports = {
   ErrorProyectoNoEncontrado,
   ErrorClienteInvalido,
@@ -51,4 +69,6 @@ module.exports = {
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
   ErrorActividadesPendientes,
+  ErrorFaseSinDocumento,
+  ErrorRetrocesoSinMotivo,
 };

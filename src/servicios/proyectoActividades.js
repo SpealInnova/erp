@@ -4,8 +4,21 @@ const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const notificacionesServicio = require("./notificaciones");
 const { obtenerActividadesPorFase } = require("../dominio/actividadesCatalogoProyecto");
-const { ErrorProyectoNoEncontrado, ErrorResponsableInvalido } = require("../dominio/erroresProyectos");
-const { ErrorActividadNoEncontrada } = require("../dominio/erroresProyectoActividades");
+const {
+  ErrorProyectoNoEncontrado,
+  ErrorResponsableInvalido,
+} = require("../dominio/erroresProyectos");
+const {
+  ErrorActividadNoEncontrada,
+  ErrorActividadConDocumento,
+} = require("../dominio/erroresProyectoActividades");
+const proyectoDocumentosRepositorio = require("../repositorios/proyectoDocumentosRepositorio");
+const {
+  actividadConDocumento,
+  enlaceDocumento,
+  DOCUMENTOS,
+} = require("../dominio/requisitosDeFase");
+const { destinoDe } = require("../dominio/destinosActividades");
 const transiciones = require("./transiciones");
 const { ESTADOS_TRABAJO, PRIORIDADES, TEXTO_PRIORIDAD } = require("../dominio/trabajo");
 
@@ -39,9 +52,38 @@ async function generarActividadesParaFase(pool, proyectoId, fase, usuarioId) {
   await proyectoActividadesRepositorio.crearMuchas(pool, proyectoId, plantillas, usuarioId);
 }
 
+// documento: { texto, enlace } en las actividades que se marcan solas con su
+// documento (la pantalla bloquea su estado y enlaza el documento); null en las demás.
+function conDocumento(actividad) {
+  const regla = actividadConDocumento(actividad);
+  return {
+    ...actividad,
+    documento: regla
+      ? {
+          texto: DOCUMENTOS[regla.clave].texto,
+          enlace: enlaceDocumento(actividad.documento_tipo, actividad.documento_id),
+        }
+      : null,
+  };
+}
+
+// destino: { tipo, texto, enlace, seMarcaSola } de dominio/destinosActividades.js, o null si
+// la actividad no tiene registro en el ERP y se marca en el Gantt.
 async function listarActividades(pool, proyectoId) {
-  await obtenerProyectoExistente(pool, proyectoId);
-  return proyectoActividadesRepositorio.listarPorProyecto(pool, proyectoId);
+  const proyecto = await obtenerProyectoExistente(pool, proyectoId);
+  const actividades = await proyectoActividadesRepositorio.listarPorProyecto(pool, proyectoId);
+  const [hechos, destinos] = await Promise.all([
+    proyectoDocumentosRepositorio.documentosDelProyecto(pool, proyectoId),
+    proyectoDocumentosRepositorio.destinosDelProyecto(pool, proyectoId),
+  ]);
+  const ids = { ...hechos, ...destinos };
+  return actividades.map((actividad) => {
+    const completa = conDocumento(actividad);
+    return {
+      ...completa,
+      destino: destinoDe(actividad, { proyecto, ids, seMarcaSola: Boolean(completa.documento) }),
+    };
+  });
 }
 
 async function agregarActividad(pool, proyectoId, datos, usuarioId) {
@@ -95,8 +137,44 @@ async function obtenerActividad(pool, id) {
   return actividad;
 }
 
-async function actualizarActividad(pool, id, datos, usuarioId) {
+// Las 10 actividades ligadas a un documento (dominio/requisitosDeFase.js) se
+// marcan solas: a mano no se completan sin su documento ni se reabren mientras
+// el documento exista.
+async function exigirDocumentoDeActividad(pool, anterior, { estado: estadoNuevo, descripcion }) {
+  const regla = actividadConDocumento(anterior);
+  if (!regla) return;
+  // Renombrarla la desligaría de su documento.
+  if (descripcion && descripcion !== anterior.descripcion) {
+    throw new ErrorActividadConDocumento(
+      `"${anterior.descripcion}" se marca sola con su documento; su nombre no se cambia.`
+    );
+  }
+  if (!estadoNuevo || estadoNuevo === anterior.estado) return;
+  const completar = estadoNuevo === ESTADOS_TRABAJO.COMPLETADA;
+  const reabrir = anterior.estado === ESTADOS_TRABAJO.COMPLETADA;
+  if (!completar && !reabrir) return;
+  const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(
+    pool,
+    anterior.proyecto_id
+  );
+  const documento = DOCUMENTOS[regla.clave].texto;
+  if (completar && !hechos[regla.clave]) {
+    throw new ErrorActividadConDocumento(
+      `"${anterior.descripcion}" se marca sola cuando el proyecto tenga ${documento}.`
+    );
+  }
+  if (reabrir && hechos[regla.clave]) {
+    throw new ErrorActividadConDocumento(
+      `"${anterior.descripcion}" está completada porque el proyecto tiene ${documento}; no se reabre mientras exista.`
+    );
+  }
+}
+
+// opciones.porDocumento { tipo, id }: la completa el sistema con su documento
+// (sincronizarConDocumentos); queda la misma transición y auditoría.
+async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } = {}) {
   const anterior = await obtenerActividad(pool, id);
+  if (!porDocumento) await exigirDocumentoDeActividad(pool, anterior, datos);
 
   if (datos.responsable_id) {
     const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
@@ -107,12 +185,21 @@ async function actualizarActividad(pool, id, datos, usuarioId) {
 
   const cambios = { ...datos, updated_by: usuarioId };
   const cambiaEstado = Boolean(datos.estado) && datos.estado !== anterior.estado;
-  if (datos.estado === ESTADOS_TRABAJO.COMPLETADA && anterior.estado !== ESTADOS_TRABAJO.COMPLETADA) {
+  if (
+    datos.estado === ESTADOS_TRABAJO.COMPLETADA &&
+    anterior.estado !== ESTADOS_TRABAJO.COMPLETADA
+  ) {
     cambios.completada_por = usuarioId;
     cambios.completada_en = new Date();
+    if (porDocumento) {
+      cambios.documento_tipo = porDocumento.tipo;
+      cambios.documento_id = porDocumento.id;
+    }
   } else if (datos.estado && datos.estado !== ESTADOS_TRABAJO.COMPLETADA) {
     cambios.completada_por = null;
     cambios.completada_en = null;
+    cambios.documento_tipo = null;
+    cambios.documento_id = null;
   }
   // iniciada_en guarda el primer arranque: el tiempo de espera va hasta ahí.
   if (cambiaEstado && datos.estado === ESTADOS_TRABAJO.EN_CURSO && !anterior.iniciada_en) {
@@ -160,7 +247,7 @@ async function actualizarActividad(pool, id, datos, usuarioId) {
     await avisarPrioridad(pool, actualizada, usuarioId);
   }
 
-  return actualizada;
+  return conDocumento(actualizada);
 }
 
 // Al marcar una actividad Alta o Urgente se avisa a su responsable, a los
@@ -188,6 +275,37 @@ async function avisarPrioridad(pool, actividad, usuarioId) {
   }
 }
 
+// Completa las actividades abiertas ligadas a un documento que el proyecto ya
+// tiene. Se llama al entrar a una fase y después de crear o aprobar los
+// documentos de requisitosDeFase.js. Es idempotente; si falla no tumba el
+// documento que la llamó: la próxima sincronización lo corrige.
+async function sincronizarConDocumentos(pool, proyectoId, usuarioId) {
+  try {
+    const actividades = await proyectoActividadesRepositorio.listarPorProyecto(pool, proyectoId);
+    const abiertas = actividades.filter(
+      (a) => a.estado !== ESTADOS_TRABAJO.COMPLETADA && actividadConDocumento(a)
+    );
+    if (abiertas.length === 0) return;
+    const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(pool, proyectoId);
+    for (const actividad of abiertas) {
+      const { clave } = actividadConDocumento(actividad);
+      if (!hechos[clave]) continue;
+      await actualizarActividad(
+        pool,
+        actividad.id,
+        { estado: ESTADOS_TRABAJO.COMPLETADA },
+        usuarioId,
+        { porDocumento: { tipo: DOCUMENTOS[clave].tipo, id: hechos[clave] } }
+      );
+    }
+  } catch (error) {
+    console.error(
+      `No se pudieron marcar las actividades del proyecto ${proyectoId} con sus documentos:`,
+      error
+    );
+  }
+}
+
 async function eliminarActividad(pool, id, usuarioId) {
   const anterior = await obtenerActividad(pool, id);
   await proyectoActividadesRepositorio.softDelete(pool, id);
@@ -209,4 +327,5 @@ module.exports = {
   obtenerActividad,
   actualizarActividad,
   eliminarActividad,
+  sincronizarConDocumentos,
 };

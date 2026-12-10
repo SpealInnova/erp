@@ -2,7 +2,7 @@
 /* exported
    alerta, aplicarPermisosMenu, botonCancelar, cargarPerfil, celda, confirmarCreacion,
    encabezado, estadoPill, marcarMenu, mostrarCargando, mostrarErroresValidacion,
-   notaSinPermisoEstado, opcionesSegunPermiso, puedeAprobarDocumento */
+   notaActividadConDocumento, notaSinPermisoEstado, opcionesSegunPermiso, puedeAprobarDocumento */
 // Núcleo de la aplicación: sesión y api(), perfil y permisos, piezas de interfaz (alerta, pill,
 // boton…), menú y pestañas de módulo, barra superior y notificaciones.
 
@@ -79,6 +79,21 @@ function notaSinPermisoEstado(texto) {
   const p = document.createElement("p");
   p.className = "subtitulo";
   p.textContent = texto;
+  return p;
+}
+
+// Actividades que se marcan solas con su documento (src/dominio/requisitosDeFase.js):
+// su estado no se cambia a mano. documento: { texto, enlace } que manda el servidor.
+function notaActividadConDocumento(documento) {
+  const p = document.createElement("p");
+  p.className = "subtitulo nota-documento";
+  p.append(`Se marca sola con: ${documento.texto}.`);
+  if (documento.enlace) {
+    const enlace = document.createElement("a");
+    enlace.href = documento.enlace;
+    enlace.textContent = "Ver documento";
+    p.append(" ", enlace);
+  }
   return p;
 }
 
@@ -216,6 +231,14 @@ const SECCIONES_POR_MODULO = {
     { seccion: "requisiciones", texto: "Requisiciones", ruta: "#/requisiciones" },
     { seccion: "ordenes-compra", texto: "Órdenes de compra", ruta: "#/ordenes-compra" },
     { seccion: "proveedores", texto: "Proveedores", ruta: "#/proveedores" },
+  ],
+  // Almacén (almacen.js): FO-AM-001
+  almacen: [
+    { seccion: "almacen-inventario", texto: "Inventario", ruta: "#/almacen" },
+    { seccion: "almacen-movimientos", texto: "Movimientos", ruta: "#/almacen/movimientos" },
+    { seccion: "almacen-prestamos", texto: "Préstamos", ruta: "#/almacen/prestamos" },
+    { seccion: "almacen-por-recibir", texto: "Por recibir", ruta: "#/almacen/por-recibir" },
+    { seccion: "almacen-por-entregar", texto: "Por entregar", ruta: "#/almacen/por-entregar" },
   ],
   diseno: [
     { seccion: "resumen-diseno", texto: "Resumen", ruta: "#/diseno" },
@@ -388,7 +411,11 @@ function inicializarNotificaciones() {
 
   document.addEventListener("click", (evento) => {
     // contains(): el clic suele caer en el ícono (svg) dentro del botón
-    if (!panel.classList.contains("oculto") && !panel.contains(evento.target) && !boton.contains(evento.target)) {
+    if (
+      !panel.classList.contains("oculto") &&
+      !panel.contains(evento.target) &&
+      !boton.contains(evento.target)
+    ) {
       abrir(false);
     }
   });

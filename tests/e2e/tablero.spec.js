@@ -177,12 +177,17 @@ test.describe("Tablero gerencial y navegación por módulos", () => {
       numero_requisicion: `E2E-REQ-${sufijo}`,
       proyecto_id: proyecto.id,
       procedencia: "nacional",
-      items: [{ descripcion: "Válvula de alivio", cantidad: 2, unidad: "und" }],
+      // Línea de servicio (no inventariable): la OC la liga sin código (Fase 2b).
+      items: [
+        { descripcion: "Válvula de alivio", cantidad: 2, unidad: "und", no_inventariable: true },
+      ],
     });
     const { orden } = await crear("/ordenes-compra", {
       requisicion_id: requisicion.id,
       proveedor_id: proveedor.id,
-      items: [{ descripcion: "Válvula de alivio", cantidad: 2, precio_unitario: 850000 }],
+      items: [
+        { requisicion_item_id: requisicion.items[0].id, cantidad: 2, precio_unitario: 850000 },
+      ],
     });
 
     await page.goto("/inicio#/tablero");

@@ -1,6 +1,7 @@
 /* global alerta, api, bloqueFaseProyecto, boton, botonEvidenciasProyecto, columnasDocumentosProyecto,
           controlEliminarProyecto, formularioDatosProyecto, obtenerClientes, obtenerCotizaciones,
-          obtenerUsuarios, puede, renderSeccionPresupuestoProyecto, textoEstadoProyecto */
+          notaActividadConDocumento, obtenerUsuarios, puede, renderSeccionPresupuestoProyecto,
+          textoEstadoProyecto */
 /* ------------------------------------------------------------------
    Panel expandido de un proyecto en la lista (proyectosTarjetas.js).
 
@@ -180,6 +181,11 @@
       [["", "— Sin asignar —"], ...usuarios.map((u) => [u.valor, u.texto])],
       actividad.responsable_id ? String(actividad.responsable_id) : ""
     );
+    // Las ligadas a un documento se marcan solas: su estado no se cambia a mano.
+    if (actividad.documento) {
+      estado.disabled = true;
+      estado.title = `Se marca sola con: ${actividad.documento.texto}`;
+    }
     alElegir(estado, "estado");
     alElegir(prioridad, "prioridad");
     alElegir(responsable, "responsable_id", (v) => (v ? Number(v) : null));
@@ -225,6 +231,7 @@
       campoDe("Fin", fin, actividad)
     );
     fila.append(cabecera, campos);
+    if (actividad.documento) fila.append(notaActividadConDocumento(actividad.documento));
     return fila;
   }
 

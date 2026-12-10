@@ -1,6 +1,7 @@
 const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
 const { listarPaginado } = require("./consultaListado");
 const { ESTADOS_INACTIVOS } = require("../dominio/estadoProyecto");
+const { costoRealDe } = require("./costoProyecto");
 
 async function contarPorAnio(pool, anio) {
   const [filas] = await pool.query(
@@ -34,19 +35,6 @@ async function crear(pool, datos) {
   return resultado.insertId;
 }
 
-// Gasto vía OC de un proyecto: la misma regla para la ficha y para la lista.
-// "proyecto" es texto fijo del código ("?" o "p.id"), nunca un dato del usuario.
-const gastoRealDe = (proyecto) => `SELECT COALESCE(SUM(oci.cantidad * oci.precio_unitario), 0) AS total
-     FROM orden_compra_items oci
-     JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id
-     JOIN requisiciones r ON r.id = oc.requisicion_id
-     WHERE r.proyecto_id = ${proyecto} AND oc.deleted_at IS NULL AND r.deleted_at IS NULL`;
-
-async function obtenerGastoReal(pool, proyectoId) {
-  const [filas] = await pool.query(gastoRealDe("?"), [proyectoId]);
-  return Number(filas[0].total);
-}
-
 async function obtenerPorId(pool, id) {
   const [filas] = await pool.query(
     "SELECT * FROM proyectos WHERE id = ? AND deleted_at IS NULL",
@@ -71,7 +59,7 @@ const COLUMNAS_TARJETA = [
   `(SELECT a.descripcion ${ACTIVIDAD_ACTUAL}) AS actividad_actual`,
   `(SELECT a.estado ${ACTIVIDAD_ACTUAL}) AS actividad_actual_estado`,
   `(SELECT a.fecha_fin ${ACTIVIDAD_ACTUAL}) AS actividad_actual_fin`,
-  `(${gastoRealDe("p.id")}) AS gasto_real`,
+  `ROUND(${costoRealDe("p.id")}, 2) AS costo_real`,
 ].join(", ");
 
 async function listar(
@@ -125,7 +113,6 @@ module.exports = {
   buscarPorCodigoPry,
   crear,
   obtenerPorId,
-  obtenerGastoReal,
   listar,
   actualizar,
   actualizarEstado,

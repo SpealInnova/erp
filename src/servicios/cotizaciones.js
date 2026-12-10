@@ -2,6 +2,11 @@ const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio
 const cotizacionItemsRepositorio = require("../repositorios/cotizacionItemsRepositorio");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
+const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const proyectoCotizaciones = require("./proyectoCotizaciones");
+const coherencia = require("./coherenciaProyecto");
+const comercial = require("../dominio/comercialEntrega");
+const { ErrorProyectoNoEncontrado } = require("../dominio/erroresProyectos");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
@@ -58,6 +63,16 @@ async function crearCotizacion(pool, datos, usuarioId) {
   if (!asesor) {
     throw new ErrorAsesorNoExiste();
   }
+  // Cotización adicional de un proyecto (Fase 4): del mismo cliente y con el proyecto activo.
+  if (datos.proyecto_id) {
+    const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
+    if (!proyecto) throw new ErrorProyectoNoEncontrado();
+    coherencia.exigirProyectoActivo(proyecto);
+    comercial.exigirCotizacionLigable(
+      { numero_cotizacion: "nueva", cliente_id: datos.cliente_id, proyecto_id: null },
+      proyecto
+    );
+  }
 
   const id = await insertarConCodigoUnico(
     "uq_cotizaciones_numero",
@@ -66,6 +81,7 @@ async function crearCotizacion(pool, datos, usuarioId) {
       cotizacionesRepositorio.crear(pool, {
         numero_cotizacion: numero,
         cliente_id: datos.cliente_id,
+        proyecto_id: datos.proyecto_id,
         asesor_comercial_id: datos.asesor_comercial_id,
         estado: ESTADOS.BORRADOR,
         fecha_validez: datos.fecha_validez,
@@ -200,6 +216,10 @@ async function cambiarEstadoCotizacion(pool, id, estadoDestino, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizada,
   });
+  // Aceptada, entra al presupuesto de su proyecto (Fase 4).
+  if (estadoDestino === ESTADOS.ACEPTADA && actualizada.proyecto_id) {
+    await proyectoCotizaciones.recalcularPresupuesto(pool, actualizada.proyecto_id, usuarioId);
+  }
 
   return actualizada;
 }
@@ -210,7 +230,7 @@ async function eliminarCotizacion(pool, id, usuarioId) {
   const proyectos = await cotizacionesRepositorio.listarProyectosQueLaUsan(pool, id);
   if (proyectos.length > 0) {
     throw new ErrorEliminacionBloqueada(
-      `La cotización ${anterior.numero_cotizacion} es el origen del proyecto ${proyectos
+      `La cotización ${anterior.numero_cotizacion} es del proyecto ${proyectos
         .map((p) => p.codigo_pry)
         .join(", ")}: no se puede eliminar. Para corregirla, crea una nueva versión.`,
       { proyectos: proyectos.map((p) => p.codigo_pry) }
@@ -239,7 +259,12 @@ async function crearVersionCotizacion(pool, id, { motivo, ...datos }, usuarioId)
     actualizar: (conexion) =>
       actualizarCotizacion(conexion, id, datos, usuarioId, { comoVersion: true }),
   });
-  return obtenerConItems(pool, id);
+  const cotizacion = await obtenerConItems(pool, id);
+  // La nueva versión de una aceptada cambia el presupuesto de su proyecto (Fase 4).
+  if (cotizacion.proyecto_id && cotizacion.estado === ESTADOS.ACEPTADA) {
+    await proyectoCotizaciones.recalcularPresupuesto(pool, cotizacion.proyecto_id, usuarioId);
+  }
+  return cotizacion;
 }
 
 module.exports = {

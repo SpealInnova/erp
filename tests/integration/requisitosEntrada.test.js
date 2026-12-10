@@ -116,7 +116,7 @@ describirSiHayBD("Requisitos de entrada (integración contra BD real)", () => {
     await request(app)
       .patch(`/expedientes-diseno/${expedienteId}/estado`)
       .set(autorizacion())
-      .send({ estado: "aprobado_con_restricciones" });
+      .send({ estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" });
 
     const respuesta = await request(app)
       .post(`/expedientes-diseno/${expedienteId}/requisitos-entrada`)

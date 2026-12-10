@@ -22,3 +22,139 @@ SELECT id, nombre, correo, rol, cargo
 FROM usuarios
 WHERE deleted_at IS NULL AND activo = 1
 ORDER BY cargo, nombre;
+
+-- ---------------------------------------------------------------------------
+-- Fase 4: comercial, entrega y servicio (migraciones 095 a 102).
+-- No bloquean el despliegue: listan lo que quedará "por revisar" después de
+-- migrar (el auditor lo cuenta en D1, D10 y D11). Usan el esquema de hoy, antes
+-- de las migraciones.
+-- ---------------------------------------------------------------------------
+
+-- 4) Cotizaciones de origen de varios proyectos: la 096 no las liga a ninguno
+--    (D1.e). Decide de qué proyecto es cada una.
+SELECT p.cotizacion_id, c.numero_cotizacion, COUNT(*) AS proyectos,
+  GROUP_CONCAT(p.codigo_pry ORDER BY p.id) AS codigos
+FROM proyectos p
+JOIN cotizaciones c ON c.id = p.cotizacion_id
+WHERE p.deleted_at IS NULL AND p.cotizacion_id IS NOT NULL
+GROUP BY p.cotizacion_id, c.numero_cotizacion
+HAVING COUNT(*) > 1;
+
+-- 5) Cotizaciones aceptadas sin proyecto (D1.a): se ligan desde la ficha del
+--    proyecto ("Ligar cotización") o se crea su proyecto.
+SELECT c.id, c.numero_cotizacion, c.cliente_id
+FROM cotizaciones c
+WHERE c.deleted_at IS NULL AND c.estado = 'aceptada'
+  AND NOT EXISTS (SELECT 1 FROM proyectos p
+                  WHERE p.cotizacion_id = c.id AND p.deleted_at IS NULL);
+
+-- 6) Presupuestos cargados que no cuadran con su cotización aceptada, antes de
+--    IVA (D1.d). La 102 no los toca: en la ficha sale "Usar el valor de las
+--    cotizaciones".
+SELECT p.codigo_pry, p.presupuesto_estimado,
+  ROUND(SUM(i.cantidad * i.valor_unitario * (1 - i.descuento_porcentaje / 100)), 2) AS de_cotizacion
+FROM proyectos p
+JOIN cotizaciones c ON c.id = p.cotizacion_id AND c.deleted_at IS NULL AND c.estado = 'aceptada'
+JOIN cotizacion_items i ON i.cotizacion_id = c.id
+WHERE p.deleted_at IS NULL AND p.presupuesto_estimado IS NOT NULL AND p.presupuesto_estimado <> 0
+GROUP BY p.id, p.codigo_pry, p.presupuesto_estimado
+HAVING ABS(p.presupuesto_estimado - de_cotizacion) >= 1;
+
+-- 7) Ítems de actas de entrega que la 098 no liga a un equipo: sin serial o con
+--    un serial que no está en el registro del cliente (D10.a y D10.b). Se
+--    corrigen eligiendo el equipo o marcándolos "No serializado".
+SELECT a.numero_acta, ai.id AS item_id, ai.descripcion_equipo, ai.numero_serie
+FROM acta_entrega_items ai
+JOIN actas_entrega_equipos a ON a.id = ai.acta_id AND a.deleted_at IS NULL
+LEFT JOIN equipos q ON q.numero_serie = ai.numero_serie AND q.deleted_at IS NULL
+  AND q.cliente_id = a.cliente_id
+WHERE q.id IS NULL;
+
+-- 8) Actas de cierre sin acta de entrega que la 099 no completa: su proyecto
+--    tiene ninguna o varias (D10.c).
+SELECT c.id, c.numero_acta, c.proyecto_id,
+  (SELECT COUNT(*) FROM actas_entrega_equipos e
+   WHERE e.proyecto_id = c.proyecto_id AND e.deleted_at IS NULL) AS actas_entrega
+FROM actas_cierre_satisfaccion c
+WHERE c.deleted_at IS NULL AND c.acta_entrega_id IS NULL
+HAVING actas_entrega <> 1;
+
+-- 9) Reportes con hallazgos de equipos con expediente: quedan "sin decidir"
+--    (D11.b) hasta que alguien marque si la falla afecta el diseño.
+SELECT r.numero_reporte, r.equipo_numero_serie, e.codigo_expediente
+FROM reportes_servicio_tecnico r
+JOIN equipos q ON q.numero_serie = r.equipo_numero_serie AND q.deleted_at IS NULL
+JOIN expedientes_diseno e ON e.id = q.expediente_id
+WHERE r.deleted_at IS NULL AND r.hallazgos IS NOT NULL AND TRIM(r.hallazgos) <> '';
+
+-- ---------------------------------------------------------------------------
+-- Fase 5: personas y datos eliminados (migración 103).
+-- No bloquean el despliegue. Usan el esquema de hoy, antes de las migraciones.
+-- ---------------------------------------------------------------------------
+
+-- 10) Personas en el "equipo del proyecto" (oculto desde el 2026-11-13). Desde
+--     la Fase 5 ya no les muestra el proyecto en su Inicio: queda solo como
+--     historial. Si alguna debe seguir viendo el proyecto, asígnala como
+--     responsable de una etapa.
+SELECT p.codigo_pry, p.estado, u.nombre, pe.rol_en_proyecto
+FROM proyecto_equipo pe
+JOIN proyectos p ON p.id = pe.proyecto_id AND p.deleted_at IS NULL
+JOIN usuarios u ON u.id = pe.usuario_id
+WHERE pe.deleted_at IS NULL
+ORDER BY p.codigo_pry, u.nombre;
+
+-- 11) Proyectos activos cuya fase actual no tiene responsable de etapa. La 103
+--     pone al responsable del proyecto si está activo (responsable_activo = 1);
+--     los demás quedan sin nadie (ver la 12).
+SELECT p.codigo_pry, p.estado, u.nombre AS responsable, u.activo AS responsable_activo
+FROM proyectos p
+LEFT JOIN usuarios u ON u.id = p.responsable_id AND u.deleted_at IS NULL
+WHERE p.deleted_at IS NULL
+  AND p.estado NOT IN ('cerrado', 'cancelado')
+  AND NOT EXISTS (
+    SELECT 1 FROM proyecto_fase_responsables f
+    WHERE f.proyecto_id = p.id AND f.fase = p.estado AND f.deleted_at IS NULL
+  )
+ORDER BY p.codigo_pry;
+
+-- 12) Proyectos activos con el responsable inactivo o eliminado (D14.a): nadie
+--     recibe sus avisos. Cámbiale el responsable desde la ficha.
+SELECT p.codigo_pry, p.estado, u.nombre AS responsable
+FROM proyectos p
+JOIN usuarios u ON u.id = p.responsable_id
+WHERE p.deleted_at IS NULL
+  AND p.estado NOT IN ('cerrado', 'cancelado')
+  AND (u.activo = 0 OR u.deleted_at IS NOT NULL);
+
+-- 13) Documentos vivos de un proyecto eliminado (D15.a). Desde la Fase 5 un
+--     proyecto con documentos no se elimina; estos son de antes.
+SELECT 'requisicion' AS documento, x.numero_requisicion AS codigo, p.codigo_pry
+FROM requisiciones x JOIN proyectos p ON p.id = x.proyecto_id
+WHERE x.deleted_at IS NULL AND p.deleted_at IS NOT NULL
+UNION ALL
+SELECT 'expediente', x.codigo_expediente, p.codigo_pry
+FROM expedientes_diseno x JOIN proyectos p ON p.id = x.proyecto_id
+WHERE x.deleted_at IS NULL AND p.deleted_at IS NOT NULL
+UNION ALL
+SELECT 'acta de entrega', x.numero_acta, p.codigo_pry
+FROM actas_entrega_equipos x JOIN proyectos p ON p.id = x.proyecto_id
+WHERE x.deleted_at IS NULL AND p.deleted_at IS NOT NULL
+UNION ALL
+SELECT 'acta de cierre', x.numero_acta, p.codigo_pry
+FROM actas_cierre_satisfaccion x JOIN proyectos p ON p.id = x.proyecto_id
+WHERE x.deleted_at IS NULL AND p.deleted_at IS NOT NULL
+UNION ALL
+SELECT 'reporte de servicio', x.numero_reporte, p.codigo_pry
+FROM reportes_servicio_tecnico x JOIN proyectos p ON p.id = x.proyecto_id
+WHERE x.deleted_at IS NULL AND p.deleted_at IS NOT NULL
+UNION ALL
+SELECT 'equipo', x.numero_serie, p.codigo_pry
+FROM equipos x JOIN proyectos p ON p.id = x.proyecto_id
+WHERE x.deleted_at IS NULL AND p.deleted_at IS NOT NULL;
+
+-- 14) Proyectos vivos de un cliente eliminado (D15.b). Desde la Fase 5 un
+--     cliente con proyectos, cotizaciones o equipos no se elimina.
+SELECT p.codigo_pry, p.estado, c.nombre_razon_social
+FROM proyectos p
+JOIN clientes c ON c.id = p.cliente_id
+WHERE p.deleted_at IS NULL AND c.deleted_at IS NOT NULL;

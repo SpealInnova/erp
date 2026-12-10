@@ -211,7 +211,8 @@ describirSiHayBD("Tablero gerencial (integración contra BD real)", () => {
         actividades_total: 4,
         actividades_completadas: 1,
         progreso: 25,
-        comprometido: 3500,
+        // Fase 2b: la OC pendiente de aprobar aún no compromete el presupuesto (D5.a).
+        comprometido: 0,
         presupuesto_estimado: 1000000,
         vencido: true,
       })
@@ -372,14 +373,15 @@ describirSiHayBD("Tablero gerencial (integración contra BD real)", () => {
     });
 
     test("compara presupuesto, comprometido y pagado por proyecto", async () => {
-      const filas = await tablerosRepositorio.listarPresupuestoProyectos(
-        pool,
-        ["cerrado", "cancelado", "prospecto"],
-        ["paga", "contabilizada"]
-      );
+      const filas = await tablerosRepositorio.listarPresupuestoProyectos(pool, [
+        "cerrado",
+        "cancelado",
+        "prospecto",
+      ]);
       const propia = filas.find((p) => p.id === ids.proyecto);
       expect(propia).toEqual(expect.objectContaining({ presupuesto_estimado: 1000000, pagado: 0 }));
-      expect(propia.comprometido).toBeGreaterThanOrEqual(3500);
+      // Solo la OC aprobada en la prueba anterior (900); la de 3500 sigue pendiente.
+      expect(propia.comprometido).toBe(900);
       const proveedores = await tablerosRepositorio.listarProveedoresCalificados(pool);
       expect(proveedores.find((p) => p.id === ids.proveedor).calificacion_actual).toBe(72);
     });

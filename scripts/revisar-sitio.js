@@ -42,6 +42,11 @@ const PANTALLAS = [
   "proveedores",
   "requisiciones",
   "ordenes-compra",
+  "almacen",
+  "almacen/movimientos",
+  "almacen/prestamos",
+  "almacen/por-recibir",
+  "almacen/por-entregar",
   "expedientes-diseno",
   "reportes-servicio",
   "equipos",
@@ -62,6 +67,7 @@ const FORMULARIOS_NUEVOS = [
   "proveedores/nuevo",
   "requisiciones/nuevo",
   "ordenes-compra/nuevo",
+  "almacen/items/nuevo",
   "expedientes-diseno/nuevo",
   "reportes-servicio/nuevo",
   "equipos/nuevo",
@@ -79,7 +85,9 @@ const DETALLES = [
   { api: "/proveedores", ruta: (id) => `proveedores/${id}` },
   { api: "/requisiciones", ruta: (id) => `requisiciones/${id}` },
   { api: "/ordenes-compra", ruta: (id) => `ordenes-compra/${id}` },
-  { api: "/expedientes-diseno", ruta: (id) => `expedientes-diseno/${id}` },
+  { api: "/inventario/items", ruta: (id) => `almacen/items/${id}` },
+  // El paso Salidas trae la lista de materiales (BOM, Fase 2c).
+  { api: "/expedientes-diseno", ruta: (id) => `expedientes-diseno/${id}`, pasos: ["Salidas"] },
   { api: "/reportes-servicio-tecnico", ruta: (id) => `reportes-servicio/${id}` },
   { api: "/equipos", ruta: (id) => `equipos/${id}` },
   { api: "/actas-entrega-equipos", ruta: (id) => `actas-entrega/${id}` },
@@ -303,6 +311,22 @@ async function revisarPestanas(pagina, ruta) {
   }
 }
 
+// Pasos del expediente guiado que cargan su propia sección (sin recargar).
+async function revisarPasos(pagina, ruta, pasos) {
+  for (const paso of pasos) {
+    problemas = [];
+    const inicio = Date.now();
+    const boton = pagina.locator(".exp-paso", { hasText: paso }).first().locator("button");
+    if ((await boton.count()) === 0) problemas.push(`No está el paso ${paso}`);
+    else {
+      await boton.first().click();
+      await esperarQueCargue(pagina);
+    }
+    const segundos = (Date.now() - inicio) / 1000;
+    await anotar(pagina, `#/${ruta} › ${paso}`, await tituloDe(pagina), segundos);
+  }
+}
+
 function imprimirResumen(base) {
   const cuenta = (estado) => resultados.filter((r) => r.estado === estado).length;
   const fallas = cuenta("FALLA");
@@ -358,6 +382,7 @@ async function main() {
       }
       await revisarPantalla(pagina, datos.base, detalle.ruta(id));
       if (detalle.conPestanas) await revisarPestanas(pagina, detalle.ruta(id));
+      if (detalle.pasos) await revisarPasos(pagina, detalle.ruta(id), detalle.pasos);
     }
     fallas = imprimirResumen(datos.base);
   } finally {

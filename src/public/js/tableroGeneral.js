@@ -344,7 +344,9 @@
     contenido.replaceChildren(crear("p", "subtitulo", "Cargando…"));
     const [rTablero, rPendientes] = await Promise.all([
       api("GET", "/tableros/general"),
-      api("GET", "/actividades/pendientes"),
+      // Una página grande, en orden de urgencia (vencidas, en curso, urgentes…); los
+      // chips filtran sobre ella. No se pide por mes: a fin de mes la semana lo pasa.
+      api("GET", "/actividades/pendientes?tamanoPagina=200"),
     ]);
     if ((window.location.hash || "#/inicio") !== (ruta || "#/inicio")) return;
     if (rTablero.status !== 200 || rPendientes.status !== 200) {

@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { crearLineaRequisicion, borrarCompras } = require("../helpers/compras");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -54,13 +55,9 @@ describirSiHayBD("Presupuesto de proyecto (integración contra BD real)", () => 
 
   afterAll(async () => {
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
-    await pool.query(
-      "DELETE FROM orden_compra_items WHERE orden_compra_id IN (SELECT id FROM ordenes_compra WHERE requisicion_id = ?)",
-      [requisicionId]
-    );
-    await pool.query("DELETE FROM ordenes_compra WHERE requisicion_id = ?", [requisicionId]);
-    await pool.query("DELETE FROM requisiciones WHERE id = ?", [requisicionId]);
+    await borrarCompras(pool, [requisicionId]);
     await pool.query("DELETE FROM proveedores WHERE id = ?", [proveedorId]);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM notificaciones WHERE usuario_id = ?", [usuarioId]);
@@ -86,16 +83,23 @@ describirSiHayBD("Presupuesto de proyecto (integración contra BD real)", () => 
 
     const obtener = await request(app).get(`/proyectos/${proyectoId}`).set(autorizacion());
     expect(obtener.status).toBe(200);
-    expect(Number(obtener.body.proyecto.gasto_real)).toBe(0);
+    expect(obtener.body.proyecto.costo_real).toBe(0);
   });
 
-  test("el gasto real refleja los items de las órdenes de compra del proyecto", async () => {
+  // Fase 2b: un servicio y un cargo adicional son compras directas; cuentan,
+  // antes de IVA, desde que la OC se aprueba (D5.a).
+  test("el costo real cuenta las compras directas de OC aprobadas, antes de IVA", async () => {
     const requisicion = await pool.query(
       `INSERT INTO requisiciones (numero_requisicion, proyecto_id, solicitante_id, procedencia, estado)
        VALUES (?, ?, ?, 'nacional', 'solicitada')`,
       [`REQ-${sufijoUnico()}`, proyectoId, usuarioId]
     );
     requisicionId = requisicion[0].insertId;
+    const servicio = await crearLineaRequisicion(pool, requisicionId, {
+      descripcion: "Calibración",
+      no_inventariable: 1,
+      cantidad: 2,
+    });
 
     const crearOC = await request(app)
       .post("/ordenes-compra")
@@ -104,27 +108,39 @@ describirSiHayBD("Presupuesto de proyecto (integración contra BD real)", () => 
         requisicion_id: requisicionId,
         proveedor_id: proveedorId,
         items: [
-          { descripcion: "Ítem A", cantidad: 2, precio_unitario: 1500 },
-          { descripcion: "Ítem B", cantidad: 1, precio_unitario: 500 },
+          { requisicion_item_id: servicio, cantidad: 2, precio_unitario: 1500, iva_pct: 19 },
+          { no_inventariable: true, descripcion: "Flete", cantidad: 1, precio_unitario: 500 },
         ],
       });
     expect(crearOC.status).toBe(201);
+    expect(crearOC.body.orden.totales).toMatchObject({ subtotal: 3500, iva: 570, total: 4070 });
 
-    const obtener = await request(app).get(`/proyectos/${proyectoId}`).set(autorizacion());
-    expect(obtener.status).toBe(200);
-    expect(Number(obtener.body.proyecto.gasto_real)).toBe(3500);
+    const costo = async () =>
+      (await request(app).get(`/proyectos/${proyectoId}`).set(autorizacion())).body.proyecto;
+    expect(await costo()).toMatchObject({ comprometido: 0, costo_real: 0 });
+
+    await pool.query("UPDATE ordenes_compra SET estado = 'aprobada_pte_pago' WHERE id = ?", [
+      crearOC.body.orden.id,
+    ]);
+    expect(await costo()).toMatchObject({
+      comprometido: 3500,
+      pagado: 0,
+      compras_directas: 3500,
+      consumido_almacen: 0,
+      costo_real: 3500,
+    });
   });
 
-  // La fila de la lista muestra el mismo gasto que la ficha.
+  // La fila de la lista muestra el mismo costo que la ficha.
   async function gastoEnLista() {
     const codigo = (await request(app).get(`/proyectos/${proyectoId}`).set(autorizacion())).body
       .proyecto.codigo_pry;
     const lista = await request(app).get(`/proyectos?q=${codigo}`).set(autorizacion());
     expect(lista.status).toBe(200);
-    return Number(lista.body.proyectos.find((p) => p.id === proyectoId).gasto_real);
+    return Number(lista.body.proyectos.find((p) => p.id === proyectoId).costo_real);
   }
 
-  test("la lista trae el gasto real, sin órdenes ni requisiciones eliminadas", async () => {
+  test("la lista trae el costo real, sin órdenes ni requisiciones eliminadas", async () => {
     expect(await gastoEnLista()).toBe(3500);
 
     for (const [tabla, columna] of [

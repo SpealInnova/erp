@@ -11,6 +11,7 @@ function crearTransferenciasRutas(pool) {
   router.get("/:id", envolverAsync(controlador.obtener));
   router.put("/:id", envolverAsync(controlador.actualizar));
   router.delete("/:id", envolverAsync(controlador.eliminar));
+  router.post("/:id/recibido", envolverAsync(controlador.confirmarRecibido));
 
   return router;
 }

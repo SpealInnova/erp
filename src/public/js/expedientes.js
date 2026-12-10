@@ -37,7 +37,7 @@ async function vistaExpedientes() {
     api: "/expedientes-diseno",
     campo: "expedientes",
     titulo: "expedientes de diseño",
-    buscar: "Buscar por código, producto, serial, proyecto o cliente",
+    buscar: "Buscar por código, producto, modelo, proyecto o cliente",
     estados: ESTADOS_EXPEDIENTE,
     filtro: { parametro: "faltantes", texto: "Con datos por completar" },
     vacio: "Aún no hay expedientes de diseño registrados.",
@@ -49,7 +49,7 @@ async function vistaExpedientes() {
 
 // Formulario del encabezado (nuevo, ficha y fila expandida de la lista).
 // Devuelve [mensaje, form]; alGuardar() se llama cuando el servidor lo guardó.
-function formularioExpediente({ expediente = null, proyectos = [], usuarios, alGuardar }) {
+function formularioExpediente({ expediente = null, proyectos = [], usuarios, catalogos = null, alGuardar }) {
   const id = expediente?.id;
   const editable = !id || expediente.estado_liberacion === "pendiente";
   // Lo último guardado: el panel de la lista no rehace el formulario al guardar.
@@ -65,19 +65,34 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
   const grid = document.createElement("div");
   grid.className = "formulario-grid";
 
+  // El expediente es del modelo (Fase 3a): el modelo es obligatorio y no se repite; los
+  // seriales van en "Equipos a fabricar" de cada proyecto.
+  // Capacidad nominal y tecnología (FO-ID-001, Fase 3b) son opcionales; la tecnología trae
+  // sugerencias del listado maestro de seriales.
   const camposBase = [
     { nombre: "producto_nombre", etiqueta: "Nombre del producto", requerido: true },
-    { nombre: "modelo", etiqueta: "Modelo" },
-    { nombre: "numero_serie", etiqueta: "Número de serie" },
+    { nombre: "modelo", etiqueta: "Modelo", requerido: !id },
+    { nombre: "capacidad_nominal", etiqueta: "Capacidad nominal", opcional: true },
+    { nombre: "tecnologia", etiqueta: "Tecnología", opcional: true, sugerencias: "tecnologias" },
   ];
+  // La versión sube con cada cambio aprobado; las restricciones se escriben al liberar.
+  const camposVersion = id
+    ? [
+        { nombre: "version", etiqueta: "Versión del diseño", tipo: "estatico" },
+        ...(expediente.restricciones_liberacion
+          ? [{ nombre: "restricciones", etiqueta: "Restricciones de la liberación", tipo: "estatico" }]
+          : []),
+      ]
+    : [];
 
   const camposCabecera = id
     ? [
-        { nombre: "proyecto", etiqueta: "Proyecto", tipo: "estatico" },
+        { nombre: "proyecto", etiqueta: "Diseñado en el proyecto", tipo: "estatico" },
         ...camposBase,
         editable
           ? { nombre: "responsable_diseno_id", etiqueta: "Responsable de diseño", tipo: "select", requerido: true, opciones: opcionesUsuarios }
           : { nombre: "responsable", etiqueta: "Responsable de diseño", tipo: "estatico" },
+        ...camposVersion,
       ]
     : [
         { nombre: "proyecto_id", etiqueta: "Proyecto", tipo: "select", requerido: true, opciones: opcionesProyectos },
@@ -92,13 +107,22 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
         valor = expediente.proyecto_nombre || "—";
       } else if (config.nombre === "responsable") {
         valor = expediente.responsable_nombre || "—";
+      } else if (config.nombre === "version") {
+        valor = `v${expediente.version_diseno || 1}`;
+      } else if (config.nombre === "restricciones") {
+        valor = expediente.restricciones_liberacion;
       } else if (config.nombre === "responsable_diseno_id") {
         valor = String(expediente.responsable_diseno_id);
       } else if (config.tipo !== "estatico") {
         valor = expediente[config.nombre] || "";
       }
     }
-    grid.append(construirCampo(config, valor));
+    const campo = construirCampo(config, valor);
+    const listas = catalogos || expediente?.catalogos;
+    if (config.sugerencias && listas?.[config.sugerencias]) {
+      campo.append(listaSugerencias(campo.querySelector("input"), listas[config.sugerencias]));
+    }
+    grid.append(campo);
   });
 
   if (!editable || !id) {
@@ -106,7 +130,7 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
     aviso.className = "subtitulo";
     aviso.textContent = id
       ? "Solo se puede editar un expediente en estado pendiente."
-      : "Para aprobarlo harán falta el modelo, el número de serie y el control de diseño completo.";
+      : "Un expediente por modelo: si el modelo ya tiene expediente, agrégalo al proyecto en Equipos a fabricar. Para aprobarlo hará falta el control de diseño completo.";
     grid.append(aviso);
   }
 
@@ -138,8 +162,8 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
         mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));
         return;
       }
-      // el servidor tampoco deja vaciar el modelo ni el serial ya guardados
-      const vaciados = camposCabecera.filter((c) => datos[c.nombre] === "");
+      // el servidor tampoco deja vaciar el modelo ya guardado (los opcionales sí se vacían)
+      const vaciados = camposCabecera.filter((c) => !c.opcional && datos[c.nombre] === "");
       if (vaciados.length > 0) {
         const nombres = vaciados.map((c) => c.etiqueta).join(", ");
         mensaje.append(alerta("error", `No se puede dejar vacío un dato ya guardado: ${nombres}.`));
@@ -160,6 +184,14 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
         if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
           const mensajes = mostrarErroresValidacion(form, camposCabecera, r.cuerpo.detalles);
           mensaje.append(alerta("error", mensajes.join(" · ")));
+        } else if (r.status === 409 && r.cuerpo?.expediente) {
+          // El modelo ya tiene expediente: se enlaza para agregarlo al proyecto.
+          const aviso = alerta("error", r.cuerpo.error);
+          const enlace = document.createElement("a");
+          enlace.href = `#/expedientes-diseno/${r.cuerpo.expediente.id}`;
+          enlace.textContent = ` Ver ${r.cuerpo.expediente.codigo_expediente}`;
+          aviso.append(enlace);
+          mensaje.append(aviso);
         } else {
           mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar el expediente."));
         }
@@ -175,8 +207,22 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, alG
   return [mensaje, form];
 }
 
+// Sugerencias para un campo de texto (datalist): [{ clave, texto }].
+function listaSugerencias(input, opciones) {
+  const lista = document.createElement("datalist");
+  lista.id = `${input.id}__sugerencias`;
+  opciones.forEach((o) => {
+    const op = document.createElement("option");
+    op.value = o.clave;
+    op.label = o.texto;
+    lista.append(op);
+  });
+  input.setAttribute("list", lista.id);
+  return lista;
+}
+
 // Cambio de estado (paso de liberación); alCambiar() se llama cuando el
-// servidor lo aceptó.
+// servidor lo aceptó. Aprobar con restricciones exige escribirlas (Fase 3b).
 function bloqueEstadoExpediente(expediente, { alCambiar }) {
   const bloque = document.createElement("div");
   const subtitulo = document.createElement("p");
@@ -198,10 +244,41 @@ function bloqueEstadoExpediente(expediente, { alCambiar }) {
         expediente.estado_liberacion
       )
     );
+    const campoRestricciones = document.createElement("div");
+    campoRestricciones.className = "campo";
+    const etiquetaRestricciones = document.createElement("label");
+    etiquetaRestricciones.htmlFor = "restricciones_liberacion";
+    etiquetaRestricciones.textContent = "Restricciones o condiciones de la liberación *";
+    const restricciones = document.createElement("textarea");
+    restricciones.id = "restricciones_liberacion";
+    restricciones.name = "restricciones_liberacion";
+    restricciones.rows = 3;
+    restricciones.value = expediente.restricciones_liberacion || "";
+    const notaRestricciones = document.createElement("p");
+    notaRestricciones.className = "muted";
+    notaRestricciones.textContent = "Se ven en los proyectos que usan este modelo.";
+    campoRestricciones.append(etiquetaRestricciones, restricciones, notaRestricciones);
+    fila.append(campoRestricciones);
+    const selector = fila.querySelector("#nuevo_estado");
+    const mostrarRestricciones = () => {
+      campoRestricciones.hidden = selector.value !== "aprobado_con_restricciones";
+    };
+    selector.addEventListener("change", mostrarRestricciones);
+    mostrarRestricciones();
+
     const actualizar = boton("Actualizar estado", async () => {
       mensaje.replaceChildren();
-      const estado = document.getElementById("nuevo_estado").value;
-      const r = await api("PATCH", `/expedientes-diseno/${expediente.id}/estado`, { estado });
+      const estado = selector.value;
+      const datos = { estado };
+      if (estado === "aprobado_con_restricciones") {
+        if (!restricciones.value.trim()) {
+          mensaje.append(alerta("error", "Escribe las restricciones o condiciones de la liberación."));
+          restricciones.focus();
+          return;
+        }
+        datos.restricciones_liberacion = restricciones.value.trim();
+      }
+      const r = await api("PATCH", `/expedientes-diseno/${expediente.id}/estado`, datos);
       if (r.status === 200) {
         alCambiar();
         return;
@@ -217,7 +294,8 @@ function bloqueEstadoExpediente(expediente, { alCambiar }) {
   return bloque;
 }
 
-async function vistaExpedienteForm(id) {
+// opciones.paso: paso del expediente que se abre primero (?paso= en el enlace).
+async function vistaExpedienteForm(id, opciones = {}) {
   marcarMenu("expedientes-diseno");
   mostrarCargando();
 
@@ -230,7 +308,11 @@ async function vistaExpedienteForm(id) {
     }
     expediente = r.cuerpo.expediente;
   }
-  const [proyectos, usuarios] = await Promise.all([id ? [] : obtenerProyectos(), obtenerUsuarios()]);
+  const [proyectos, usuarios, catalogos] = await Promise.all([
+    id ? [] : obtenerProyectos(),
+    obtenerUsuarios(),
+    id ? null : api("GET", "/expedientes-diseno/catalogos").then((r) => (r.status === 200 ? r.cuerpo.catalogos : null)),
+  ]);
   if (!id && proyectos.length === 0) {
     contenido.replaceChildren(encabezado("Nuevo expediente"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
     return;
@@ -247,6 +329,7 @@ async function vistaExpedienteForm(id) {
     expediente,
     proyectos,
     usuarios,
+    catalogos,
     alGuardar: () => {
       if (id) return vistaExpedienteForm(id);
       window.location.hash = "#/expedientes-diseno";
@@ -265,6 +348,7 @@ async function vistaExpedienteForm(id) {
     usuarios,
     datos: tarjeta,
     alCambiarEstado: () => vistaExpedienteForm(id),
+    pasoInicial: opciones.paso,
   });
   contenido.append(...elementos);
 }
@@ -330,13 +414,74 @@ const CATALOGO_EXPEDIENTE = {
     { valor: "4", texto: "4 · Probable" },
     { valor: "5", texto: "5 · Casi segura" },
   ],
-  area: [
-    SIN_DATO,
-    ...["Producción", "Compras", "Calidad", "Almacén", "Logística", "Instalación", "Soporte técnico", "Comercial"].map(
-      (a) => ({ valor: a, texto: a })
-    ),
-  ],
 };
+
+// Listas del servidor ([{ clave, texto }], dominio/trazabilidadDiseno.js) como opciones.
+const opcionesDe = (lista = []) => [SIN_DATO, ...lista.map((x) => ({ valor: x.clave, texto: x.texto }))];
+
+// Un registro anterior a la 3b sin dato de la lista: se muestra su texto "por revisar".
+const porRevisar = (texto) => ({ texto: `Por revisar: ${texto}`, tipo: "warn" });
+
+// "Recibido por X el fecha" o el botón para confirmarlo (cualquiera con sesión).
+function celdaRecibido(registro, { base, recargar, mensaje }) {
+  if (registro.recibido_en) {
+    return document.createTextNode(
+      `Recibido por ${registro.recibido_por_nombre || "—"} el ${registro.recibido_en_texto || ""}`
+    );
+  }
+  const confirmar = boton(
+    "Confirmar recibido",
+    async () => {
+      confirmar.disabled = true;
+      const r = await api("POST", `${base}/${registro.id}/recibido`);
+      if (r.status !== 200) {
+        mensaje.replaceChildren(alerta("error", r.cuerpo?.error || "No se pudo confirmar."));
+      }
+      recargar();
+    },
+    true
+  );
+  confirmar.setAttribute("aria-label", `Confirmar recibido: ${registro.elemento_transferido}`);
+  return confirmar;
+}
+
+// Lo que quedó con la versión anterior a un cambio aprobado, con enlaces.
+// Origen de un cambio que vino de una falla en campo (Fase 4): el reporte de servicio.
+function celdaOrigenCambio(registro) {
+  if (!registro.reporte_servicio_id) return null;
+  const a = document.createElement("a");
+  a.href = `#/reportes-servicio/${registro.reporte_servicio_id}`;
+  a.textContent = `Falla en campo ${registro.reporte_numero || ""}`.trim();
+  return a;
+}
+
+function celdaVersionAnterior(registro) {
+  const anterior = registro.con_version_anterior;
+  if (!anterior) return null;
+  const caja = document.createElement("div");
+  const enlaces = [
+    ...anterior.requisiciones.map((r) => ({
+      texto: `${r.numero_requisicion} (${r.codigo_pry || "almacén"}, v${r.version_diseno})`,
+      ruta: `#/requisiciones/${r.id}`,
+    })),
+    ...anterior.equipos.map((q) => ({
+      texto: `Equipo ${q.numero_serie} (${q.codigo_pry || "—"}, v${q.version_diseno})`,
+      ruta: `#/equipos/${q.id}`,
+    })),
+  ];
+  if (!enlaces.length) {
+    caja.textContent = "Nada: no había compras ni equipos de la versión anterior.";
+    return caja;
+  }
+  enlaces.forEach((e, i) => {
+    const a = document.createElement("a");
+    a.href = e.ruta;
+    a.textContent = e.texto;
+    if (i) caja.append(" · ");
+    caja.append(a);
+  });
+  return caja;
+}
 // Sin valor al agregar: se elige cuando se sabe.
 const OPCIONES_CUMPLE = [SIN_DATO, { valor: "si", texto: "Sí" }, { valor: "no", texto: "No" }];
 const OPCIONES_CIERRE = [
@@ -358,11 +503,18 @@ function nivelRiesgo(registro) {
 
 // contexto.requisitos: requisitos de entrada ya registrados (la verificación
 // los ofrece en una lista y trae su criterio de aceptación).
+// contexto.catalogos: listas del FO-ID-001 (áreas, métodos y etapas; Fase 3b).
 function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
   const requisitos = contexto.requisitos || [];
+  const catalogos = contexto.catalogos || {};
+  // La verificación se liga al requisito por su id (Fase 3b).
   const opcionesRequisitos = requisitos.length
-    ? requisitos.map((r) => ({ valor: r.requisito, texto: r.requisito }))
+    ? [
+        { valor: "", texto: "— Elige el requisito —" },
+        ...requisitos.map((r) => ({ valor: String(r.id), texto: r.requisito })),
+      ]
     : [{ valor: "", texto: "— Registra primero los requisitos de entrada —" }];
+  const opcionesAreas = opcionesDe(catalogos.areas);
   return [
     {
       ruta: "requisitos-entrada",
@@ -416,17 +568,21 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
         "Comprueba que cada salida cumple su requisito de entrada. Elige el requisito de la lista: su criterio de aceptación se trae solo.",
       // el criterio viene del requisito elegido
       autocompletar: {
-        desde: "requisito_verificado",
+        desde: "requisito_id",
         hacia: "criterio",
-        valores: Object.fromEntries(requisitos.map((r) => [r.requisito, r.criterio_aceptacion || ""])),
+        valores: Object.fromEntries(requisitos.map((r) => [String(r.id), r.criterio_aceptacion || ""])),
       },
       campos: [
         {
-          nombre: "requisito_verificado",
+          nombre: "requisito_id",
           etiqueta: "Requisito verificado",
           requerido: true,
           tipo: "select",
           opciones: opcionesRequisitos,
+          // las anteriores sin coincidencia quedan "por revisar" y se ligan aunque esté liberado
+          ligar: true,
+          mostrar: (registro) =>
+            registro.requisito_id ? registro.requisito_verificado : porRevisar(registro.requisito_verificado || "sin requisito"),
         },
         { nombre: "metodo", etiqueta: "Método", tipo: "select", opciones: CATALOGO_EXPEDIENTE.metodoVerificacion },
         { nombre: "criterio", etiqueta: "Criterio" },
@@ -469,6 +625,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
         "Reuniones de revisión del diseño: hallazgos, acciones y responsable. Ciérrala cuando las acciones estén hechas.",
       campos: [
         { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },
+        { nombre: "etapa_revisada", etiqueta: "Etapa revisada", tipo: "select", opciones: opcionesDe(catalogos.etapas) },
         { nombre: "hallazgos", etiqueta: "Hallazgos" },
         { nombre: "acciones", etiqueta: "Acciones" },
         {
@@ -478,6 +635,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           requerido: true,
           opciones: opcionesUsuarios,
         },
+        { nombre: "fecha_compromiso", etiqueta: "Fecha compromiso", tipo: "date" },
         { nombre: "cierre", etiqueta: "Cierre", tipo: "select", opciones: OPCIONES_CIERRE, tonos: TONOS_SI_NO },
       ],
     },
@@ -516,7 +674,15 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Cambios de diseño",
       nombreSingular: "cambio",
       ayuda:
-        "Cambios al diseño ya aprobado. Los decide la Dirección de Operaciones o el Jefe de I+D+i; quien propone un cambio no lo aprueba.",
+        "Cambios al diseño ya aprobado. Los decide la Dirección de Operaciones o el Jefe de I+D+i; quien propone un cambio no lo aprueba. Al aprobarlo sube la versión del diseño.",
+      calculadas: [
+        {
+          etiqueta: "Versión",
+          valor: (registro) => (registro.version_nueva ? { texto: `v${registro.version_nueva}`, tipo: "good" } : null),
+        },
+        { etiqueta: "Quedaron con la versión anterior", elemento: celdaVersionAnterior },
+        { etiqueta: "Origen", elemento: celdaOrigenCambio },
+      ],
       campos: [
         { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },
         { nombre: "descripcion", etiqueta: "Descripción" },
@@ -539,10 +705,20 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Transferencias",
       nombreSingular: "transferencia",
       ayuda:
-        "Qué se entrega a otras áreas (producción, compras, calidad) para fabricar el equipo, y si se recibió conforme.",
+        "Qué se entrega a otras áreas (producción, compras, calidad) para fabricar el equipo, y si se recibió conforme. Quien recibe lo confirma.",
+      calculadas: [{ etiqueta: "Recibido", elemento: celdaRecibido }],
       campos: [
         { nombre: "elemento_transferido", etiqueta: "Elemento transferido", requerido: true },
-        { nombre: "area_receptora", etiqueta: "Área receptora", tipo: "select", opciones: CATALOGO_EXPEDIENTE.area },
+        {
+          nombre: "area",
+          etiqueta: "Área receptora",
+          tipo: "select",
+          opciones: opcionesAreas,
+          ligar: true,
+          mostrar: (registro) =>
+            !registro.area && registro.area_receptora ? porRevisar(registro.area_receptora) : null,
+        },
+        { nombre: "metodo", etiqueta: "Método", tipo: "select", opciones: opcionesDe(catalogos.metodos) },
         {
           nombre: "responsable_id",
           etiqueta: "Responsable",
@@ -618,6 +794,10 @@ function construirInputCeldaSubrecurso(config, valor) {
 // config.efectos: [{ campo, texto }], qué cambia en el ERP al completarlos;
 // config.sinEliminar: los registros no se eliminan;
 // config.avisarCambios: una fila en edición cuenta como cambio sin guardar.
+// En cada campo: mostrar(registro) da el texto (o { texto, tipo }) en lugar del valor, y
+// ligar permite elegirlo de la lista aunque la sección no sea editable, solo si el registro
+// aún no lo tiene ("por revisar", Fase 3b). En calculadas: valor(registro) da { texto, tipo }
+// y elemento(registro, { base, recargar, mensaje }) da un elemento (p. ej. un botón).
 async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar) {
   const base = `${config.rutaBase || `/expedientes-diseno/${expedienteId}`}/${config.ruta}`;
   const tarjeta = document.createElement("div");
@@ -735,17 +915,21 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
       config.campos.forEach((c) => {
         const td = document.createElement("td");
         const falta = config.faltaEn?.(registro).includes(c.nombre);
-        const texto = valorMostrableSubrecurso(c, registro[c.nombre]);
         if (falta) td.classList.add("celda-falta");
-        const tipo = tipoPillSubrecurso(c, registro[c.nombre]);
+        const propio = c.mostrar?.(registro);
+        const texto = typeof propio === "string" ? propio : propio?.texto || valorMostrableSubrecurso(c, registro[c.nombre]);
+        const tipo = propio?.tipo || tipoPillSubrecurso(c, registro[c.nombre]);
         if (tipo) td.append(pill(texto, tipo));
         else td.textContent = falta && texto === "—" ? "Falta" : texto;
+        if (!editable && c.ligar && !registro[c.nombre]) td.append(selectorLigar(c, registro));
         fila.append(td);
       });
       calculadas.forEach((c) => {
         const td = document.createElement("td");
-        const valor = c.valor(registro);
-        if (valor) td.append(pill(valor.texto, valor.tipo));
+        const elemento = c.elemento?.(registro, { base, recargar: () => cargar(), mensaje });
+        const valor = c.valor?.(registro);
+        if (elemento) td.append(elemento);
+        else if (valor) td.append(pill(valor.texto, valor.tipo));
         else td.textContent = "—";
         fila.append(td);
       });
@@ -774,6 +958,32 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
       fila.append(tdAccion);
     }
 
+    // Elegir de la lista el dato de un registro "por revisar" (solo ese dato).
+    function selectorLigar(c, registro) {
+      const caja = document.createElement("div");
+      caja.className = "ligar-por-revisar";
+      const select = construirInputCeldaSubrecurso(c, "");
+      const ligar = boton(
+        "Ligar",
+        async () => {
+          if (!select.value) {
+            mensaje.replaceChildren(alerta("error", `Elige: ${c.etiqueta.toLowerCase()}.`));
+            return;
+          }
+          const r = await api("PUT", `${base}/${registro.id}`, { [c.nombre]: select.value });
+          if (r.status === 200) {
+            cargar();
+            return;
+          }
+          mensaje.replaceChildren(alerta("error", r.cuerpo?.error || "No se pudo guardar."));
+        },
+        true
+      );
+      ligar.setAttribute("aria-label", `Ligar ${c.etiqueta.toLowerCase()}`);
+      caja.append(select, ligar);
+      return caja;
+    }
+
     function renderEdicion(campo) {
       fila.replaceChildren();
       const inputs = {};
@@ -785,6 +995,8 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
         td.append(input);
         fila.append(td);
       });
+      // las calculadas no se editan: su celda queda vacía para no correr las columnas
+      calculadas.forEach(() => fila.append(document.createElement("td")));
       const tdAccion = document.createElement("td");
       tdAccion.className = "celda-acciones";
       const guardarBtn = boton("Guardar", async () => {

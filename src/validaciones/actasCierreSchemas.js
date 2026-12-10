@@ -10,7 +10,11 @@ const itemSchema = z.object({
 const crearActaSchema = z.object({
   proyecto_id: z.coerce.number().int().positive(),
   cliente_id: z.coerce.number().int().positive(),
-  acta_entrega_id: z.coerce.number().int().positive().optional(),
+  // el acta de cierre exige el acta de entrega del proyecto (Fase 4)
+  acta_entrega_id: z.coerce
+    .number({ invalid_type_error: "Elige el acta de entrega del proyecto" })
+    .int()
+    .positive("Elige el acta de entrega del proyecto"),
   tipo_entrega: z.enum(["venta", "demostracion", "piloto"]),
   tipo_documento_referencia: z.enum([
     "orden_compra",

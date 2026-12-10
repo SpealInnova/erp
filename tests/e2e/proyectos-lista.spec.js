@@ -2,6 +2,8 @@ const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
+const { documentosHasta } = require("../helpers/fase");
+const { crearPool } = require("../../src/config/db");
 
 async function prepararApi(page, etiqueta) {
   const errores = [];
@@ -124,7 +126,8 @@ test("datos, actividades y fase se editan en la fila y sus cifras se actualizan"
   await actividad.getByLabel(`Fin de ${nombre}`).fill("2027-05-20");
   await expect(actividad.locator(".pdet-act-msj")).toHaveText("Guardado");
   await actividad.getByLabel(`Estado de ${nombre}`).selectOption("completada");
-  await expect(fila(proyecto).locator(".pcard-avance")).toContainText(/1\/\d+ actividades/);
+  // 3 de creación del proyecto (se marcan solas) + la que se acaba de finalizar.
+  await expect(fila(proyecto).locator(".pcard-avance")).toContainText(/4\/\d+ actividades/);
   await expect(actividad).toHaveClass(/finalizada/);
   const r = await page.request.get(`/proyectos/${proyecto.id}/actividades`, { headers });
   const guardada = (await r.json()).actividades.find((a) => a.descripcion === nombre);
@@ -134,6 +137,13 @@ test("datos, actividades y fase se editan en la fila y sus cifras se actualizan"
   expect(guardada.responsable_id).not.toBeNull();
 
   // fase: con su botón; la fila y las actividades quedan al día
+  // Diseño exige la cotización aceptada (src/dominio/requisitosDeFase.js)
+  const pool = crearPool();
+  try {
+    await documentosHasta(pool, proyecto.id, "diseno");
+  } finally {
+    await pool.end();
+  }
   await page.selectOption("#nueva_fase", "diseno");
   await panel.getByRole("button", { name: "Actualizar fase" }).click();
   await expect(panel.getByText("Fase actualizada.")).toBeVisible();

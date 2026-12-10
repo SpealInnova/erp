@@ -12,6 +12,7 @@ function crearOrdenesCompraRutas(pool) {
   router.put("/:id", envolverAsync(controlador.actualizar));
   router.post("/:id/versiones", envolverAsync(controlador.crearVersion));
   router.patch("/:id/estado", envolverAsync(controlador.cambiarEstado));
+  router.post("/:id/recepciones", envolverAsync(controlador.recibir));
   router.delete("/:id", envolverAsync(controlador.eliminar));
 
   return router;

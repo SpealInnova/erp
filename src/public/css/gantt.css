@@ -547,6 +547,56 @@
   gap: 10px;
 }
 
+/* Recepción y entrega (almacenCompras.js): una cantidad por línea. */
+.dialogo .tabla-kardex {
+  width: 100%;
+  margin: 4px 0 16px;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.dialogo .tabla-kardex th,
+.dialogo .tabla-kardex td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--borde-suave);
+}
+
+.dialogo .tabla-kardex th {
+  color: var(--ink-mute);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dialogo .tabla-kardex th.num,
+.dialogo .tabla-kardex td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dialogo .tabla-kardex input {
+  width: 110px;
+  padding: 8px 10px;
+  font: inherit;
+  text-align: right;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1.5px solid var(--borde);
+  border-radius: var(--r-sm);
+  box-sizing: border-box;
+}
+
+.dialogo .tabla-kardex input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+
 .dialogo-acciones .boton-secundario {
   margin-top: 0;
 }
@@ -709,6 +759,33 @@ html[data-contraste="alto"] .gantt-marco {
 }
 
 .gantt-popup-acciones .boton {
+  margin-top: 0;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+}
+
+/* Dónde se hace la actividad: "Ir a…" o la nota y el botón de evidencias */
+.gantt-popup-destino {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.gantt-popup-destino:empty {
+  display: none;
+}
+
+.gantt-popup-destino .gantt-popup-nota {
+  margin: 0;
+}
+
+.gantt-popup-destino p.gantt-popup-nota {
+  flex-basis: 100%;
+}
+
+.gantt-popup-destino .boton {
   margin-top: 0;
   padding: 6px 12px;
   font-size: 0.8125rem;

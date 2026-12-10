@@ -194,6 +194,18 @@ body:not(.app-body)::before {
   margin-bottom: 18px;
 }
 
+/* Casilla con su texto en la misma línea (p. ej. "Reposición de almacén"). */
+.campo-casilla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
 .campo label {
   display: block;
   font-size: 0.8125rem;
@@ -934,6 +946,52 @@ body.app-body::before {
   width: 34%;
 }
 
+/* Líneas de requisición y OC (Fase 2b): más columnas; la del ítem es la ancha. */
+.tabla-items.tabla-lineas {
+  min-width: 760px;
+}
+
+.tabla-items.tabla-lineas th:first-child,
+.tabla-items.tabla-lineas td:first-child {
+  width: auto;
+}
+
+/* Anchos fijos por columna; la de la descripción toma el resto. */
+.tabla-items.tabla-lineas th.col-xxs { width: 70px; }
+.tabla-items.tabla-lineas th.col-xs { width: 84px; }
+.tabla-items.tabla-lineas th.col-s { width: 100px; }
+.tabla-items.tabla-lineas th.col-m { width: 124px; }
+.tabla-items.tabla-lineas th.col-l { width: 160px; }
+.tabla-items.tabla-lineas th.col-xl { width: 200px; }
+
+.tabla-items.tabla-lineas--oc {
+  min-width: 900px;
+}
+
+.tarjeta-ancha .tabla-lineas input,
+.tarjeta-ancha .tabla-lineas select {
+  min-width: 0;
+}
+
+.tabla-lineas td {
+  overflow-wrap: anywhere;
+}
+
+.tabla-lineas .boton {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.tabla-lineas th.num,
+.tabla-lineas td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.selector-item input {
+  width: 100%;
+}
+
 /* ------------------------------------------------------------
    Pill / badge de estado — uso opcional en columnas de estado
    ------------------------------------------------------------ */
@@ -1093,4 +1151,110 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
     right: 12px;
     bottom: auto;
   }
+}
+
+/* Lista de materiales (BOM) del expediente (Fase 2c) */
+.seccion-bom .bom-cabecera,
+.seccion-modelos .bom-cabecera,
+.seccion-cotizaciones .bom-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.seccion-bom .bom-cabecera h3,
+.seccion-modelos .bom-cabecera h3,
+.seccion-cotizaciones .bom-cabecera h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+/* Los botones van a la derecha (pueden ser varios: una requisición por proyecto). */
+.seccion-bom .bom-cabecera > span,
+.seccion-modelos .bom-cabecera > span,
+.seccion-cotizaciones .bom-cabecera > span {
+  margin-right: auto;
+}
+
+/* Cotizaciones del proyecto y presupuesto automático (Fase 4) */
+.seccion-cotizaciones .presupuesto-proyecto {
+  margin: 0 0 12px;
+}
+
+/* Equipos a fabricar de la ficha del proyecto (Fase 3a) */
+.seccion-modelos .modelo-proyecto {
+  border-top: 1px solid var(--line, #e5e7eb);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.seccion-modelos .modelo-proyecto-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.seccion-modelos .modelo-proyecto .subtitulo {
+  margin: 4px 0 8px;
+}
+
+.seccion-modelos .acciones-modelo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.seccion-bom .bom-form {
+  margin-top: 16px;
+}
+
+.seccion-bom .bom-form h4 {
+  margin: 0 0 8px;
+}
+
+.seccion-bom .bom-material {
+  display: grid;
+  gap: 8px;
+}
+
+.tabla-items.tabla-bom {
+  min-width: 760px;
+}
+
+.tabla-items.tabla-bom th.col-acciones-bom {
+  width: 188px;
+}
+
+.tabla-bom .bom-notas {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+/* Requisición: líneas de la BOM y motivo de lo que está fuera de ella (Fase 2c) */
+.controles-bom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.controles-bom p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.controles-bom select {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.tabla-lineas .motivo-fuera-bom {
+  width: 100%;
+  margin-top: 6px;
 }

@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { documentosHasta, borrarDocumentos } = require("../helpers/fase");
 const { obtenerActividadesPorFase } = require("../../src/dominio/actividadesCatalogoProyecto");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
@@ -12,6 +13,7 @@ const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
 describirSiHayBD("Actividades de proyecto por fase (integración contra BD real)", () => {
   let app;
   let pool;
+  let docs; // documentos mínimos para pasar a Diseño (helpers/fase.js)
   let usuarioId;
   let colegaId;
   let clienteId;
@@ -60,6 +62,8 @@ describirSiHayBD("Actividades de proyecto por fase (integración contra BD real)
   afterAll(async () => {
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id = ?", [proyectoId]);
+    await borrarDocumentos(pool, docs);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [proyectoId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM notificaciones WHERE usuario_id IN (?, ?)", [
@@ -95,14 +99,29 @@ describirSiHayBD("Actividades de proyecto por fase (integración contra BD real)
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.actividades).toHaveLength(obtenerActividadesPorFase("planeacion").length);
     expect(respuesta.body.actividades.every((a) => a.fase === "planeacion")).toBe(true);
-    expect(respuesta.body.actividades.every((a) => a.estado === "pendiente")).toBe(true);
-    actividadId = respuesta.body.actividades[0].id;
+    // Las 3 de creación del proyecto se marcan solas (decisión del usuario del 2026-12-07).
+    const creacion = [
+      "Crear proyecto en el sistema",
+      "Asignar código del proyecto",
+      "Registrar cliente / área solicitante",
+    ];
+    const { actividades } = respuesta.body;
+    expect(actividades.filter((a) => a.estado === "completada").map((a) => a.descripcion)).toEqual(
+      creacion
+    );
+    expect(
+      actividades
+        .filter((a) => !creacion.includes(a.descripcion))
+        .every((a) => a.estado === "pendiente")
+    ).toBe(true);
+    actividadId = actividades.find((a) => a.estado === "pendiente").id;
   });
 
   test("avanzar de fase no duplica actividades ya generadas para esa fase", async () => {
     // reintentar la misma transición (idempotencia del sembrado) no aplica porque
     // el motor de estados no permite reenviar el mismo estado; se valida indirectamente
     // verificando que el conteo de planeación no cambió tras la siguiente transición
+    docs = await documentosHasta(pool, proyectoId, "diseno"); // Diseño exige la cotización aceptada
     await request(app)
       .patch(`/proyectos/${proyectoId}/estado`)
       .set(autorizacion())
@@ -414,6 +433,10 @@ describirSiHayBD("Subactividades agregadas a mano (integración)", () => {
     await pool.query("DELETE FROM notificaciones WHERE usuario_id = ?", [ids.usuario]);
     await pool.query("DELETE FROM transiciones_estado WHERE proyecto_id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id = ?", [ids.proyecto]);
+    await borrarDocumentos(pool, ids.docs);
+    await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id = ?", [
+      ids.proyecto,
+    ]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
     await pool.query("DELETE FROM usuarios WHERE id = ?", [ids.usuario]);
@@ -429,6 +452,7 @@ describirSiHayBD("Subactividades agregadas a mano (integración)", () => {
     expect(sub.status).toBe(201);
     expect(sub.body.actividad).toMatchObject({ fase: "compras", origen: "manual" });
 
+    ids.docs = await documentosHasta(pool, ids.proyecto, "compras"); // Compras exige el expediente liberado
     const avance = await request(app)
       .patch(`/proyectos/${ids.proyecto}/estado`)
       .set(autorizacion)

@@ -3,6 +3,7 @@ const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { faltantesCliente } = require("../dominio/datosObligatorios");
 const { ErrorClienteNoEncontrado, ErrorIdentificacionDuplicada } = require("../dominio/erroresClientes");
+const { ErrorEliminacionBloqueada } = require("../dominio/erroresVersiones");
 
 const TABLA = "clientes";
 
@@ -88,8 +89,24 @@ async function actualizarCliente(pool, id, datos, usuarioId) {
   return clienteActualizado;
 }
 
+const NOMBRES_DOCUMENTOS = { proyectos: "proyectos", cotizaciones: "cotizaciones", equipos: "equipos" };
+
+// Un cliente con proyectos, cotizaciones o equipos no se elimina (Fase 5, D15.b): quedarían
+// apuntando a un cliente borrado.
+async function exigirSinDocumentos(pool, cliente) {
+  const conteo = await clientesRepositorio.contarDocumentos(pool, cliente.id);
+  const presentes = Object.entries(conteo).filter(([, n]) => n > 0);
+  if (presentes.length === 0) return;
+  const lista = presentes.map(([clave, n]) => `${n} ${NOMBRES_DOCUMENTOS[clave]}`).join(", ");
+  throw new ErrorEliminacionBloqueada(
+    `El cliente ${cliente.nombre_razon_social} no se puede eliminar porque tiene ${lista}.`,
+    { documentos: conteo }
+  );
+}
+
 async function eliminarCliente(pool, id, usuarioId) {
   const clienteAnterior = await obtenerCliente(pool, id);
+  await exigirSinDocumentos(pool, clienteAnterior);
   await clientesRepositorio.softDelete(pool, id);
 
   await auditoria.registrar(pool, {

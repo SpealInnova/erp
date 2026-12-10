@@ -1,0 +1,544 @@
+# Evaluación de desconexiones de datos (Fase 0)
+
+Mide, antes de corregir nada, cuánto se desconectan los datos de un proyecto entre sus documentos
+(cotización → proyecto → expediente → compras → equipo → entrega → servicio → cierre). Las fases 1
+a 5 del plan de corrección se comparan contra esta línea base.
+
+Los resultados van a `evaluacion-resultados/`, que git ignora (no a `test-results/`, que Playwright
+vacía en cada corrida). Llevan conteos y códigos
+(PRY-, COT-, REQ-, OC-…), nunca datos personales.
+
+## Scripts
+
+| Comando | Dónde corre | Qué hace |
+|---|---|---|
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D15 (solo lectura) |
+| `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
+| `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
+| `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
+| `npm run volumen [-- --proyectos N]` | solo `erp_eval` local | Repite el escenario N veces (50 por omisión) |
+| `npm run rendimiento [-- --veces N]` | solo `erp_eval` local | p50/p95 de listas, tableros y la BOM (20 por omisión) |
+| `npm run datos-ficticios -- local\|staging [--borrar]` | `erp_eval` o `erp-test.speal-pad.com` | Carga (o quita) los datos ficticios de la BOM (Fase 2c) |
+| `npm run inventariar -- local\|staging\|produccion` | igual que el auditor | Clasifica cada registro en ficticio, de prueba o posible real (solo lectura, Fase 5) |
+
+### Auditor (`scripts/auditar-desconexiones.js`)
+
+- **Solo lectura, en dos capas:**
+  - abre la sesión con `SET SESSION TRANSACTION READ ONLY`, así que la base rechaza cualquier
+    escritura;
+  - `leer()` solo envía una sentencia `SELECT` o `WITH`, y rechaza cualquier otra antes de
+    mandarla (`scripts/desconexiones/lectura.js`).
+- **Credenciales remotas:** van en `~/.erp-auditoria.env`, en el equipo del usuario y fuera del
+  repositorio. `AUDITORIA_ARCHIVO` cambia la ruta. Un agente nunca abre ni repite ese archivo.
+
+  ```
+  AUDITORIA_PROD_HOST=      AUDITORIA_STAGING_HOST=
+  AUDITORIA_PROD_PORT=3306  AUDITORIA_STAGING_PORT=3306
+  AUDITORIA_PROD_USER=      AUDITORIA_STAGING_USER=
+  AUDITORIA_PROD_PASSWORD=  AUDITORIA_STAGING_PASSWORD=
+  AUDITORIA_PROD_NAME=      AUDITORIA_STAGING_NAME=
+  ```
+
+- **Remote MySQL en hPanel:** déjalo restringido a tu IP y quítalo al terminar la medición.
+- **Dónde están las reglas:** en `scripts/desconexiones/consultas.js`. Reutiliza las del código
+  (`normal` de la liberación, las fases de `estadoProyecto`, el gasto real de
+  `proyectosRepositorio`, `estadoDeModelos` y `claveModelo` de `src/dominio/modelosProyecto.js`
+  y, para D12 y D13, `src/dominio/requisitosDeFase.js`) en vez de repetirlas.
+- **Salida:** una tabla en consola y el archivo `linea-base-<entorno>-<fecha>.json` (en local lleva también el nombre de la base).
+
+### Escenario, volumen y rendimiento
+
+- **Solo local:** se niegan si la base no es `erp_eval` en `127.0.0.1` o `localhost`. No leen
+  `.env`, borran del proceso las variables `GMAIL_*` y `DRIVE_*`, y por eso nunca envían correo ni
+  suben a Google.
+- **Arranque:** levantan la aplicación en `127.0.0.1`, en un puerto libre, y entran con un usuario
+  admin local (`evaluacion@speal.local`). Antes crean la base, si falta, y la migran.
+- **Base:** usan el contenedor de pruebas (`erp-test-db-3309`). `EVAL_DB_*` cambia la conexión.
+- **Evidencias:** van al **Drive local** (`src/servicios/driveLocal.js`), en
+  `evaluacion-resultados/drive-local/`, y se ven en `/evidencias-locales/…`.
+  - El modo se activa solo con `DRIVE_LOCAL_DIR` y una base local; en los sitios publicados nunca.
+  - El PDF de `--evidencia` se sube como `evidencia-instalacion.pdf` y no se copia al repositorio.
+- **Qué registra el escenario:**
+  - peticiones;
+  - campos digitados y campos elegidos (los `*_id` y las listas cerradas);
+  - cuántas veces se escribe o se elige el mismo dato: producto, seriales, materiales, cantidades,
+    cliente y proyecto;
+  - lo que hoy no se puede registrar.
+- **Desconexiones provocadas:** el escenario provoca cuatro a propósito (D2.c, D3.c, D4.c y D6.b;
+  hasta la 3b también D1.a y D10.a, que la Fase 4 ya no deja hacer). Si el auditor no encuentra
+  alguna, el script sale con código 1.
+- **Acciones prevenidas (desde la 2b):** el escenario intenta tres cosas que antes se podían y
+  comprueba que el ERP las rechaza: OC sin enlace a la requisición (antes D4.a, 400), OC que pasa
+  lo pedido (D4.c, 409) y recibir una OC sin aprobar (D5.a, 409). Si alguna no se rechaza, o el
+  costo real no cuadra con consumido + compras directas, sale con código 1. Desde la 2c intenta
+  tres más: una requisición que pasa la BOM (409), cambiar la BOM liberada sin cambio de diseño
+  (409) y un material fuera de la BOM sin motivo (400). Desde la 3a, tres más: otro expediente del
+  mismo modelo (409), un equipo más de los que lleva el proyecto (409) y pasar a Logística sin la
+  FAT del equipo (409). Desde la 3b, cuatro más (ver la Fase 3b). Desde la 4, dos más: un serial
+  mal digitado en el acta de entrega (409) y un acta de cierre sin acta de entrega (400).
+- **Modelo reutilizado (desde la 3a):** al final, un segundo proyecto lleva el mismo modelo con 2
+  equipos, sin rediseñarlo. El informe compara los campos que digita con los del expediente
+  completo del primero.
+- **Al repetir el escenario:** el modelo lleva el sufijo de la corrida (`PSA-30-<sufijo>`), así
+  que cada corrida diseña uno nuevo y D6.a no aparece (hasta la 3a, cada unidad del mismo modelo
+  abría otro expediente y D6.a aparecía desde la segunda corrida).
+
+## Qué mide cada desconexión
+
+Las marcadas **[E]** son estructurales: el ERP no tiene dónde registrar el dato, así que se
+cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** son informativas
+(desde la Fase 5): el dato es válido, se muestra y tampoco suma.
+
+| Clave | Indicadores |
+|---|---|
+| D1 Cotización y proyecto | a. Aceptadas sin proyecto · b. En marcha sin cotización aceptada ligada · c. En marcha sin presupuesto · d. Presupuesto distinto de la suma de las aceptadas, antes de IVA (hasta la 4: del valor cotizado, con y sin IVA) · e. Cotización de origen de varios proyectos, por revisar |
+| D2 Producto en texto libre | a. Producto del expediente que no está en la cotización · b. Equipo entregado que no nombra el producto · c. Requisiciones y OC con líneas sin código (sin contar servicios) |
+| D3 BOM y requisiciones | a. Requisición sin expediente liberado · b. Requisición creada antes de liberar · c. Requisición de proyecto con materiales fuera de la BOM, con o sin motivo (estructural hasta la 2b) · d. Proyecto en Producción o después con líneas de la BOM por pedir |
+| D4 Requisición, OC y recepción | a. OC con líneas sin enlace a su requisición (sin contar cargos adicionales) · b. Requisición convertida o cerrada sin OC · c. Requisición con varias OC · d. OC aprobada hace más de 30 días con líneas por recibir |
+| D5 Costos (costo real) | a. Costo con OC sin aprobar (0 desde la 2b) · b. Costo real mayor al presupuesto · c. Costo real sin presupuesto |
+| D6 Modelo y unidad | a. Expediente que repite un modelo (los de antes de la 3a; los nuevos dan 409) · b. Equipo sin expediente · c. Proyecto en Calidad/FAT o después con equipos por registrar (hasta la 3a: expediente liberado sin serial) |
+| D7 Verificaciones | a. Verificación por revisar, sin un requisito de la lista (hasta la 3b: que no coincide por nombre) |
+| D8 Versión del diseño | a. Requisición con materiales de una versión anterior · b. Equipo fabricado con una versión anterior (hasta la 3b: cambio aprobado después de comprar o de entregar) |
+| D9 Transferencias | a. Sin área receptora · b. Área en texto anterior, por revisar (hasta la 3b: escrita de varias formas) · c. Sin confirmación de recibido (estructural hasta la 3b) |
+| D10 Entrega y equipos | a. Ítem con serial sin equipo del registro ni marca de no serializado · b. Ítem sin serial ni marca · c. Acta de cierre sin acta de entrega (desde la 4 solo los datos anteriores) |
+| D11 Servicio y diseño | a. Reporte en un proyecto distinto al del equipo · b. Hallazgos de un equipo con expediente sin decidir si afectan el diseño, o marcados sin su cambio (estructural hasta la 3b) |
+| D12 Fase sin documento | a–g. Diseño o después sin cotización aceptada · Compras sin los expedientes de sus modelos liberados · Producción sin OC aprobada · Calidad/FAT sin todos los equipos registrados con su serial · Logística sin FAT conforme de cada equipo (hasta la 3a: validación conforme del expediente) · Instalación sin acta de entrega · Seguimiento sin acta de cierre |
+| D13 Actividades y documentos | a. Completada sin su documento · b. Documento hecho y actividad sin marcar · c. "Recibir materiales" completada sin recepción en el almacén (estructural hasta la 2b) |
+| D14 Personas | a. Proyectos activos con responsable inactivo (hasta la 5: filas en el "equipo del proyecto" oculto) · b. Tareas sin proyecto, **[I]** desde la 5 · c. Actividades de la fase actual sin responsable ni responsable de etapa (desde la 5 solo los datos anteriores) |
+| D15 Datos eliminados | a. Documentos de un proyecto eliminado (desde la 5 también cotizaciones) · b. Proyectos de un cliente eliminado |
+
+Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
+
+## Fase 1: fases y actividades atadas a documentos (D12 y D13)
+
+- **La regla vive en `src/dominio/requisitosDeFase.js`** (una sola fuente; la usan el servidor, la
+  pantalla y el auditor):
+  - pasar a Diseño exige cotización aceptada; a Compras, expediente liberado; a Producción, OC
+    aprobada; a Calidad / FAT, equipo; a Logística, validación conforme; a Instalación, acta de
+    entrega; a Seguimiento, acta de cierre. Si falta, la API responde 409 con `faltantes`;
+  - las 7 actividades de la plantilla ligadas a un documento (10 desde el 2026-12-07) se marcan
+    solas al existir el documento (`documento_tipo` y `documento_id`, migración 064) y no se
+    completan, reabren ni renombran a mano;
+  - devolver a una fase anterior exige motivo y lo hacen solo el responsable del proyecto y el
+    Gerente General (o el rol admin). Al volver a avanzar se exige otra vez el documento.
+- **Los proyectos que ya existen no se corrigen hacia atrás:** sus casos se tratan en la Fase 5.
+- **Medición (2026-12-04, `erp_eval` recreada, escenario + 50 proyectos):**
+  - el escenario avanza cada fase después de crear su documento, sigue encontrando sus 6
+    desconexiones provocadas y reporta "Actividades ligadas a un documento marcadas solas: 7 de 7";
+  - D12 = 0 y D13 = 0, igual que en la línea base de `erp_eval` (allí el escenario ya creaba todos
+    los documentos antes de auditar). Total sin cambio: 407 casos. Lo que cambia es que hoy no se
+    puede llegar a un caso nuevo de D12 o D13 por la API.
+- **Rendimiento:** `/tableros/tiempos` calculaba el día de Colombia una vez por actividad (unas
+  9.000 en `erp_eval`); ahora una vez por petición, y las transiciones salen con un JOIN en vez de
+  un `IN` con miles de ids. El servicio pasó de 133 ms a 53 ms (p50, medido directo).
+- **`/actividades/pendientes` paginada** (`pagina`, `tamanoPagina` hasta 200, 50 por omisión, y
+  `periodo` con las mismas reglas de las tareas, `src/repositorios/periodoTrabajo.js`). Va en orden
+  de urgencia, como Mis tareas, y trae `total` y un `resumen` (vencidas, por vencer, otras) que
+  cuenta todas, así los contadores no dependen de la página. Mis tareas muestra "Ver más
+  actividades"; la ventana de avisos e Inicio piden una página de 200. En `erp_eval` pasó de 80 ms
+  a 21 ms (p50).
+
+## Fase 2a: Almacén (FO-AM-001)
+
+- **La regla vive en `src/dominio/inventario.js`** (pura): tipos de ítem (material, equipo,
+  herramienta, gas), las ubicaciones de la hoja CONFIGURACION y los movimientos:
+  - entrada: suma y recalcula el **promedio ponderado, sin IVA**; sin costo entra al promedio;
+    con proyecto es lo que el proyecto devuelve;
+  - salida: resta al promedio del momento; nunca deja el stock en negativo (409). Sin proyecto
+    exige observación (consumo interno);
+  - ajuste: suma o resta con motivo; no cambia el promedio;
+  - préstamo (solo herramientas) y devolución, parcial o total.
+- **El kardex no se edita:** cada movimiento guarda el saldo y el promedio que dejó. Se registra
+  en una transacción con el ítem bloqueado (`FOR UPDATE`): dos salidas a la vez no dejan el stock
+  en negativo.
+- **Permisos:** registran el Coordinador de Almacén / Almacenista y el Auxiliar de compras y
+  almacén (`registrar_inventario`); el Coordinador de Inventarios de gases, solo gases
+  (`registrar_inventario_gases`). Los demás consultan.
+- **Stock mínimo:** al cruzarlo, aviso en la campana a almacén y al Coordinador de Compras (y al
+  de gases si es gas) con una requisición de reposición ya llena. Una requisición sin proyecto es
+  una **reposición de almacén** (migración 067) y hay que marcarla; el auditor (D3) no la cuenta.
+- **Costo del proyecto:** la ficha muestra "Consumido de almacén". En la 2a aún no entraba en la
+  diferencia del presupuesto: lo comprado por OC y luego entregado contaba dos veces (resuelto en
+  la 2b).
+- **Medición (2026-12-04, `erp_eval`):**
+  - el escenario crea dos ítems, registra lo comprado a mano y lo saca al proyecto: consumido
+    $10.234.285,72, que cuadra con el promedio ponderado. Siguen las 6 desconexiones provocadas.
+    "Registrar entradas y salidas de almacén" sale de lo no soportado; la recepción de la OC sigue
+    pendiente (2b);
+  - "Materiales de la BOM" sube de 9 a 11 veces: el ítem se escribe una vez en el inventario. Se
+    reduce cuando la requisición y la BOM usen los ítems (2b y 2c);
+  - rendimiento con 300 ítems y 3.300 movimientos (p50): inventario 4 ms, movimientos 19 ms,
+    préstamos 5 ms. Las demás rutas siguen en su línea base;
+  - revisión de sitio en local: 59 de 59 pantallas OK (se agregaron las cuatro de Almacén y la
+    ficha de un ítem).
+
+## Fase 2b: Compras conectadas
+
+- **Requisición → OC → recepción → entrega** (migraciones 068 a 071):
+  - la línea de requisición es ítem del inventario, servicio o material nuevo (sin código);
+  - cada línea de OC va ligada a su línea de requisición y no pasa lo pedido (409; la requisición
+    se bloquea con `FOR UPDATE`). Un material nuevo toma su código en la OC; lo crean almacén o el
+    Coordinador de Compras (este, sin cantidad). Los cargos adicionales (flete) van sin requisición;
+  - la recepción (solo OC aprobadas) crea una entrada por línea al neto sin IVA; la entrega crea la
+    salida al proyecto al promedio ponderado. Almacén tiene las pestañas "Por recibir" y "Por
+    entregar".
+- **Valor de la OC:** una sola regla (`src/dominio/valorOrdenCompra.js` y su par en SQL) con
+  descuento e IVA por línea. Las OC anteriores quedan con descuento e IVA en 0: su valor no cambia.
+- **Costo del proyecto (antes de IVA):** comprometido = líneas de OC aprobadas; pagado = OC pagadas;
+  compras directas = líneas aprobadas sin código; **costo real = consumido de almacén + compras
+  directas**; diferencia = presupuesto − costo real. D5 usa el costo real.
+- **Desvío del plan:** D4.a y D5.a ya no se pueden provocar por la API, así que el escenario
+  comprueba que se rechazan (ver "Acciones prevenidas") y provoca D2.c en su lugar (un material
+  nuevo que no se compra).
+- **Medición (2026-12-04, `erp_eval`):**
+  - escenario: consumido $38.212.571,44 (200 kg de tamiz a $44.000, 4 válvulas a $353.142,86 y el
+    compresor a $28.000.000), compras directas $1.850.000, costo real $40.062.571,44, comprometido
+    $40.294.000 y pagado $10.444.000; cuadran con el cálculo a mano. Aparecen las 5 provocadas y
+    se rechazan las 3 prevenidas. 60 peticiones, 193 campos digitados y 94 elegidos;
+  - "Materiales de la BOM" baja de 11 a 7 veces: la requisición elige el ítem y la OC lo hereda.
+    Se reduce de nuevo cuando la BOM use los ítems (2c);
+  - "Ligar cada ítem de la OC con su requisición", "Registrar que la OC es parcial" y "Registrar la
+    recepción" salen de lo no soportado;
+  - rendimiento (p50): `/proyectos` 27 → 29-30 ms (suma las subconsultas de costo),
+    `/tableros/gerencial` 42 → 42-48 ms, `/tableros/compras` 10 → 9 ms, `/inventario/por-recibir`
+    8 ms, `/inventario/por-entregar` 11 ms. `/tableros/general` (32 → 42 ms) y
+    `/actividades/pendientes` (19 → 23 ms) subieron sin cambios de código en la 2b: los datos de
+    `erp_eval` crecen con cada corrida del escenario (avisos y actividades);
+  - revisión de sitio en local: 61 de 61 pantallas OK (se agregaron "Por recibir" y "Por
+    entregar").
+
+## Fase 2c: BOM con ítems
+
+- **La lista de materiales del expediente** (migraciones 072 y 073):
+  - cada línea es un ítem del inventario o un material nuevo (sin código: lo toma cuando la OC le
+    pone el código a su línea de requisición); cantidad por equipo; lo pedido y lo que falta por
+    pedir salen de las requisiciones ligadas;
+  - con el expediente pendiente se edita libremente; liberado, solo con un cambio de diseño
+    aprobado del mismo expediente, sin bajar de lo pedido ni quitar lo pedido (409). La pantalla
+    está en el paso Salidas del expediente.
+- **Requisición desde la BOM:** sus líneas llegan hasta lo que falta por pedir (409), solo de
+  expedientes liberados del mismo proyecto. Se crea y edita con las líneas de la BOM bloqueadas
+  (`FOR UPDATE`): dos requisiciones a la vez no pasan la BOM. En un proyecto con BOM, un material
+  fuera de ella lleva motivo (400); los servicios no.
+- **Auditor:** D3.c deja de ser estructural (requisiciones con materiales fuera de la BOM, con o
+  sin motivo) y se agrega D3.d (proyectos en Producción o después con líneas por pedir).
+- **Datos ficticios** (`npm run datos-ficticios`, `scripts/datos-ficticios/`): 144 ítems `FIC-…`
+  (71 con existencias) de las dos líneas de SPEAL, equipos y gases medicinales e industriales
+  (cilindros y válvulas CGA, red de gases medicinales, criogenia, llenado de cilindros, soldadura y
+  oxigenoterapia). 4 clientes "[Ficticio] …" (hospital, IPS domiciliaria, metalmecánica y
+  distribuidora de gases) con 9 proyectos y su expediente:
+  - liberados: generador de oxígeno PSA 10 Nm³/h (con un cambio de diseño aprobado) y red de gases
+    medicinales de 24 camas (aprobados); PSA 30 Nm³/h, estación de llenado de cilindros de 10
+    puestos y kit de oxigenoterapia domiciliaria (con restricciones);
+  - pendientes: generador de nitrógeno PSA 20 Nm³/h, analizador de oxígeno, central criogénica de
+    3000 L y red de gases industriales de 8 puestos.
+  - 169 líneas de BOM, 20 de ellas materiales nuevos.
+  - Sin correos ni avisos a otras personas: todo responsable es el usuario que carga y los
+    proyectos quedan en Prospecto (cambiar de fase envía correo).
+  - No duplica: si los proyectos ficticios existen, no carga. `--borrar` los quita (BOM,
+    expedientes, proyectos, cliente e ítems); lo que el equipo usó (requisiciones de esos proyectos,
+    ítems con movimientos o en una requisición o BOM) se informa y no se toca.
+  - `staging` solo apunta a `https://erp-test.speal-pad.com` y entra con una cuenta admin de
+    `~/.erp-datos-ficticios.env` (`DATOS_CORREO`, `DATOS_PASSWORD`). Excepción autorizada por el
+    usuario el 2026-12-04, solo para estos datos.
+- **Medición (2026-12-04, `erp_eval`):**
+  - escenario: aparecen las 6 provocadas y se rechazan las 6 prevenidas; el compresor toma en la
+    BOM el código que le pone la OC. 65 peticiones, 204 campos digitados y 99 elegidos (la 2b: 60,
+    193 y 94): la BOM se escribe una vez (5 peticiones, 13 campos) y la requisición baja de 17 a 15
+    campos digitados;
+  - "Materiales de la BOM" baja de 7 a 6 veces. Quedan dos: el compresor y el tablero se escriben
+    en la BOM como materiales nuevos y otra vez cuando Compras crea su ítem;
+  - "Ligar la lista de materiales (BOM) del expediente con la requisición" sale de lo no
+    soportado;
+  - datos ficticios: cargar, volver a cargar (no duplica), borrar y cargar otra vez, sin errores;
+    `--borrar` deja lo que una requisición de prueba usaba;
+  - rendimiento (p50, 60 peticiones por ruta, 68 proyectos): `/expedientes-diseno/:id/bom` 3 ms,
+    `/proyectos/:id/bom` 3 ms, `/requisiciones` 3 ms (igual), `/proyectos` 29 → 23 ms. Sin cambios
+    de código en los tableros: gerencial 42 → 49 ms, tiempos 23 → 28 ms y compras 9 → 12 ms crecen
+    con los datos (53 → 68 proyectos);
+  - en la primera medición, `/inventario/por-recibir` y `/inventario/por-entregar` dieron 70 y 107
+    ms: MariaDB tenía desactualizadas las estadísticas del índice de `inventario_movimientos`
+    (cardinalidad 4 con 3.900 filas, casi todas sin requisición) y recorría la tabla completa. Con
+    `ANALYZE TABLE` volvieron a 4 ms. No es un cambio de la 2c;
+  - revisión de sitio en local: 62 de 62 pantallas OK (se agregó el paso Salidas del expediente,
+    que trae la BOM).
+
+## "Ir a…": dónde se hace cada actividad (2026-12-07)
+
+- **El mapa vive en `src/dominio/destinosActividades.js`** (una sola fuente): cada una de las 177
+  actividades de la plantilla, por fase, va a un campo de la ficha, a los responsables de la etapa,
+  a un paso del expediente, a la requisición, a la OC, al almacén filtrado por el proyecto, al
+  serial del expediente, a las actas, a un reporte de servicio de su tipo, a Evidencias o al Gantt
+  (las que no tienen registro en el ERP). `GET /proyectos/:id/actividades` devuelve `destino`
+  (`tipo`, `texto`, `enlace`, `seMarcaSola`) o `null`. Si el documento aún no existe, el enlace
+  lleva a crearlo.
+- **Las 3 de creación del proyecto se marcan solas** ("Crear proyecto en el sistema", "Asignar
+  código del proyecto" y "Registrar cliente / área solicitante"; decisión del usuario del
+  2026-12-07): el documento es el propio proyecto (`documento_tipo = 'proyecto'`). Las migraciones
+  074 (transición) y 075 (estado) las completan en los proyectos activos que ya las tenían
+  abiertas; solo datos, se pueden repetir.
+- **Auditor:** D13.c deja de ser estructural: cuenta "Recibir materiales" completada sin recepción
+  en el almacén (`recepciones_oc` de una OC de una requisición del proyecto).
+- **Medición (2026-12-07, `erp_eval`):**
+  - escenario: "Actividades ligadas a un documento marcadas solas: 10 de 10" (antes 7 de 7); siguen
+    las 6 provocadas y las 6 prevenidas;
+  - auditor: D12 = 0 y D13 = 0 con 650 actividades ligadas en 65 proyectos (los anteriores
+    quedaron marcados por 074 y 075); D13.c, 0 de 0 (el escenario no marca "Recibir materiales").
+
+## Fase 3a: expediente por modelo, equipos y FAT por equipo (2026-12-09)
+
+- **Un expediente por modelo** (decisiones del usuario del 2026-12-09; reglas en
+  `src/dominio/modelosProyecto.js`):
+  - el modelo es obligatorio y no se repite (409 con el expediente existente);
+  - el proyecto dice qué modelos lleva y cuántos equipos de cada uno ("Equipos a fabricar",
+    `proyecto_modelos`);
+  - cada equipo se registra con su serial en el registro de equipos, solo con el expediente
+    liberado y hasta la cantidad;
+  - cada equipo tiene su FAT y cuenta la última.
+- **Fases:** Diseño → Compras exige los expedientes de sus modelos liberados; Producción →
+  Calidad/FAT, todos los equipos registrados; Calidad/FAT → Logística, la FAT conforme de cada
+  equipo. "Aprobar prueba FAT" se marca sola con ella.
+- **BOM por proyecto:** requerido = cantidad por equipo × equipos del modelo en el proyecto; lo
+  pedido es de cada proyecto.
+- **Migraciones 076 a 083.** 077, 081 y 083 son solo datos y se pueden repetir:
+  - 077: una línea por expediente con su proyecto (cantidad = sus equipos, mínimo 1);
+  - 081: el serial del expediente que no estaba en el registro de equipos entra a él;
+  - 083: en los proyectos que ya pasaron Calidad/FAT, cada equipo con validación conforme recibe
+    una FAT conforme "tomada de la validación del expediente".
+- **Auditor:** D6.c pasa a "proyectos en Calidad/FAT o después con equipos por registrar"; D12.d y
+  D12.e salen de las reglas nuevas.
+- **Medición (2026-12-09, `erp_eval`):**
+  - migraciones sobre lo existente (74 proyectos, 70 expedientes con serial): 74 líneas de modelo,
+    70 equipos al registro y 65 FAT tomadas de la validación. D6.c, D12 y D13 quedan en 0 en los
+    65 proyectos ya en Calidad/FAT o después (650 actividades ligadas);
+  - escenario: siguen las 6 provocadas, se rechazan las 9 prevenidas (3 nuevas: otro expediente
+    del mismo modelo, un equipo de más y Logística sin FAT) y se marcan solas 10 de 10 actividades.
+    69 peticiones, 211 campos digitados y 103 elegidos (antes 65, 204 y 99): el expediente baja de
+    3 a 2 campos (sin serial); son nuevos el equipo (2 campos), su FAT (3 y 1 elegido) y el segundo
+    proyecto;
+  - segundo proyecto del mismo modelo: 1 campo digitado para llevar el modelo (la cantidad), frente
+    a 64 del expediente completo;
+  - "Serial de la planta" sigue 3 veces, ahora en el registro de equipos en vez del expediente. El
+    acta de entrega todavía lo digita (sigue en lo no soportado);
+  - auditor después del escenario y 50 proyectos más (125 en marcha): D6.a = 64, los mismos de antes
+    de la 3a (ninguno nuevo); D6.c, D12 y D13 en 0 (1.247 actividades ligadas);
+  - volumen: la carga se detuvo en la corrida 21 por un NIT de proveedor repetido. El escenario lo
+    sacaba al azar con 6 cifras y chocó con uno de los 189 proveedores (falla del script desde la
+    2b, no de la 3a). Ahora el NIT sale del sufijo de la corrida; se completaron los 50 (30 en
+    61,7 s, 2.070 peticiones);
+  - rendimiento (p50, 20 peticiones por ruta, 193 proyectos): `/proyectos/:id/modelos` 8 ms,
+    `/expedientes-diseno/:id` 9 ms, la BOM 7 y 8 ms, `/equipos` 12 ms. Sin cambios de código en
+    los tableros ni en las actividades pendientes, crecen con los datos (68 → 193 proyectos, 22.000
+    actividades): general 42 → 110 ms, gerencial 49 → 169 ms, tiempos 28 → 118 ms y
+    `/actividades/pendientes` 23 → 51 ms. Producción tiene muchos menos proyectos; se revisa si
+    crece;
+  - el escenario tardó 4,1 s en la primera corrida después de migrar (arranque en frío) y 1,3 s al
+    repetirlo;
+  - datos ficticios: los 9 proyectos ya cargados los cubrió la 077. `--borrar` dejó 5, porque la
+    081 les creó el equipo con el serial de su expediente y un proyecto con equipos fabricados no
+    se borra. En staging pasará lo mismo. Con esos equipos eliminados en `erp_eval`, borrar, cargar
+    (cada proyecto con su modelo × 1 y sin equipos) y volver a cargar (no duplica) funcionan;
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
+## Fase 3b: trazabilidad del diseño (2026-12-09)
+
+- **Versión del diseño** (decisión del usuario del 2026-12-09; reglas en
+  `src/dominio/trazabilidadDiseno.js`):
+  - empieza en v1 y sube al aprobar un cambio, una sola vez (reenviar la aprobación, o rechazarlo y
+    volverlo a aprobar, no la sube otra vez). Va en una transacción con el expediente bloqueado:
+    dos aprobaciones a la vez dejan versiones distintas;
+  - la línea de la requisición que sale de la BOM y el equipo guardan la versión con la que se
+    hicieron. El cambio aprobado lista "Quedaron con la versión anterior" (requisiciones y equipos,
+    con enlace) y esos registros llevan la marca "v1 (anterior)";
+  - los cambios aprobados antes de la 3b no tienen versión: el expediente queda en v1.
+- **Verificaciones:** el requisito se elige de la lista (`requisito_id`). Las anteriores cuyo nombre
+  no coincide quedan "por revisar"; se ligan con un selector aunque el expediente esté liberado.
+- **Transferencias:** área y método de una lista cerrada (FO-ID-001). "Confirmar recibido" lo hace
+  cualquiera con sesión, una vez (409 si ya estaba), y quedan quién y cuándo.
+- **FO-ID-001:** capacidad nominal y tecnología (sugerencias del listado maestro de seriales),
+  etapa revisada y fecha compromiso en las revisiones, y restricciones de la liberación:
+  obligatorias al aprobar con restricciones (400) y visibles en "Equipos a fabricar".
+- **Migraciones 084 a 094.** 087, 089, 091 y 094 son solo datos y se pueden repetir:
+  - 087 y 089: lo pedido de la BOM y los equipos con expediente quedan en v1;
+  - 091: liga cada verificación al requisito con el mismo nombre (la intercalación de la base no
+    distingue mayúsculas ni tildes); lo demás queda por revisar;
+  - 094: toma el área de la lista cuando el texto coincide; el texto se conserva.
+- **Auditor:** D7, D8 y D9 cambian de indicadores (tabla de arriba). D9.c deja de ser estructural:
+  ahora el recibido se registra.
+- **Medición (2026-12-09, `erp_eval`):**
+  - antes de la 3b: D7.a 0 de 382, D8 0, D9.a y D9.b 0 y D9.c 127 [E];
+  - migraciones: la 091 ligó 424 de 424 verificaciones (0 por revisar) y la 094 dio área a 140 de
+    140 transferencias. Quedan en v1 361 líneas de la BOM pedidas y 145 equipos. Hay 24 cambios
+    aprobados de antes, sin versión;
+  - escenario: siguen las 6 provocadas y se rechazan las 13 prevenidas (4 nuevas: verificación sin
+    elegir el requisito, área escrita a mano, recibido dos veces y aprobar con restricciones sin
+    escribirlas). Un cambio aprobado antes de comprar sube el diseño a v2 y nada queda en la
+    versión anterior. 71 peticiones, 215 campos digitados y 107 elegidos (antes 69, 211 y 103): el
+    requisito de la verificación ahora se elige (3 campos menos digitados); son nuevos la capacidad
+    y la tecnología, la etapa revisada, el método de la transferencia, el recibido y el cambio;
+  - segundo proyecto del mismo modelo: 1 campo digitado, frente a 65 del expediente completo;
+  - auditor después del escenario y 30 proyectos más: D7 0 de 478, D8 0 (206 requisiciones y 156
+    equipos), D9.a y D9.b 0 y D9.c 128 de 159: las anteriores a la 3b; las 31 nuevas tienen su
+    recibido;
+  - volumen: 30 proyectos y 2.130 peticiones en 60,1 s;
+  - rendimiento (p50): `/expedientes-diseno/:id` 7 ms, `/proyectos/:id/modelos` 5 ms, las BOM 4 y
+    5 ms. Los tableros siguen creciendo con los datos (general 115 ms, gerencial 143 ms, tiempos
+    124 ms) sin cambios de código;
+  - datos ficticios: `--borrar` y cargar funcionan; las 3 liberaciones con restricciones las
+    escriben;
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
+## Fase 4: comercial, entrega y servicio (2026-12-10)
+
+- **Cotizaciones del proyecto** (decisiones del usuario del 2026-12-10; reglas en
+  `src/dominio/comercialEntrega.js`):
+  - cada cotización es de un solo proyecto y un proyecto puede tener varias: la de origen y las
+    adicionales. La adicional se crea desde la ficha ("Nueva cotización adicional") o se liga una
+    aceptada del mismo cliente ("Ligar cotización"); la de origen no se quita;
+  - una aceptada sin proyecto muestra "Crear proyecto" (cliente, nombre y presupuesto salen de
+    ella) o "Ligar a un proyecto del cliente".
+- **Presupuesto automático:** la suma, antes de IVA, de las cotizaciones aceptadas del proyecto. Se
+  recalcula al ligar, aceptar, versionar o quitar una cotización y no se edita a mano (400). Sin
+  cotizaciones sigue siendo manual. Un presupuesto anterior que no cuadra queda "por revisar", con
+  el botón "Usar el valor de las cotizaciones".
+- **Acta de entrega:** cada ítem es un equipo del registro del proyecto (se elige; descripción,
+  marca, modelo y serial salen del equipo) o un ítem "No serializado". Un serial que no está en el
+  registro da 409. El acta de cierre exige el acta de entrega; si el proyecto tiene una, se elige
+  sola.
+- **Falla en campo:** la casilla "La falla afecta el diseño del modelo" (solo si el equipo tiene
+  expediente) crea un cambio propuesto en el expediente, con los hallazgos y el motivo. El reporte
+  enlaza el cambio y el cambio dice de qué reporte viene. I+D lo decide como cualquier cambio.
+- **Migraciones 095 a 102.** 096, 098, 099 y 102 son solo datos y se pueden repetir; lo que no se
+  puede decidir solo queda por revisar (`docs/prechequeo-produccion.sql`, secciones 4 a 9, lo lista
+  antes de desplegar):
+  - 096: la cotización de origen queda ligada a su proyecto si es origen de uno solo;
+  - 098: el ítem del acta se liga al equipo con su serial, si es del mismo cliente;
+  - 099: el acta de cierre toma el acta de entrega cuando el proyecto tiene una sola;
+  - 102: el presupuesto vacío se llena con la suma de las aceptadas. Uno cargado no se toca.
+- **Auditor:** D1, D10 y D11 cambian de indicadores (tabla de arriba). D1.e es nuevo. D11.b deja de
+  ser estructural: ya no quedan indicadores estructurales.
+- **Medición (2026-12-10, `erp_eval`):**
+  - después de las migraciones y el escenario: D1.b, D1.c, D1.d y D1.e en 0 de 158 proyectos;
+    D10.b y D10.c en 0. Quedan por revisar los datos anteriores que las corridas pasadas
+    provocaron a propósito: D1.a 157 cotizaciones adicionales sin proyecto, D10.a 156 ítems con
+    el serial mal digitado y D11.b 156 reportes con hallazgos sin decidir;
+  - escenario: 4 provocadas (D1.a y D10.a ya no se pueden provocar) y se rechazan las 15
+    prevenidas (2 nuevas: serial mal digitado en el acta, 409, y acta de cierre sin acta de
+    entrega, 400). El presupuesto sale solo: 170.000.000 antes de IVA, igual a la suma de las 2
+    cotizaciones. La falla crea el cambio N° 2, pendiente. 71 peticiones, 208 campos digitados y
+    113 elegidos (antes 71, 215 y 107): el acta elige los equipos en lugar de digitar su serial,
+    marca y modelo. El serial de la planta se digita 2 veces (equipo y reporte);
+  - auditor después del escenario y 50 proyectos más: D1.a, D10.a y D11.b siguen en 157, 156 y
+    156 (ningún caso nuevo); lo demás de D1, D10 y D11 en 0 de 208 proyectos;
+  - volumen: 50 proyectos y 3.550 peticiones en 52,5 s;
+  - rendimiento (p50): `/proyectos` 25 ms, `/cotizaciones` 4 ms, `/actas-entrega-equipos` 4 ms,
+    `/reportes-servicio-tecnico` 5 ms. Los tableros siguen creciendo con los datos (general 125
+    ms, gerencial 171 ms, tiempos 118 ms) sin cambios de código;
+  - datos ficticios: `--borrar` y cargar funcionan (proyectos sin cotización, con presupuesto
+    manual);
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
+## Fase 5: personas y datos reales (2026-12-10)
+
+- **Responsables por etapa por omisión** (decisiones del usuario del 2026-12-10; reglas en
+  `src/dominio/personasProyecto.js`): al crear un proyecto, pasarlo de fase o devolverlo, si la
+  etapa a la que entra no tiene responsables queda el responsable del proyecto (si está activo; si
+  no, no bloquea). El último responsable de la etapa actual no se quita (409).
+- **Equipo oculto retirado:** sin rutas (`/proyectos/:id/equipo` da 404) y sin mostrar proyectos
+  en Inicio. La tabla `proyecto_equipo` queda como historial: la línea de tiempo y la auditoría
+  siguen mostrando sus eventos.
+- **Borrar sin dejar huérfanos:** un cliente con proyectos, cotizaciones o equipos vivos no se
+  elimina (409 con la lista). Eliminar un proyecto deja sin proyecto sus cotizaciones (auditado),
+  que se pueden ligar a otro.
+- **Tareas sin proyecto:** son válidas (internas o personales). D14.b pasa a informativo.
+- **Migración 103** (solo datos, se puede repetir): pone al responsable del proyecto en la fase
+  actual de cada proyecto activo que no tiene responsable de etapa. Reactiva una asignación
+  quitada en lugar de duplicarla. Un responsable inactivo queda por revisar (D14.a).
+  `docs/prechequeo-produccion.sql`, secciones 10 a 14, lista lo que queda por revisar.
+- **Inventario de datos** (`npm run inventariar`, solo lectura): por tabla, cada registro vivo
+  queda como ficticio (`[Ficticio]` o `FIC-`, él o lo que lo contiene), de prueba (prueba, test,
+  demo, QA, E2E, EVAL o "ficticio" sin corchetes) o posible real. Da código, nombre, quién lo creó
+  (o su responsable o solicitante) y cuándo; nunca correos, teléfonos ni números de
+  identificación. No copia ni borra: el usuario decide registro por registro.
+- **Auditor:** D14.a = proyectos activos con responsable inactivo; D14.b informativo; D15.a cuenta
+  también las cotizaciones de un proyecto eliminado. Los totales ya no suman los informativos.
+- **Avisos de vencimiento:** con un responsable de etapa en cada proyecto, la consulta de avisos
+  pasó de 12 a 90 ms en `erp_eval` porque empezaba por los responsables y leía todas las
+  actividades de cada proyecto. Ahora empieza por las actividades de la ventana (`STRAIGHT_JOIN`
+  en `listarParaAviso`).
+- **Medición (2026-12-10, `erp_eval`):**
+  - después de la 103: 0 proyectos activos sin responsable en su fase actual;
+  - escenario: D14.c ya no aparece en el proyecto (ninguna "otra desconexión"); 4 provocadas, 15
+    prevenidas; 71 peticiones, 208 campos digitados y 113 elegidos (igual que la 4);
+  - auditor después del escenario y 50 proyectos más: D14 y D15 en 0 de 461 proyectos. D1.a,
+    D10.a y D11.b siguen en 157, 156 y 156 (datos anteriores); el total sube solo por las 4
+    provocadas de cada corrida;
+  - volumen: 50 proyectos y 3.550 peticiones en 52,1 s;
+  - rendimiento (p50): `/proyectos` 18 ms, `/actividades/pendientes` 85 ms (172 ms antes de
+    ajustar los avisos; 59 ms en la 4 con 408 proyectos: crece con las 43.125 pendientes del
+    usuario de la evaluación), tableros general 145 ms, gerencial 195 ms y tiempos 129 ms;
+  - inventario local: los 9 proyectos ficticios y sus 4 clientes, ficticios; lo del escenario y
+    el volumen, de prueba; quedan como posibles reales los ítems de almacén del volumen y el
+    usuario de la evaluación;
+  - datos ficticios: `--borrar` (los clientes ficticios se eliminan después de sus proyectos) y
+    cargar funcionan; cada proyecto ficticio queda con quien lo carga como responsable de
+    Prospecto;
+  - revisión de sitio en local: 62 de 62 pantallas OK.
+
+## Pruebas
+
+- `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
+  `tests/integration/migracionResponsablesEtapa.test.js`, `tests/unit/inventarioDatos.test.js`,
+  `tests/integration/inventarioDatos.test.js` y `tests/e2e/fase-responsables.spec.js`: la Fase 5
+  (responsable de etapa al crear, pasar y devolver, sin duplicar y sin bloquear con un responsable
+  inactivo; el último de la etapa actual no se quita; rutas del equipo retiradas y Inicio sin el
+  equipo; cliente con proyectos, cotizaciones o equipos 409; proyecto eliminado que libera sus
+  cotizaciones con auditoría; 103 acotada y repetible; inventario de solo lectura que clasifica y
+  no saca correos ni identificaciones).
+- `tests/unit/comercialEntrega.test.js`, `tests/integration/comercialEntrega.test.js`,
+  `tests/integration/migracionComercialEntrega.test.js` y `tests/e2e/comercial-entrega.spec.js`: la
+  Fase 4 (presupuesto antes de IVA que se recalcula al ligar, aceptar, versionar y quitar, y 400 al
+  editarlo a mano; cotización de otro proyecto o cliente 409 y origen protegido; ítems del acta con
+  equipo o no serializados, serial desconocido y equipo de otro proyecto 409; cierre sin acta de
+  entrega 400; falla en campo que crea un solo cambio y no se desmarca; migraciones acotadas y
+  repetibles; y en la pantalla "Crear proyecto", la cotización adicional, el acta y el cambio en el
+  expediente).
+- `tests/unit/trazabilidadDiseno.test.js`, `tests/integration/cambiosDiseno.test.js`,
+  `tests/integration/migracionTrazabilidad.test.js` y `tests/e2e/trazabilidad-diseno.spec.js`: la
+  Fase 3b (versión que sube una vez y dos aprobaciones a la vez, lo que quedó con la versión
+  anterior, verificación ligada al requisito y "por revisar", recibido una vez y dos a la vez,
+  restricciones obligatorias, migraciones acotadas y repetibles).
+- `tests/integration/auditoriaDesconexiones.test.js`:
+  - arma en `erp_test` un caso de cada indicador y verifica que el auditor lo encuentre;
+  - comprueba que un proyecto en regla no aparezca en ninguno;
+  - comprueba que la sesión sea de solo lectura.
+- `tests/unit/requisitosDeFase.test.js` y `tests/integration/faseProyecto.test.js`: la regla de
+  la Fase 1 (bloqueo con 409, actividades que se marcan solas, devolución con motivo y permiso).
+  Las demás pruebas que avanzan fases crean los documentos mínimos con `tests/helpers/fase.js`.
+- `tests/unit/inventario.test.js`, `tests/integration/inventario.test.js` y
+  `tests/e2e/almacen.spec.js`: la Fase 2a (promedio ponderado, stock que no baja de cero, dos
+  salidas a la vez, permisos por cargo, aviso de stock mínimo una sola vez, préstamos y
+  reposición sin proyecto).
+- `tests/unit/comprasConectadas.test.js`, `tests/integration/comprasConectadas.test.js` y
+  `tests/e2e/compras-conectadas.spec.js`: la Fase 2b (valor de la OC con descuento e IVA, OC que
+  pasa lo pedido y dos OC a la vez, código distinto al de la línea, recepción parcial y de más,
+  permisos de Compras y de gases, versiones que conservan enlaces, entrega y cierre automático,
+  costo real del proyecto).
+- `tests/unit/bom.test.js`, `tests/integration/bom.test.js` y `tests/e2e/bom.spec.js`: la Fase 2c
+  (saldos y tipo de línea, BOM liberada que solo cambia con un cambio aprobado, no bajar de lo
+  pedido, requisición que pasa la BOM y dos a la vez, línea de otro proyecto o de un expediente sin
+  liberar, extra sin motivo, proyecto sin BOM igual que antes, el código de la OC que llega a la
+  BOM y la auditoría escrita).
+- `tests/unit/destinosActividades.test.js`, `tests/integration/faseProyecto.test.js`,
+  `tests/integration/migracionActividadesCreacion.test.js` y `tests/e2e/destinos-actividades.spec.js`:
+  "Ir a…" (las 177 actividades con un destino válido, enlaces con y sin documento, las 3 de
+  creación marcadas solas y sin reabrir, 074 y 075 solo en proyectos activos y repetibles, y en la
+  pantalla el campo resaltado, el aviso con "Marcar como finalizada" y Evidencias en el Gantt).
+- `tests/unit/modelosProyecto.test.js`, `tests/integration/proyectoModelos.test.js`,
+  `tests/integration/migracionModelos.test.js` y `tests/e2e/equipos-a-fabricar.spec.js`: la Fase
+  3a (un expediente por modelo y 409 al repetirlo, el modelo reutilizado en otro proyecto, la
+  cantidad que no baja de los equipos, equipos hasta la cantidad y dos a la vez, FAT por equipo y
+  la última que cuenta, el paso a Calidad/FAT y a Logística, la BOM por proyecto con 2 equipos y
+  dos proyectos del mismo modelo, la auditoría escrita, y 077, 081 y 083 acotadas y repetibles).
+- `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
+  escribe fuera de su carpeta.

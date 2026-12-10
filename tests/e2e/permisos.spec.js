@@ -47,12 +47,13 @@ test("un cargo sin permisos ve los documentos pero no sus acciones restringidas"
     numero_requisicion: `E2E-PE-${sufijo}`,
     proyecto_id: proyecto.id,
     procedencia: "nacional",
-    items: [{ descripcion: "Manómetro", cantidad: 1, unidad: "und" }],
+    // Línea de servicio (no inventariable): la OC la liga sin código (Fase 2b).
+    items: [{ descripcion: "Manómetro", cantidad: 1, unidad: "und", no_inventariable: true }],
   });
   const { orden } = await crear("/ordenes-compra", {
     requisicion_id: requisicion.id,
     proveedor_id: proveedor.id,
-    items: [{ descripcion: "Manómetro", cantidad: 1, precio_unitario: 120000 }],
+    items: [{ requisicion_item_id: requisicion.items[0].id, cantidad: 1, precio_unitario: 120000 }],
   });
 
   const contexto = await browser.newContext();

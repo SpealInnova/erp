@@ -34,7 +34,140 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   en `pasos` y `faltantes`. Con faltantes solo se bloquea `aprobado` (409,
   `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
   expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
-  solo lectura. Modelo y serial ya guardados no se vacían.
+  solo lectura. El modelo ya guardado no se vacía; el serial ya no vive en el expediente (Fase 3a).
+- Expediente por modelo (Fase 3a, decisiones del 2026-12-09): `src/dominio/modelosProyecto.js` es
+  la única fuente de las reglas.
+  - El expediente es de un modelo y se reutiliza: el modelo es obligatorio al crear y no se repite
+    (409 con el expediente existente; se compara con `claveModelo`, sin mayúsculas, tildes ni
+    espacios de más; un expediente rechazado no cuenta). Crear un expediente desde un proyecto lo agrega a
+    ese proyecto con 1 equipo.
+  - "Equipos a fabricar" del proyecto (`proyecto_modelos`, `src/servicios/proyectoModelos.js`,
+    `/proyectos/:id/modelos`): qué modelos lleva y cuántos equipos de cada uno. La cantidad no baja
+    de los equipos registrados; una línea con equipos o con requisiciones de su BOM no se quita
+    (409). Lo hace cualquiera con sesión, igual que editar el proyecto.
+  - Cada equipo se registra con su serial en el registro de equipos (`POST
+    /proyectos/:id/modelos/:lineaId/equipos`), solo con el expediente liberado y hasta la cantidad,
+    con la línea bloqueada (`FOR UPDATE`). Un modelo con equipos fabricados no se elimina.
+  - FAT por equipo (`pruebas_fat`, `POST /equipos/:id/fat`, evidencias con la tabla
+    `pruebas_fat`): repetir la prueba es otra FAT y cuenta la última.
+  - Fases: Diseño → Compras exige al menos un modelo y todos sus expedientes liberados
+    (`expediente_liberado`); Producción → Calidad/FAT, todos los equipos registrados (`equipo`);
+    Calidad/FAT → Logística, la última FAT de cada equipo conforme (`fat_conforme`). Cambiar
+    modelos, equipos o FAT, o el estado de un expediente, vuelve a sincronizar las actividades que
+    se marcan solas de los proyectos afectados.
+- Trazabilidad del diseño (Fase 3b, decisiones del 2026-12-09): `src/dominio/trazabilidadDiseno.js`
+  es la única fuente (versión, listas del FO-ID-001, restricciones y recibido).
+  - Versión numerada (`expedientes_diseno.version_diseno`, empieza en 1): sube al pasar un cambio a
+    `aprobado`, una sola vez (`cambios_diseno.version_nueva`), en una transacción con el expediente
+    bloqueado. Las líneas de requisición de la BOM y los equipos guardan su `version_diseno`; la
+    lista de cambios devuelve `con_version_anterior` (requisiciones y equipos de una versión menor).
+  - Verificaciones: `requisito_id` obligatorio al crear (400 si es de otro expediente). Sin él
+    quedan "por revisar"; en un expediente liberado solo se puede ligar (PUT con solo ese dato).
+  - Transferencias: `area` y `metodo` de listas cerradas; sin `area` y con `area_receptora` (texto
+    anterior) quedan "por revisar" y se ligan igual. `POST .../transferencias/:id/recibido` lo hace
+    cualquiera con sesión, una vez (409); quedan `recibido_por` y `recibido_en`.
+  - Aprobar con restricciones exige `restricciones_liberacion` (400). Las listas llegan en
+    `catalogos` del expediente y en `GET /expedientes-diseno/catalogos`.
+- Comercial, entrega y servicio (Fase 4, decisiones del 2026-12-10): `src/dominio/comercialEntrega.js`
+  es la única fuente de las reglas.
+  - Cotizaciones del proyecto (`cotizaciones.proyecto_id`): cada cotización es de un solo proyecto y
+    un proyecto puede tener varias; `proyectos.cotizacion_id` sigue marcando la de origen. Solo se
+    liga una aceptada del mismo cliente a un proyecto activo (409 si es de otro proyecto o de otro
+    cliente); la de origen no se quita. Rutas `/proyectos/:id/cotizaciones` (`src/servicios/
+    proyectoCotizaciones.js`): GET, POST (ligar), DELETE `/:cotizacionId` (quitar) y POST
+    `/presupuesto` ("Usar el valor de las cotizaciones"); las usa cualquiera con sesión, igual que
+    editar el proyecto. Crear una cotización con `proyecto_id` es la cotización adicional.
+  - Presupuesto automático: la suma, antes de IVA, de las cotizaciones aceptadas ligadas. Se
+    recalcula al ligar, aceptar, versionar o quitar una cotización (`recalcularPresupuesto`). Con
+    cotizaciones aceptadas, enviar otro `presupuesto_estimado` da 400; sin ellas sigue siendo
+    manual. `GET /proyectos/:id` devuelve `presupuesto_automatico`. Un presupuesto anterior que no
+    cuadra no se toca: queda por revisar.
+  - Acta de entrega: cada ítem es un equipo del registro del proyecto (`equipo_id`, o su serial; la
+    descripción, la marca, el modelo, el serial y el expediente salen del equipo) o un ítem
+    `no_serializado` con su descripción. Serial desconocido, equipo de otro proyecto o equipo
+    repetido: 409. Un ítem sin equipo y con `no_serializado` NULL es anterior y queda por revisar.
+  - Acta de cierre: `acta_entrega_id` obligatorio al crear (400).
+  - Falla en campo: `reportes_servicio_tecnico.afecta_diseno` (NULL = sin decidir). Con `true` se
+    valida antes de guardar (equipo con expediente y hallazgos: 400; expediente rechazado: 409) y
+    se crea un cambio de diseño pendiente en el expediente (`cambios_diseno.reporte_servicio_id`),
+    uno por reporte. Con el cambio creado no se desmarca (400): se decide en el expediente.
+- Personas y datos (Fase 5, decisiones del 2026-12-10): `src/dominio/personasProyecto.js` es la
+  única fuente de las reglas.
+  - La etapa a la que entra un proyecto (al crearlo, al pasarlo de fase o al devolverlo) tiene quién
+    responda: si no tiene responsables de etapa, queda el responsable del proyecto, si está activo
+    (`asegurarResponsableDeEtapa`, con auditoría; no bloquea). El último responsable de la etapa
+    actual de un proyecto activo no se quita (409, `ErrorUltimoResponsableEtapa`).
+  - El "equipo del proyecto" (`proyecto_equipo`) se retiró: no hay rutas ni muestra proyectos en
+    Inicio. La tabla queda como historial (línea de tiempo y auditoría la siguen leyendo).
+  - Un cliente con proyectos, cotizaciones o equipos vivos no se elimina (409 con
+    `detalle.documentos`). Eliminar un proyecto (sin documentos) deja sin proyecto sus
+    cotizaciones, con auditoría.
+  - Las tareas sin proyecto son válidas (internas o personales).
+  - Inventario de datos: `npm run inventariar -- local|staging|produccion`
+    (`scripts/inventariar-datos.js`, solo lectura con `scripts/desconexiones/lectura.js`). Clasifica
+    cada registro en ficticio, de prueba o posible real y guarda el detalle en
+    `evaluacion-resultados/`, sin correos ni números de identificación. No copia ni borra: el
+    usuario decide registro por registro.
+- Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
+  kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
+  Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
+  bloqueado (`FOR UPDATE`, `src/servicios/transaccion.js`). Registran `registrar_inventario`
+  (almacén) y `registrar_inventario_gases` (solo ítems de gas); consulta cualquiera con sesión.
+  Una requisición sin proyecto es una reposición de almacén y se marca con `reposicion: true`.
+  "Consumido de almacén" del proyecto = salidas menos lo que el proyecto devuelve (entradas con
+  el proyecto), al costo de cada movimiento.
+- Compras conectadas (Fase 2b): requisición → OC → recepción → entrega.
+  - Una línea de requisición es ítem del inventario (`inventario_item_id`), servicio
+    (`no_inventariable`) o material nuevo (sin código, solo en la requisición).
+  - Cada línea de OC va ligada a su línea de requisición (`requisicion_item_id`) con el mismo código;
+    si era material nuevo, la OC le pone el código. Los cargos adicionales (flete) van sin
+    requisición y siempre son no inventariables.
+  - La OC no pasa lo pedido (409): se crea y edita con la requisición bloqueada (`FOR UPDATE`). Las
+    líneas se actualizan por id; no se quita ni se baja de lo recibido una línea recibida.
+  - Una requisición con OC o entregas no cambia sus líneas ni se elimina (409).
+  - Valor de la OC: una sola regla, `src/dominio/valorOrdenCompra.js` (JS) y
+    `src/repositorios/valorOrdenCompra.js` (SQL). Neto = precio × (1 − descuento %); subtotal =
+    cantidad × neto; total = subtotal + IVA. Lo que se le debe al proveedor va con IVA; el costo
+    del proyecto, sin IVA.
+  - Recepción (`src/servicios/recepcionesOc.js`, `POST /ordenes-compra/:id/recepciones`): solo OC
+    aprobadas y líneas con código; una entrada por línea al neto sin IVA, sin proyecto. No se edita.
+  - Entrega (`src/servicios/entregasRequisicion.js`, `POST /requisiciones/:id/entregas`): salida al
+    proyecto al promedio ponderado, ligada a la línea. Una requisición de procedencia almacén se
+    cierra sola al entregarse toda. La reposición no se entrega.
+  - `crear_item_inventario` (Coordinador de Compras) crea ítems, sin cantidad inicial (403).
+  - Costo del proyecto, antes de IVA: comprometido = líneas de OC aprobadas; pagado = OC pagadas;
+    compras directas = líneas aprobadas sin código; **costo real = consumido de almacén + compras
+    directas**; diferencia = presupuesto − costo real.
+- Lista de materiales (BOM, Fase 2c): `src/dominio/bom.js` es la única fuente de las reglas.
+  - Cada línea de `bom_items` es un ítem del inventario o un material nuevo (sin código), con
+    cantidad por equipo. Desde la 3a se pide por proyecto: requerido = cantidad por equipo × los
+    equipos del modelo en el proyecto; pedido = sus líneas de requisición ligadas (`bom_item_id`);
+    por pedir = requerido − pedido. En el expediente se ve lo pedido por cada proyecto que usa el
+    modelo, y "por pedir" suma solo los proyectos activos.
+  - Expediente pendiente: la BOM se edita libremente. Liberado: crear, editar o quitar una línea
+    exige `cambio_id` de un cambio de diseño aprobado del mismo expediente (409). Nunca se baja de
+    lo pedido por ningún proyecto ni se quita una línea pedida.
+  - Una línea de requisición ligada a la BOM toma código, descripción y unidad de ella y llega
+    hasta lo que falta por pedir en ese proyecto (409); solo de expedientes liberados de los modelos
+    del proyecto (400 si el modelo no está en el proyecto). Crear y editar la requisición bloquea
+    esas líneas (`FOR UPDATE`, primera lectura de la transacción).
+  - En un proyecto con BOM, un material fuera de ella lleva `motivo_fuera_bom` (400); los
+    servicios no. Cuando la OC le pone código a un material nuevo, su línea de la BOM lo toma.
+  - Datos ficticios para probar: `npm run datos-ficticios -- local|staging [--borrar]`
+    (`docs/EVALUACION.md`). En staging solo se cargan cuando el usuario lo pide; las credenciales
+    están en `~/.erp-datos-ficticios.env` y un agente nunca abre ni repite ese archivo.
+- Dónde se hace cada actividad ("Ir a…"): `src/dominio/destinosActividades.js` es la única fuente.
+  Mapea las 177 actividades de la plantilla, por fase y descripción, a un lugar del ERP (campo de
+  la ficha, responsables de la etapa, paso del expediente, requisición, OC, almacén filtrado por el
+  proyecto, serial, actas, reporte de servicio, Evidencias) o al Gantt (`null`: no tienen registro
+  en el ERP). `GET /proyectos/:id/actividades` devuelve `destino` (`tipo`, `texto`, `enlace`,
+  `seMarcaSola`); los ids salen de `destinosDelProyecto` (`proyectoDocumentosRepositorio.js`). Una
+  actividad nueva en la plantilla necesita su entrada (la prueba unitaria lo exige).
+- Actividades que se marcan solas: las de `ACTIVIDADES_CON_DOCUMENTO` en
+  `src/dominio/requisitosDeFase.js` (10 desde el 2026-12-07; "Aprobar prueba FAT" se marca con la
+  FAT conforme de cada equipo desde la 3a). Las 3 de creación del proyecto
+  ("Crear proyecto en el sistema", "Asignar código del proyecto", "Registrar cliente / área
+  solicitante") tienen como documento el propio proyecto (`documento_tipo = 'proyecto'`).
 
 ## Pruebas (no negociable)
 
@@ -50,21 +183,22 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   Bloquea en el navegador toda petición que no sea GET y la reporta como falla. Se corre después de
   cada redespliegue. Las credenciales están en `~/.erp-revision.env`, en el equipo del usuario; un
   agente nunca abre ni repite ese archivo.
-- CI (`.github/workflows/ci.yml`) corre lint + test en cada push/PR a `develop`/`staging`/`main`.
+- CI (`.github/workflows/ci.yml`) corre lint + test en cada push/PR a `staging` y `main`.
   Un PR no se aprueba si CI falla. Sin excepciones.
 
 ## Ramas = entornos
 
-- `develop` → sin sitio publicado. erp-dev.soluctiasas.com y su BD se eliminaron el 2026-11-13
-  para liberar espacio en la cuenta de soluctiasas.com (también aloja producción). Se prueba en
-  local (Docker + Jest + Playwright) y en CI; la revisión visual se hace en `staging`.
-- `staging` → erp-test.speal-pad.com (pruebas — app en la cuenta de Hostinger de speal-pad.com,
-  BD sigue en la cuenta de soluctiasas.com, conexión remota con la IP del sitio en la whitelist
-  de Remote MySQL)
+- `develop` ya no se usa (decisión del usuario, 2026-12-09): erp-dev.soluctiasas.com y su BD se
+  eliminaron el 2026-11-13 y la carpeta local de `develop` se borró para ahorrar espacio. Se
+  trabaja en el clon local `Proyectos/ERP/erp` con `staging` y `main`.
+- `staging` → erp-test.speal-pad.com (pruebas — app y BD en la cuenta de Hostinger de
+  speal-pad.com, `DB_HOST=localhost`; desde 2026-12-03, antes la BD estaba en la cuenta de
+  soluctiasas.com). Las variables de entorno se configuran en la plataforma: la app no lee `.env`.
 - `main` → erp.soluctiasas.com (producción)
 
-Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción entre entornos es
-`develop` → `staging` → `main`, nunca directo a `main`.
+Flujo: los cambios se prueban en local (Docker + Jest + Playwright) y van a `staging`, donde se hace
+la revisión visual (`npm run revisar:staging`). De `staging` a `main` solo con el "sí" del usuario y
+una copia de producción; nunca directo a `main`.
 
 ## Estilo
 
@@ -120,15 +254,55 @@ Flujo: crear rama `feature/<nombre>` desde `develop`, PR a `develop`. Promoción
   guardar) está en `filasExpandibles.js`, y el bloque "Falta por completar", en `datosFaltantes.js`;
   los dos cargan antes que las listas.
 - Las pestañas de un módulo (`SECCIONES_POR_MODULO` en `nucleo.js`) pueden pedir un `permiso`.
+- Secciones del expediente (`renderSeccionSubrecurso`, `expedientes.js`): un campo puede traer
+  `mostrar(registro)` (texto o `{ texto, tipo }`) y `ligar` (elegirlo de la lista aunque la sección
+  no sea editable, solo si falta: "por revisar"); una calculada puede dar `elemento(registro,
+  { base, recargar, mensaje })`, p. ej. "Confirmar recibido".
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).
+- Almacén (`almacen.js`, carga con los módulos en IIFE): `#/almacen` (Inventario, filas
+  expandibles), `#/almacen/items/<id>`, `#/almacen/movimientos` (`?proyecto=ID` o `?item=ID`) y
+  `#/almacen/prestamos`. `montarListado` acepta `filtroEstado` (otro parámetro en lugar de
+  `estado`) y `extra` (parámetros fijos).
+- Compras conectadas (cargan después de `almacen.js`): `selectorInventario.js` (buscar un ítem por
+  código o descripción, tipo de línea, diálogo "Crear ítem") y `almacenCompras.js` (diálogos de
+  recepción y entrega, `#/almacen/por-recibir` y `#/almacen/por-entregar`).
+- BOM (Fase 2c): `bomExpediente.js` (carga después de `selectorInventario.js`) expone
+  `window.seccionBomExpediente`, que el expediente guiado pinta en el paso Salidas. La requisición
+  se llena desde la BOM con `#/requisiciones/nuevo?proyecto=ID&expediente=ID` (la BOM de un
+  modelo, un botón por proyecto que lo usa), `?proyecto=ID&bom=1` (toda la BOM del proyecto) o
+  eligiendo el proyecto.
+- "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
+  de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
+  (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,
+  Registrar FAT y Evidencias de la FAT. "Diseñar un modelo nuevo" abre
+  `#/expedientes-diseno/nuevo?proyecto=ID`.
+- Cotizaciones del proyecto (Fase 4, `cotizacionesProyecto.js`, carga después de
+  `equiposAFabricar.js`):
+  - `window.seccionCotizacionesProyecto`: sección de "Datos y versiones" de la ficha
+    (`data-destino="cotizaciones"`), con Ligar cotización, Nueva cotización adicional
+    (`#/cotizaciones/nuevo?proyecto=ID`), Quitar y "Usar el valor de las cotizaciones". Con
+    presupuesto automático, el campo de la ficha es de solo lectura.
+  - `window.bloqueProyectoCotizacion`: bloque "Proyecto" de la cotización. Una aceptada sin
+    proyecto ofrece "Crear proyecto" (`#/proyectos/nuevo?cotizacion=ID`: cliente, nombre y
+    presupuesto salen de ella) o "Ligar a un proyecto del cliente".
+- "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `cotizacionesProyecto.js`):
+  `irADestino` guarda la actividad de origen en `sessionStorage` y navega al `enlace`; el enrutador
+  llama `alLlegar` después de pintar. Con `?resaltar=` busca `[data-destino]`, un id de campo o un
+  `name`, abre su pestaña o `<details>`, lo resalta (`.destino-resaltado`) y pinta el aviso
+  "Actividad de la que vienes" con "Marcar como finalizada" y "Volver al proyecto". Las vistas
+  aceptan `?pestana=` (ficha del proyecto), `?paso=` (expediente), `?q=` (listas a pantalla
+  completa) y `?evidencias=1` (actividad). En el Gantt, la ventana de la actividad muestra "Dónde se
+  hace" o "Se hace fuera del ERP" con el botón Evidencias.
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con
   sesión, igual que editar el proyecto). Reciben los avisos de las actividades sin responsable de su
   etapa, además del responsable del proyecto. Esas actividades les aparecen en "Actividades
   pendientes", el proyecto les aparece en su inicio, y reciben un aviso cuando el proyecto entra a su
-  etapa. Se muestran en la pestaña Actividades de la ficha y en Resumen por etapa.
+  etapa. Se muestran en la pestaña Actividades de la ficha y en Resumen por etapa. Desde la Fase 5,
+  la etapa actual tiene al menos uno, salvo que el responsable del proyecto esté inactivo (ver
+  "Personas y datos").
 
 ## Pendientes conocidos (no asumir que ya existen)
 

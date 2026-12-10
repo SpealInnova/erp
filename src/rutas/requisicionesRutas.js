@@ -11,6 +11,7 @@ function crearRequisicionesRutas(pool) {
   router.get("/:id", envolverAsync(controlador.obtener));
   router.put("/:id", envolverAsync(controlador.actualizar));
   router.patch("/:id/estado", envolverAsync(controlador.cambiarEstado));
+  router.post("/:id/entregas", envolverAsync(controlador.entregar));
   router.delete("/:id", envolverAsync(controlador.eliminar));
 
   return router;

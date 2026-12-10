@@ -18,9 +18,14 @@ const {
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
   ErrorActividadesPendientes,
+  ErrorFaseSinDocumento,
+  ErrorRetrocesoSinMotivo,
 } = require("../dominio/erroresProyectos");
 const { ErrorTransicionInvalida } = require("../dominio/erroresEstado");
-const { ErrorActividadNoEncontrada } = require("../dominio/erroresProyectoActividades");
+const {
+  ErrorActividadNoEncontrada,
+  ErrorActividadConDocumento,
+} = require("../dominio/erroresProyectoActividades");
 const {
   ErrorCotizacionNoEncontrada,
   ErrorClienteNoExiste,
@@ -49,9 +54,19 @@ const {
   ErrorProyectoNoExiste: ErrorProyectoNoExisteExpediente,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
-  ErrorNumeroSerieDuplicado,
   ErrorExpedienteIncompleto,
 } = require("../dominio/erroresExpedientesDiseno");
+const {
+  ErrorLineaModeloNoEncontrada,
+  ErrorModeloNoCabe,
+  ErrorModeloRepetido,
+  ErrorResponsableFatInvalido,
+} = require("../dominio/erroresModelos");
+const {
+  ErrorRestriccionesFaltantes,
+  ErrorTransferenciaYaRecibida,
+  ErrorRequisitoInvalido,
+} = require("../dominio/erroresTrazabilidad");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
@@ -82,11 +97,7 @@ const {
 } = require("../dominio/erroresUsuarios");
 const { ErrorNotificacionNoEncontrada } = require("../dominio/erroresNotificaciones");
 const {
-  ErrorMiembroYaEnEquipo,
-  ErrorMiembroNoEncontrado,
-  ErrorUsuarioInvalido,
-} = require("../dominio/erroresProyectoEquipo");
-const {
+  ErrorUltimoResponsableEtapa,
   ErrorResponsableYaAsignado,
   ErrorResponsableEtapaNoEncontrado,
   ErrorResponsableEtapaInvalido,
@@ -98,6 +109,16 @@ const {
   ErrorItemsVacios: ErrorItemsVaciosActaEntrega,
 } = require("../dominio/erroresActasEntrega");
 const { ErrorEnlaceInconsistente } = require("../dominio/erroresEnlaces");
+const {
+  ErrorCotizacionNoLigable,
+  ErrorCotizacionOrigen,
+  ErrorCotizacionNoEsDelProyecto,
+  ErrorPresupuestoAutomatico,
+  ErrorSerialDesconocido,
+  ErrorEquipoRepetidoEnActa,
+  ErrorFallaSinDatos,
+  ErrorFallaExpedienteRechazado,
+} = require("../dominio/erroresComercialEntrega");
 const {
   ErrorEliminacionBloqueada,
   ErrorTablaSinVersiones,
@@ -116,6 +137,15 @@ const {
   ErrorTipoArchivoNoPermitido,
 } = require("../dominio/erroresArchivosAdjuntos");
 const { ErrorSinPermiso, ErrorAutoAprobacion } = require("../dominio/erroresPermisos");
+const {
+  ErrorItemInventarioNoEncontrado,
+  ErrorCodigoInventarioDuplicado,
+  ErrorMovimientoInventario,
+  ErrorMovimientoIncompleto,
+  ErrorItemConStock,
+} = require("../dominio/erroresInventario");
+const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("../dominio/erroresCompras");
+const { ErrorLineaBomNoEncontrada } = require("../dominio/erroresBom");
 const { ErrorTareaNoEncontrada } = require("../dominio/erroresTareas");
 const { ErrorCopiaEnCurso } = require("../dominio/erroresCopias");
 
@@ -157,6 +187,15 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorActividadesPendientes) {
     return res.status(409).json({ error: error.message, pendientes: error.pendientes });
+  }
+  if (error instanceof ErrorFaseSinDocumento) {
+    return res.status(409).json({ error: error.message, faltantes: error.faltantes });
+  }
+  if (error instanceof ErrorRetrocesoSinMotivo) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorActividadConDocumento) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorPasswordInvalida) {
     // 403, no 401: el 401 en el frontend fuerza cierre de sesión global y aquí
@@ -242,7 +281,22 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorExpedienteNoEditable) {
     return res.status(409).json({ error: error.message });
   }
-  if (error instanceof ErrorNumeroSerieDuplicado) {
+  if (error instanceof ErrorModeloRepetido) {
+    return res.status(409).json({ error: error.message, expediente: error.expediente });
+  }
+  if (error instanceof ErrorModeloNoCabe) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorLineaModeloNoEncontrada) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorResponsableFatInvalido) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorRestriccionesFaltantes || error instanceof ErrorRequisitoInvalido) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorTransferenciaYaRecibida) {
     return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {
@@ -310,6 +364,44 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorEnlaceInconsistente) {
     return res.status(400).json({ error: error.message });
   }
+  // Comercial, entrega y servicio (Fase 4)
+  if (
+    error instanceof ErrorCotizacionNoLigable ||
+    error instanceof ErrorCotizacionOrigen ||
+    error instanceof ErrorSerialDesconocido ||
+    error instanceof ErrorEquipoRepetidoEnActa ||
+    error instanceof ErrorFallaExpedienteRechazado
+  ) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorCotizacionNoEsDelProyecto) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorPresupuestoAutomatico || error instanceof ErrorFallaSinDatos) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorLineaBomNoEncontrada) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorCompraIncompleta) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorCompraNoCabe) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorItemInventarioNoEncontrado) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorMovimientoIncompleto) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (
+    error instanceof ErrorCodigoInventarioDuplicado ||
+    error instanceof ErrorMovimientoInventario ||
+    error instanceof ErrorItemConStock
+  ) {
+    return res.status(409).json({ error: error.message });
+  }
   if (error instanceof ErrorEliminacionBloqueada) {
     return res.status(409).json({ error: error.message, detalle: error.detalle });
   }
@@ -331,19 +423,10 @@ function manejadorErrores(error, req, res, next) {
     return res.status(404).json({ error: error.message });
   }
 
-  if (error instanceof ErrorMiembroNoEncontrado) {
-    return res.status(404).json({ error: error.message });
-  }
-  if (error instanceof ErrorMiembroYaEnEquipo) {
-    return res.status(409).json({ error: error.message });
-  }
-  if (error instanceof ErrorUsuarioInvalido) {
-    return res.status(400).json({ error: error.message });
-  }
   if (error instanceof ErrorResponsableEtapaNoEncontrado) {
     return res.status(404).json({ error: error.message });
   }
-  if (error instanceof ErrorResponsableYaAsignado) {
+  if (error instanceof ErrorResponsableYaAsignado || error instanceof ErrorUltimoResponsableEtapa) {
     return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorResponsableEtapaInvalido) {

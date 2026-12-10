@@ -111,17 +111,23 @@ describirSiHayBD("CRUD de Requisiciones (integración contra BD real)", () => {
     expect(respuesta.status).toBe(409);
   });
 
-  test("rechaza un ítem con cantidad decimal", async () => {
-    const respuesta = await request(app)
-      .post("/requisiciones")
-      .set(autorizacion())
-      .send({
-        numero_requisicion: `${numeroRequisicion}-decimal`,
-        proyecto_id: proyectoId,
-        procedencia: "nacional",
-        items: [{ descripcion: "Tubería PVC", cantidad: 2.5, unidad: "metros" }],
-      });
-    expect(respuesta.status).toBe(400);
+  // Fase 2b: las cantidades admiten dos decimales, como el inventario (2,5 m).
+  test("acepta cantidades con dos decimales y rechaza más", async () => {
+    const crear = (cantidad, sufijo) =>
+      request(app)
+        .post("/requisiciones")
+        .set(autorizacion())
+        .send({
+          numero_requisicion: `${numeroRequisicion}-${sufijo}`,
+          proyecto_id: proyectoId,
+          procedencia: "nacional",
+          items: [{ descripcion: "Tubería PVC", cantidad, unidad: "metros" }],
+        });
+    const decimal = await crear(2.5, "d");
+    expect(decimal.status).toBe(201);
+    expect(decimal.body.requisicion.items[0].cantidad).toBe(2.5);
+    expect(decimal.body.requisicion.items[0].tipo_linea).toBe("nuevo");
+    expect((await crear(2.555, "t")).status).toBe(400);
   });
 
   test("rechaza un salto de estado inválido", async () => {

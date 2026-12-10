@@ -8,6 +8,7 @@ const ordenesCompraRepositorio = require("../repositorios/ordenesCompraRepositor
 const reportesServicioTecnicoRepositorio = require("../repositorios/reportesServicioTecnicoRepositorio");
 const actasEntregaRepositorio = require("../repositorios/actasEntregaRepositorio");
 const actasCierreRepositorio = require("../repositorios/actasCierreRepositorio");
+const pruebasFatRepositorio = require("../repositorios/pruebasFatRepositorio");
 const auditoria = require("./auditoria");
 const {
   ErrorTablaNoPermitida,
@@ -26,6 +27,7 @@ const VERIFICADORES_POR_TABLA = {
   reportes_servicio_tecnico: reportesServicioTecnicoRepositorio.obtenerPorId,
   actas_entrega_equipos: actasEntregaRepositorio.obtenerPorId,
   actas_cierre_satisfaccion: actasCierreRepositorio.obtenerPorId,
+  pruebas_fat: pruebasFatRepositorio.obtenerPorId,
 };
 
 const MIME_TYPES_PERMITIDOS = [

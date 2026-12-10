@@ -2,8 +2,7 @@ const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const documentosRepositorio = require("../repositorios/proyectoDocumentosRepositorio");
 const { ErrorProyectoNoEncontrado } = require("../dominio/erroresProyectos");
 
-// Estados de OC en los que el dinero ya salió.
-const ESTADOS_OC_PAGADA = ["paga", "contabilizada"];
+const { ESTADOS_APROBADA, ESTADOS_PAGADA } = require("../dominio/valorOrdenCompra");
 
 // Cada documento trae "alertas": enlaces que no cuadran con el proyecto. Las
 // reglas nuevas impiden crearlos, pero pueden venir de registros anteriores.
@@ -68,13 +67,15 @@ async function obtenerDocumentosProyecto(pool, proyectoId) {
     documentosRepositorio.listarEquipos(pool, proyectoId),
   ]);
 
-  const sumar = (lista) => lista.reduce((t, x) => t + x.valor, 0);
+  // Costo del proyecto antes de IVA (Fase 2b): solo OC aprobadas; cada OC
+  // muestra su valor con IVA (lo que se le debe al proveedor).
+  const sumar = (lista) => Math.round(lista.reduce((t, x) => t + x.subtotal, 0) * 100) / 100;
 
   return {
     resumen: {
       valor_cotizado: cotizacion ? cotizacion.valor : null,
-      comprometido_oc: sumar(ordenes),
-      pagado_oc: sumar(ordenes.filter((o) => ESTADOS_OC_PAGADA.includes(o.estado))),
+      comprometido_oc: sumar(ordenes.filter((o) => ESTADOS_APROBADA.includes(o.estado))),
+      pagado_oc: sumar(ordenes.filter((o) => ESTADOS_PAGADA.includes(o.estado))),
     },
     cotizacion,
     expedientes,

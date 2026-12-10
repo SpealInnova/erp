@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { crearItemInventario, crearLineaRequisicion, borrarCompras } = require("../helpers/compras");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -16,6 +17,8 @@ describirSiHayBD("CRUD de Órdenes de Compra (integración contra BD real)", () 
   let proyectoId;
   let requisicionId;
   let proveedorId;
+  let itemId;
+  let lineaId;
   let token;
   const correoUsuario = `oc-test-${Date.now()}@speal.test`;
   const anioActual = new Date().getFullYear();
@@ -56,6 +59,12 @@ describirSiHayBD("CRUD de Órdenes de Compra (integración contra BD real)", () 
       [`REQ-${sufijoUnico()}`, proyectoId, usuarioId]
     );
     requisicionId = requisicion.insertId;
+    itemId = await crearItemInventario(pool, { descripcion: "Tubería PVC", unidad: "m" });
+    lineaId = await crearLineaRequisicion(pool, requisicionId, {
+      inventario_item_id: itemId,
+      descripcion: "Tubería PVC",
+      unidad: "m",
+    });
 
     const [proveedor] = await pool.query(
       `INSERT INTO proveedores (nit_cc, razon_social, tipo_persona, origen, clasificacion, created_by)
@@ -69,12 +78,7 @@ describirSiHayBD("CRUD de Órdenes de Compra (integración contra BD real)", () 
 
   afterAll(async () => {
     await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
-    await pool.query(
-      "DELETE FROM orden_compra_items WHERE orden_compra_id IN (SELECT id FROM ordenes_compra WHERE created_by = ?)",
-      [usuarioId]
-    );
-    await pool.query("DELETE FROM ordenes_compra WHERE created_by = ?", [usuarioId]);
-    await pool.query("DELETE FROM requisiciones WHERE id = ?", [requisicionId]);
+    await borrarCompras(pool, [requisicionId], [itemId]);
     await pool.query("DELETE FROM proveedores WHERE id = ?", [proveedorId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
@@ -92,7 +96,7 @@ describirSiHayBD("CRUD de Órdenes de Compra (integración contra BD real)", () 
       .send({
         requisicion_id: requisicionId,
         proveedor_id: 999999999,
-        items: [{ descripcion: "Tubería PVC", cantidad: 10, precio_unitario: 15000 }],
+        items: [{ requisicion_item_id: lineaId, cantidad: 10, precio_unitario: 15000 }],
       });
     expect(respuesta.status).toBe(400);
   });
@@ -104,7 +108,7 @@ describirSiHayBD("CRUD de Órdenes de Compra (integración contra BD real)", () 
       .send({
         requisicion_id: requisicionId,
         proveedor_id: proveedorId,
-        items: [{ descripcion: "Tubería PVC", cantidad: 10, precio_unitario: 15000 }],
+        items: [{ requisicion_item_id: lineaId, cantidad: 10, precio_unitario: 15000 }],
       });
 
     expect(respuesta.status).toBe(201);

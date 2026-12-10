@@ -23,14 +23,16 @@ async function resolverProyectoYFase(pool, tabla, registro) {
     );
     return { proyectoId: registro.proyecto_id, fase: registro.fase, proyecto };
   }
-  // Requisiciones, reportes de servicio y actas llevan su proyecto: la
-  // evidencia va a la carpeta de la fase en la que está el proyecto.
+  // Requisiciones, reportes de servicio, actas y pruebas FAT (las trae su
+  // repositorio con el proyecto del equipo) llevan su proyecto: la evidencia
+  // va a la carpeta de la fase en la que está el proyecto.
   if (
     [
       "requisiciones",
       "reportes_servicio_tecnico",
       "actas_entrega_equipos",
       "actas_cierre_satisfaccion",
+      "pruebas_fat",
     ].includes(tabla)
   ) {
     const proyecto = exigirProyecto(

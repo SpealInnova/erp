@@ -888,6 +888,11 @@ td.celda-acciones .boton + .boton {
   background: var(--accent-tint);
 }
 
+.rel-sigla--bom {
+  color: var(--good);
+  background: var(--good-tint);
+}
+
 .consecuencias {
   padding: 12px 14px;
   font-size: 0.875rem;
@@ -907,5 +912,69 @@ td.celda-acciones .boton + .boton {
       "centro"
       "lateral";
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- "Ir a…" de una actividad (destinos.js) ---------- */
+/* Aviso de la actividad de la que se viene: queda a la vista al bajar al campo. */
+.destino-aviso {
+  position: sticky;
+  top: calc(var(--topbar-h) + 8px);
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--accent-tint-2);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--r-lg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.destino-aviso p {
+  margin: 0;
+}
+
+.destino-aviso-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.destino-aviso-acciones .boton {
+  margin-top: 0;
+}
+
+.destino-aviso > div:last-child:empty {
+  display: none;
+}
+
+.destino-aviso > div:last-child {
+  flex-basis: 100%;
+}
+
+/* Campo o sección a completar: dos pulsos, como la barra del Gantt. */
+.destino-resaltado {
+  border-radius: var(--r-md, 8px);
+  animation: destino-resaltar 1.2s ease-in-out 2;
+}
+
+@keyframes destino-resaltar {
+  50% {
+    box-shadow:
+      0 0 0 4px var(--accent-tint-2),
+      0 0 0 6px var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .destino-resaltado {
+    animation: none;
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
   }
 }

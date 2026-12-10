@@ -184,11 +184,15 @@ describirSiHayBD("Proyectos activos y cierre con actividades completas (integrac
         cliente_id: ids.cliente,
         objeto: "Entrega",
         receptor_nombre: "Receptor",
-        items: [{ descripcion_equipo: "Equipo", cantidad: 1, cumple: "si" }],
+        items: [
+          { no_serializado: true, descripcion_equipo: "Equipo", cantidad: 1, cumple: "si" },
+        ],
       });
       await rechaza("/actas-cierre-satisfaccion", {
         proyecto_id: ids.cancelado,
         cliente_id: ids.cliente,
+        // el proyecto se revisa antes que el acta de entrega
+        acta_entrega_id: 999999999,
         tipo_entrega: "venta",
         tipo_documento_referencia: "contrato",
         objeto: "Cierre",
@@ -204,6 +208,7 @@ describirSiHayBD("Proyectos activos y cierre con actividades completas (integrac
       await rechaza("/expedientes-diseno", {
         proyecto_id: ids.cerrado,
         producto_nombre: "Producto",
+        modelo: `PA-MOD-${sufijo}`,
         responsable_diseno_id: ids.usuario,
       });
       await rechaza("/equipos", {

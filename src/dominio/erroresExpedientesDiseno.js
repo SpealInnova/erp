@@ -24,12 +24,6 @@ class ErrorExpedienteNoEditable extends Error {
   }
 }
 
-class ErrorNumeroSerieDuplicado extends Error {
-  constructor() {
-    super("Ya existe un expediente con ese número de serie");
-  }
-}
-
 // No se aprueba mientras falte algo (sí con restricciones).
 class ErrorExpedienteIncompleto extends Error {
   constructor(faltantes) {
@@ -45,6 +39,5 @@ module.exports = {
   ErrorProyectoNoExiste,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
-  ErrorNumeroSerieDuplicado,
   ErrorExpedienteIncompleto,
 };

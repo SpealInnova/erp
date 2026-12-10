@@ -5,7 +5,12 @@ const COLUMNAS_FILA = `e.*, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS creado,
   p.estado AS proyecto_estado, c.id AS cliente_id, c.nombre_razon_social AS cliente_nombre,
   u.nombre AS responsable_nombre, r.nombre AS proyecto_responsable_nombre,
   (SELECT MIN(q.id) FROM equipos q
-    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipo_id`;
+    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipo_id,
+  (SELECT COUNT(*) FROM equipos q
+    WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS equipos_fabricados,
+  (SELECT COUNT(*) FROM proyecto_modelos m JOIN proyectos pm ON pm.id = m.proyecto_id
+    WHERE m.expediente_id = e.id AND m.deleted_at IS NULL AND pm.deleted_at IS NULL)
+    AS proyectos_que_lo_usan`;
 
 const DESDE = `FROM expedientes_diseno e
   LEFT JOIN proyectos p ON p.id = e.proyecto_id
@@ -20,13 +25,17 @@ const PASOS = {
   salidas: ["salidas_diseno", "codigo_version, fecha, estado"],
   revisiones: ["revisiones_diseno", "fecha, hallazgos, acciones, cierre"],
   riesgos: ["riesgos_diseno", "peligro, severidad, probabilidad, control"],
+  // Desde la 3b la verificación va ligada a su requisito por id (requisito_id; si el requisito
+  // se eliminó, cuenta como sin ligar) y la transferencia lleva el área de la lista (area).
   verificaciones: [
     "verificaciones",
-    "requisito_verificado, metodo, criterio, resultado, evidencia",
+    `(SELECT r.id FROM requisitos_entrada r
+       WHERE r.id = verificaciones.requisito_id AND r.deleted_at IS NULL) AS requisito_id,
+     requisito_verificado, metodo, criterio, resultado, evidencia`,
   ],
   validaciones: ["validaciones", "metodo, condicion_prueba, resultado"],
   cambios: ["cambios_diseno", "estado"],
-  transferencias: ["transferencias", "area_receptora, fecha, cumple"],
+  transferencias: ["transferencias", "area, area_receptora, fecha, cumple"],
 };
 
 async function listarPasos(pool, ids) {
@@ -62,30 +71,30 @@ async function buscarPorCodigo(pool, codigo) {
   return filas[0] || null;
 }
 
-async function buscarPorNumeroSerie(pool, numeroSerie, excluirId = null) {
-  const params = [numeroSerie];
-  let sql =
-    "SELECT id, proyecto_id FROM expedientes_diseno WHERE numero_serie = ? AND deleted_at IS NULL";
-  if (excluirId) {
-    sql += " AND id != ?";
-    params.push(excluirId);
-  }
-  const [filas] = await pool.query(sql, params);
-  return filas[0] || null;
+// Expedientes vigentes con modelo, para no repetir un modelo (Fase 3a). Se comparan en
+// memoria con claveModelo (dominio/modelosProyecto.js): son decenas.
+async function listarModelos(pool, excluirId = null) {
+  const [filas] = await pool.query(
+    `SELECT id, codigo_expediente, modelo, estado_liberacion FROM expedientes_diseno
+     WHERE deleted_at IS NULL AND modelo IS NOT NULL AND modelo <> '' AND id <> ?`,
+    [excluirId || 0]
+  );
+  return filas;
 }
 
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO expedientes_diseno
-      (codigo_expediente, proyecto_id, producto_nombre, modelo, numero_serie,
+      (codigo_expediente, proyecto_id, producto_nombre, modelo, capacidad_nominal, tecnologia,
        responsable_diseno_id, estado_liberacion, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.codigo_expediente,
       datos.proyecto_id,
       datos.producto_nombre,
       datos.modelo || null,
-      datos.numero_serie || null,
+      datos.capacidad_nominal || null,
+      datos.tecnologia || null,
       datos.responsable_diseno_id,
       datos.estado_liberacion,
       datos.created_by,
@@ -114,7 +123,6 @@ async function listar(pool, { limite, offset, q, estado }) {
       "e.codigo_expediente",
       "e.producto_nombre",
       "e.modelo",
-      "e.numero_serie",
       "p.codigo_pry",
       "p.nombre_proyecto",
       "c.nombre_razon_social",
@@ -145,9 +153,27 @@ async function actualizar(pool, id, datos) {
   await pool.query(`UPDATE expedientes_diseno SET ${asignaciones} WHERE id = ?`, [...valores, id]);
 }
 
-async function actualizarEstado(pool, id, estado) {
-  await pool.query("UPDATE expedientes_diseno SET estado_liberacion = ? WHERE id = ?", [
-    estado,
+// restricciones: las de una liberación con restricciones (Fase 3b); NULL en otro estado.
+async function actualizarEstado(pool, id, estado, restricciones = null) {
+  await pool.query(
+    "UPDATE expedientes_diseno SET estado_liberacion = ?, restricciones_liberacion = ? WHERE id = ?",
+    [estado, restricciones, id]
+  );
+}
+
+// Bloquea el expediente hasta el fin de la transacción: dos cambios aprobados a la vez no
+// dejan la misma versión (Fase 3b).
+async function bloquear(conexion, id) {
+  const [filas] = await conexion.query(
+    "SELECT id, version_diseno FROM expedientes_diseno WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return filas[0] || null;
+}
+
+async function fijarVersion(conexion, id, version) {
+  await conexion.query("UPDATE expedientes_diseno SET version_diseno = ? WHERE id = ?", [
+    version,
     id,
   ]);
 }
@@ -159,7 +185,7 @@ async function softDelete(pool, id) {
 module.exports = {
   contarPorAnio,
   buscarPorCodigo,
-  buscarPorNumeroSerie,
+  listarModelos,
   crear,
   obtenerPorId,
   listar,
@@ -167,5 +193,7 @@ module.exports = {
   listarPasos,
   actualizar,
   actualizarEstado,
+  bloquear,
+  fijarVersion,
   softDelete,
 };

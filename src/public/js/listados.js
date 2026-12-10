@@ -27,7 +27,9 @@
    *  - api: ruta del API, p. ej. "/proyectos"; campo: clave del arreglo en la respuesta.
    *  - titulo: para los textos accesibles ("Buscar proyectos").
    *  - buscar: texto de ayuda del buscador.
-   *  - estados: [{ valor, texto }] para el filtro (opcional).
+   *  - estados: [{ valor, texto }] para el filtro (opcional). Por defecto va en
+   *    ?estado; filtroEstado: { parametro, etiqueta, todos } lo cambia (p. ej. ?tipo).
+   *  - extra: parámetros fijos que siempre se envían (p. ej. { proyecto_id: 5 }).
    *  - filtro: { parametro, texto }: botón de sí/no que agrega ?parametro=1 (opcional).
    *  - vacio: mensaje cuando aún no hay registros.
    *  - pintar(filas, recargar): devuelve el nodo con la tabla.
@@ -44,6 +46,15 @@
       pagina: 1,
     };
     estadoListados[opciones.clave] = estado;
+    // "?q=" en el enlace (p. ej. "Ir a Por recibir" de una actividad, con el código del
+    // proyecto): búsqueda inicial. Solo en las listas que ocupan la pantalla.
+    if (!opciones.contenedor) {
+      const q = new URLSearchParams(window.location.hash.split("?")[1] || "").get("q");
+      if (q !== null) {
+        estado.q = q;
+        estado.pagina = 1;
+      }
+    }
 
     const barra = crear("div", { className: "controles-listado" });
     const buscador = crear("input", {
@@ -59,8 +70,11 @@
     let selectorEstado = null;
     if (opciones.estados) {
       selectorEstado = crear("select");
-      selectorEstado.setAttribute("aria-label", "Filtrar por estado");
-      selectorEstado.append(crear("option", { value: "", textContent: "Todos los estados" }));
+      const filtroEstado = opciones.filtroEstado || {};
+      selectorEstado.setAttribute("aria-label", filtroEstado.etiqueta || "Filtrar por estado");
+      selectorEstado.append(
+        crear("option", { value: "", textContent: filtroEstado.todos || "Todos los estados" })
+      );
       opciones.estados.forEach((e) =>
         selectorEstado.append(crear("option", { value: e.valor, textContent: e.texto }))
       );
@@ -97,7 +111,12 @@
         tamanoPagina: String(TAMANO_PAGINA),
       });
       if (estado.q) parametros.set("q", estado.q);
-      if (estado.estado) parametros.set("estado", estado.estado);
+      if (estado.estado) {
+        parametros.set(opciones.filtroEstado?.parametro || "estado", estado.estado);
+      }
+      Object.entries(opciones.extra || {}).forEach(([clave, valor]) => {
+        if (valor !== undefined && valor !== null && valor !== "") parametros.set(clave, valor);
+      });
       if (estado.filtro) parametros.set(opciones.filtro.parametro, "1");
       resultados.setAttribute("aria-busy", "true");
 

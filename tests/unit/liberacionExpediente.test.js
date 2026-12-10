@@ -8,7 +8,6 @@ const expediente = {
   id: 1,
   estado_liberacion: "pendiente",
   modelo: "PSA-250",
-  numero_serie: "SN-1",
 };
 const vacias = () => ({
   requisitos: [],
@@ -66,7 +65,8 @@ const completas = () => ({
     {
       id: 50,
       expediente_id: 1,
-      requisito_verificado: "presion de salida",
+      requisito_id: 10,
+      requisito_verificado: "Presión de salida",
       metodo: "ensayo",
       criterio: "60 psi",
       resultado: "Conforme",
@@ -87,7 +87,7 @@ const completas = () => ({
     {
       id: 70,
       expediente_id: 1,
-      area_receptora: "Producción",
+      area: "produccion",
       fecha: "2026-11-03",
       cumple: "si",
     },
@@ -96,8 +96,9 @@ const completas = () => ({
 const faltante = (r, paso, campo) => r.faltantes.find((f) => f.paso === paso && f.campo === campo);
 
 describe("evaluarExpediente (qué falta para liberar)", () => {
-  test("un expediente sin nada: falta cada punto y los datos del equipo", () => {
-    const r = evaluarExpediente({ ...expediente, modelo: null, numero_serie: " " }, vacias());
+  // Fase 3a: el expediente es del modelo; el serial va en el registro de equipos.
+  test("un expediente sin nada: falta cada punto y el modelo", () => {
+    const r = evaluarExpediente({ ...expediente, modelo: " " }, vacias());
     expect(r.pasos_listos).toBe(1); // sin cambios por decidir ya cuenta como listo
     expect(r.pasos_total).toBe(9);
     expect(r.faltan).toEqual([
@@ -108,9 +109,10 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       "Verificaciones",
       "Validación conforme",
       "Transferencia a producción",
-      "Modelo y Número de serie",
+      "Modelo",
     ]);
-    expect(r.faltantes).toHaveLength(9);
+    expect(r.faltantes).toHaveLength(8);
+    expect(r.faltantes.some((f) => f.campo === "numero_serie")).toBe(false);
     r.faltantes.forEach((f) => {
       expect(f.efecto).not.toBe("");
       expect(f.afecta.length).toBeGreaterThan(0);
@@ -132,7 +134,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     ["riesgos", ["severidad", "probabilidad", "control"]],
     ["verificaciones", ["metodo", "criterio", "evidencia"]],
     ["validaciones", ["metodo", "condicion_prueba"]],
-    ["transferencias", ["area_receptora", "fecha", "cumple"]],
+    ["transferencias", ["area", "fecha", "cumple"]],
   ])("%s: cada dato vacío falta y señala su registro", (paso, campos) => {
     campos.forEach((campo) => {
       const listas = completas();
@@ -188,6 +190,25 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     expect(r.cambios_pendientes).toBe(1);
   });
 
+  // Fase 3b: la verificación cuenta para el requisito por su id, no por el nombre.
+  test("una verificación por revisar (sin requisito) falta y no verifica ningún requisito", () => {
+    const listas = completas();
+    listas.verificaciones[0].requisito_id = null;
+    const r = evaluarExpediente(expediente, listas);
+    expect(faltante(r, "verificaciones", "requisito_id").registros).toEqual([50]);
+    expect(r.pasos.find((p) => p.clave === "verificaciones").ok).toBe(false);
+  });
+
+  test("el mismo nombre no basta: cuenta el requisito elegido", () => {
+    const listas = completas();
+    listas.requisitos.push({ ...listas.requisitos[0], id: 11, requisito: "Caudal" });
+    listas.verificaciones[0].requisito_id = 11;
+    const r = evaluarExpediente(expediente, listas);
+    const paso = r.pasos.find((p) => p.clave === "verificaciones");
+    expect(paso.ok).toBe(false);
+    expect(paso.texto).toBe("1 de 2 requisitos verificados conformes");
+  });
+
   test("'Cumple: No' es un dato completo", () => {
     const listas = completas();
     listas.requisitos[0].cumple = "no";
@@ -212,13 +233,14 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
 
 test("resumirFaltantes cuenta los datos de cada paso", () => {
   const r = evaluarExpediente({ ...expediente, modelo: "" }, { ...completas(), riesgos: [] });
-  expect(resumirFaltantes(r.faltantes)).toBe("Riesgos de diseño (1), Datos del equipo (1)");
+  expect(resumirFaltantes(r.faltantes)).toBe("Riesgos de diseño (1), Datos del modelo (1)");
 });
 
 test("los efectos al completar traen paso, campo y texto", () => {
   const de = (paso, campo) =>
     EFECTOS_AL_COMPLETAR.find((e) => e.paso === paso && e.campo === campo)?.texto;
-  expect(de("equipo", "numero_serie")).toContain("registro");
+  expect(de("equipo", "modelo")).toContain("sin rediseñarlo");
+  expect(de("equipo", "numero_serie")).toBeUndefined();
   expect(de("requisitos", "criterio_aceptacion")).toContain("verificación");
   expect(de("validaciones", "metodo")).toBeUndefined(); // no pasa nada automático
 });

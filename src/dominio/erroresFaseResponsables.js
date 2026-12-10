@@ -16,7 +16,17 @@ class ErrorResponsableEtapaInvalido extends Error {
   }
 }
 
+// Fase 5: la fase actual de un proyecto activo siempre tiene quién responda.
+class ErrorUltimoResponsableEtapa extends Error {
+  constructor() {
+    super(
+      "Es el único responsable de la etapa en la que está el proyecto. Asigna otro antes de quitarlo."
+    );
+  }
+}
+
 module.exports = {
+  ErrorUltimoResponsableEtapa,
   ErrorResponsableYaAsignado,
   ErrorResponsableEtapaNoEncontrado,
   ErrorResponsableEtapaInvalido,

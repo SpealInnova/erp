@@ -10,6 +10,7 @@ function crearExpedientesDisenoRutas(pool) {
 
   router.post("/", envolverAsync(controlador.crear));
   router.get("/", envolverAsync(controlador.listar));
+  router.get("/catalogos", envolverAsync(controlador.catalogos));
   router.get("/:id", envolverAsync(controlador.obtener));
   router.put("/:id", envolverAsync(controlador.actualizar));
   router.patch("/:id/estado", envolverAsync(controlador.cambiarEstado));

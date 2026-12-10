@@ -32,26 +32,24 @@ async function preparar(page, etiqueta) {
     responsable_id: usuario.id,
     nombre_proyecto: `E2E Expedientes Proyecto ${sufijo}`,
   });
+  // El expediente es de un modelo (Fase 3a): el modelo se pide al crear y no se repite.
   let n = 0;
-  const nuevoExpediente = async () =>
-    (
+  const nuevoExpediente = async () => {
+    n += 1;
+    return (
       await crear("/expedientes-diseno", {
         proyecto_id: proyecto.id,
-        producto_nombre: `Planta E2E ${sufijo}-${++n}`,
+        producto_nombre: `Planta E2E ${sufijo}-${n}`,
+        modelo: `PSA-E2E-${sufijo}-${n}`,
         responsable_diseno_id: usuario.id,
       })
     ).expediente;
+  };
 
-  // Un registro completo y conforme en cada paso, y los datos del equipo.
+  // Un registro completo y conforme en cada paso.
   async function completarPorApi(expediente) {
     const base = `/expedientes-diseno/${expediente.id}`;
-    await enviar(
-      "put",
-      base,
-      { modelo: "PSA-E2E", numero_serie: `SN-E2E-${sufijo}-${expediente.id}` },
-      200
-    );
-    await crear(`${base}/requisitos-entrada`, {
+    const { requisito } = await crear(`${base}/requisitos-entrada`, {
       requisito: "Caudal 5 L/s",
       fuente: "cliente",
       criterio_aceptacion: "≥ 5 L/s",
@@ -80,7 +78,7 @@ async function preparar(page, etiqueta) {
       responsable_id: usuario.id,
     });
     await crear(`${base}/verificaciones`, {
-      requisito_verificado: "Caudal 5 L/s",
+      requisito_id: requisito.id,
       metodo: "ensayo",
       criterio: "≥ 5 L/s",
       resultado: "conforme",
@@ -94,7 +92,8 @@ async function preparar(page, etiqueta) {
     });
     await crear(`${base}/transferencias`, {
       elemento_transferido: "Planos",
-      area_receptora: "Producción",
+      area: "produccion",
+      metodo: "entrega_controlada",
       responsable_id: usuario.id,
       fecha: "2026-11-03",
       cumple: "si",
@@ -107,20 +106,23 @@ async function preparar(page, etiqueta) {
   return { errores, sufijo, usuario, nuevoExpediente, completarPorApi, fila, desplegar };
 }
 
-test("fila y panel: qué falta, qué cambia al completarlo y a quién; el serial lleva al equipo", async ({
+test("fila y panel: qué falta, qué cambia al completarlo y a quién; dónde se usa el modelo", async ({
   page,
 }) => {
-  const { errores, sufijo, usuario, nuevoExpediente, completarPorApi, fila, desplegar } =
-    await preparar(page, "A");
+  const { errores, usuario, nuevoExpediente, completarPorApi, fila, desplegar } = await preparar(
+    page,
+    "A"
+  );
   const vacio = await nuevoExpediente();
   const listo = await nuevoExpediente();
   await completarPorApi(listo);
 
   await page.goto("/inicio#/expedientes-diseno");
   const suFila = fila(vacio.codigo_expediente);
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 9 datos");
-  await expect(suFila.locator(".pcard-flujo")).toContainText("1 de 9");
-  await expect(suFila.locator(".pcard-equipo")).toContainText("Sin serial");
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 7 datos");
+  await expect(suFila.locator(".pcard-flujo")).toContainText("2 de 9");
+  await expect(suFila.locator(".pcard-equipo")).toContainText("0 equipos");
+  await expect(suFila.locator(".pcard-equipo")).toContainText("en 1 proyecto");
   const filaLista = fila(listo.codigo_expediente);
   await expect(filaLista.locator(".pcard-estado")).toContainText("Listo para liberar");
   await expect(filaLista.locator(".pcard-flujo")).toContainText("9 de 9");
@@ -143,33 +145,16 @@ test("fila y panel: qué falta, qué cambia al completarlo y a quién; el serial
   const requisitos = faltan.getByRole("row", { name: /^Registrar los requisitos de entrada/ });
   await expect(requisitos).toContainText("Cada requisito aparece en la lista de Verificaciones");
   await expect(requisitos).toContainText(`Responsable de diseño (${usuario.nombre})`);
-  const serial = faltan.getByRole("row", { name: /^Número de serie/ });
-  await expect(serial).toBeHidden(); // su grupo está plegado
-  await faltan.locator("summary", { hasText: "Datos del equipo" }).click();
-  await expect(serial).toContainText("no admite reportes de servicio");
-  await expect(serial).toContainText("el equipo entra al registro");
-  await expect(panel.locator(".campo-efecto", { hasText: "entra al registro" })).toBeVisible();
-
-  // "Completar" lleva al campo; al guardar el serial, el equipo queda registrado
-  await serial.getByRole("button", { name: "Completar Número de serie" }).click();
-  await expect(panel.locator("#numero_serie")).toBeFocused();
-  const sn = `SN-E2E-${sufijo}`;
-  await panel.locator("#numero_serie").fill(sn);
-  await panel.locator("#modelo").fill("PSA-E2E");
-  await panel.getByRole("button", { name: "Guardar cambios" }).click();
-  await expect(panel.locator(".alerta.ok")).toContainText("Cambios guardados");
-  await expect(suFila.locator(".pcard-equipo")).toContainText(sn);
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 7 datos");
-  await expect(faltan).not.toContainText("Datos del equipo");
+  // El modelo se pide al crear: "Datos del modelo" ya está, sin serial en el expediente.
+  await expect(faltan).not.toContainText("Datos del modelo");
+  await expect(panel.locator("#numero_serie")).toHaveCount(0);
+  await expect(panel).toContainText("Usado en 1 proyecto");
+  await expect(panel).toContainText("Equipos fabricados: 0");
 
   // un dato que ya está no se deja vacío
   await panel.locator("#modelo").fill("");
   await panel.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(panel.locator(".alerta.error")).toContainText("No se puede dejar vacío");
-
-  await panel.getByRole("link", { name: `Equipo ${sn}` }).click();
-  await expect(page).toHaveURL(/#\/equipos\/\d+$/);
-  await expect(page.locator("#contenido")).toContainText(sn);
   expect(errores).toEqual([]);
 });
 
@@ -192,7 +177,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   await desplegar(codigo).click();
   await liberar("aprobado");
   await expect(panel.locator(".alerta.error")).toContainText("No se puede aprobar el expediente");
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 9 datos");
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 7 datos");
 
   await completarPorApi(expediente);
   await page.reload();

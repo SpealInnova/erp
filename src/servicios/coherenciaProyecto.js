@@ -36,7 +36,7 @@ async function exigirClienteDelProyecto(pool, proyecto, clienteId) {
   );
 }
 
-// equipo: fila de expedientes_diseno (al menos id y proyecto_id).
+// equipo: fila del registro de equipos (al menos proyecto_id).
 async function exigirEquipoDelProyecto(pool, equipo, numeroSerie, proyecto) {
   if (Number(equipo.proyecto_id) === Number(proyecto.id)) return;
   const codigo = await codigoDeProyecto(pool, equipo.proyecto_id);

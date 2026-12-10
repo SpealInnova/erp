@@ -14,16 +14,21 @@ const TRANSICIONES_PERMITIDAS = {
   [ESTADOS.CERRADA]: [],
 };
 
-function puedeTransicionar(estadoActual, estadoDestino) {
+// Una requisición desde almacén no se cotiza ni se compra: se entrega y se
+// cierra (Fase 2b; se cierra sola al entregar todo).
+function puedeTransicionar(estadoActual, estadoDestino, { procedencia } = {}) {
   const permitidos = TRANSICIONES_PERMITIDAS[estadoActual];
   if (!permitidos) {
     throw new Error(`Estado actual desconocido: ${estadoActual}`);
   }
+  if (estadoActual === ESTADOS.SOLICITADA && estadoDestino === ESTADOS.CERRADA) {
+    return procedencia === "almacen";
+  }
   return permitidos.includes(estadoDestino);
 }
 
-function transicionar(estadoActual, estadoDestino) {
-  if (!puedeTransicionar(estadoActual, estadoDestino)) {
+function transicionar(estadoActual, estadoDestino, contexto = {}) {
+  if (!puedeTransicionar(estadoActual, estadoDestino, contexto)) {
     throw new ErrorTransicionInvalida(estadoActual, estadoDestino);
   }
   return estadoDestino;

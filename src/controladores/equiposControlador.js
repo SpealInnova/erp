@@ -37,7 +37,7 @@ function crearEquiposControlador(pool) {
 
   async function actualizar(req, res) {
     const datos = actualizarEquipoSchema.parse(req.body);
-    const equipo = await equiposServicio.actualizarEquipoHistorico(
+    const equipo = await equiposServicio.actualizarEquipo(
       pool,
       Number(req.params.id),
       datos,

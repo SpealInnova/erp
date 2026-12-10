@@ -46,7 +46,10 @@ function columnasDocumentosProyecto(docs) {
       enlace: (e) => `#/expedientes-diseno/${e.id}`,
       codigo: (e) => e.codigo_expediente,
       pill: (e) => pillDe(textoEstadoExpediente(e.estado_liberacion), tipoPillExpediente(e.estado_liberacion)),
-      lineas: (e) => [e.producto_nombre, e.numero_serie ? `Serie ${e.numero_serie}` : "Sin número de serie"],
+      lineas: (e) => [
+        e.producto_nombre,
+        `${e.modelo || "Sin modelo"} · ${e.cantidad} equipo${e.cantidad === 1 ? "" : "s"}${e.propio ? "" : " · reutilizado"}`,
+      ],
     },
     {
       titulo: "Requisiciones",
@@ -134,7 +137,8 @@ async function renderSeccionDocumentosProyecto(proyectoId, opciones = {}) {
 
   const cifras = [
     ["Cotizado", docs.resumen.valor_cotizado === null ? "—" : formatearCop(docs.resumen.valor_cotizado)],
-    ["Comprometido en OC", formatearCop(docs.resumen.comprometido_oc)],
+    // OC aprobadas y pagadas, antes de IVA (Fase 2b).
+    ["Comprometido en OC aprobadas", formatearCop(docs.resumen.comprometido_oc)],
     ["Pagado", formatearCop(docs.resumen.pagado_oc)],
   ];
   cifras.forEach(([etiqueta, valor]) => {
@@ -296,9 +300,11 @@ const ETIQUETAS_INSTANTANEA = {
   unidad: "Unidad", valor_unitario: "Valor unitario", precio_unitario: "Precio unitario",
   descuento_porcentaje: "Descuento %", iva_porcentaje: "IVA %", cumple: "Cumple", marca: "Marca",
   modelo: "Modelo", numero_serie: "Número de serie",
+  codigo: "Código", descuento_pct: "Descuento %", iva_pct: "IVA %", neto_unitario: "Neto unitario",
+  subtotal: "Subtotal", total: "Total", recibido: "Recibido",
 };
 // Campos técnicos que no aportan a la vista previa.
-const OCULTOS_INSTANTANEA = /^(id|version|created_at|updated_at|deleted_at|created_by|updated_by|drive_folder_id|.*_id|aprobado_en)$/;
+const OCULTOS_INSTANTANEA = /^(id|version|created_at|updated_at|deleted_at|created_by|updated_by|drive_folder_id|.*_id|aprobado_en|no_inventariable|tipo_item)$/;
 
 function valorLegible(valor) {
   if (valor === null || valor === undefined || valor === "") return "—";
@@ -315,7 +321,11 @@ function renderInstantanea(instantanea) {
   vista.className = "vista-version";
   const campos = document.createElement("dl");
   Object.entries(instantanea)
-    .filter(([clave, valor]) => !OCULTOS_INSTANTANEA.test(clave) && !Array.isArray(valor))
+    // Sin listas ni objetos (los totales y la recepción de la OC son calculados).
+    .filter(
+      ([clave, valor]) =>
+        !OCULTOS_INSTANTANEA.test(clave) && (valor === null || typeof valor !== "object")
+    )
     .forEach(([clave, valor]) => {
       const dt = document.createElement("dt");
       dt.textContent = ETIQUETAS_INSTANTANEA[clave] || clave.replace(/_/g, " ");

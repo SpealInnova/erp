@@ -1,8 +1,12 @@
 const bcrypt = require("bcryptjs");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
+const { obtenerCosto } = require("../repositorios/costoProyecto");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio");
+const cotizacionItemsRepositorio = require("../repositorios/cotizacionItemsRepositorio");
+const proyectoCotizaciones = require("./proyectoCotizaciones");
+const { presupuestoDeCotizaciones } = require("../dominio/comercialEntrega");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
@@ -16,7 +20,17 @@ const faseResponsables = require("./proyectoFaseResponsables");
 const transiciones = require("./transiciones");
 const archivosDrive = require("./archivosDrive");
 const { formatearCodigoPry } = require("../dominio/codigoProyecto");
-const { transicionar, ESTADOS, TEXTO_ESTADO } = require("../dominio/estadoProyecto");
+const {
+  transicionar,
+  puedeRetroceder,
+  fasesAnteriores,
+  faseSiguiente,
+  ESTADOS,
+  TEXTO_ESTADO,
+} = require("../dominio/estadoProyecto");
+const { faltantesParaPasar, requisitoDeFase } = require("../dominio/requisitosDeFase");
+const { esSuperusuario } = require("../dominio/permisos");
+const { ErrorSinPermiso } = require("../dominio/erroresPermisos");
 const proyectoActividadesRepositorio = require("../repositorios/proyectoActividadesRepositorio");
 const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
 const {
@@ -27,6 +41,8 @@ const {
   ErrorCodigoPryDuplicado,
   ErrorPasswordInvalida,
   ErrorActividadesPendientes,
+  ErrorFaseSinDocumento,
+  ErrorRetrocesoSinMotivo,
 } = require("../dominio/erroresProyectos");
 
 const TABLA = "proyectos";
@@ -66,8 +82,20 @@ async function crearProyecto(pool, datos, usuarioId) {
   if (!responsable) {
     throw new ErrorResponsableInvalido();
   }
+  // Con cotización de origen (aceptada, del cliente y sin otro proyecto), el presupuesto sale
+  // de ella, antes de IVA (Fase 4, dominio/comercialEntrega.js).
+  let cotizacion = null;
+  let presupuesto = datos.presupuesto_estimado;
   if (datos.cotizacion_id) {
     await validarCotizacion(pool, datos.cotizacion_id, datos.cliente_id);
+    cotizacion = await proyectoCotizaciones.exigirLigable(pool, datos.cotizacion_id, {
+      id: null,
+      cliente_id: datos.cliente_id,
+      codigo_pry: "proyecto nuevo",
+    });
+    const items = await cotizacionItemsRepositorio.listarPorCotizacion(pool, cotizacion.id);
+    presupuesto = presupuestoDeCotizaciones([{ estado: cotizacion.estado, items }]);
+    proyectoCotizaciones.exigirPresupuestoNoManual(datos.presupuesto_estimado, true, presupuesto);
   }
 
   const id = await insertarConCodigoUnico(
@@ -76,10 +104,12 @@ async function crearProyecto(pool, datos, usuarioId) {
     (codigoPry) =>
       proyectosRepositorio.crear(pool, {
         ...datos,
+        presupuesto_estimado: presupuesto,
         codigo_pry: codigoPry,
         estado: ESTADOS.PROSPECTO,
       })
   );
+  if (cotizacion) await proyectoCotizaciones.fijarProyecto(pool, cotizacion, id, usuarioId);
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -99,6 +129,8 @@ async function crearProyecto(pool, datos, usuarioId) {
     estadoNuevo: proyecto.estado,
     usuarioId,
   });
+  // La primera etapa tiene quién responda: el responsable del proyecto (Fase 5).
+  await faseResponsables.asegurarResponsableDeEtapa(pool, proyecto, proyecto.estado, usuarioId);
 
   return proyecto;
 }
@@ -113,8 +145,14 @@ async function obtenerProyecto(pool, id) {
 
 async function obtenerProyectoConResumen(pool, id) {
   const proyecto = await obtenerProyecto(pool, id);
-  const gastoReal = await proyectosRepositorio.obtenerGastoReal(pool, id);
-  return { ...proyecto, gasto_real: gastoReal };
+  // Costo antes de IVA (Fase 2b): comprometido, pagado, consumido de almacén,
+  // compras directas y costo real (src/repositorios/costoProyecto.js).
+  // presupuesto_automatico (Fase 4): con cotizaciones aceptadas no se edita a mano.
+  return {
+    ...proyecto,
+    ...(await obtenerCosto(pool, id)),
+    presupuesto_automatico: (await proyectoCotizaciones.presupuestoCalculado(pool, id)) !== null,
+  };
 }
 
 // Página de la lista con búsqueda y filtro; devuelve { filas, total }.
@@ -139,8 +177,24 @@ async function actualizarProyecto(pool, id, datos, usuarioId) {
       throw new ErrorResponsableInvalido();
     }
   }
+  let cotizacion = null;
   if (datos.cotizacion_id) {
     await validarCotizacion(pool, datos.cotizacion_id, anterior.cliente_id);
+    cotizacion = await proyectoCotizaciones.exigirLigable(pool, datos.cotizacion_id, anterior);
+  }
+  // Con cotizaciones aceptadas el presupuesto es automático (Fase 4): se recalcula abajo.
+  if (datos.presupuesto_estimado !== undefined) {
+    const automatico =
+      Boolean(cotizacion) || (await proyectoCotizaciones.presupuestoCalculado(pool, id)) !== null;
+    proyectoCotizaciones.exigirPresupuestoNoManual(
+      datos.presupuesto_estimado,
+      automatico,
+      anterior.presupuesto_estimado
+    );
+    if (automatico) {
+      datos = { ...datos };
+      delete datos.presupuesto_estimado;
+    }
   }
   if (datos.codigo_pry && datos.codigo_pry !== anterior.codigo_pry) {
     const existente = await proyectosRepositorio.buscarPorCodigoPry(pool, datos.codigo_pry);
@@ -167,6 +221,14 @@ async function actualizarProyecto(pool, id, datos, usuarioId) {
     datosAnteriores: anterior,
     datosNuevos: actualizado,
   });
+  // Ligar la cotización aceptada completa "Revisar cotización / OC / contrato" y fija el
+  // presupuesto en la suma de las cotizaciones (Fase 4).
+  if (cotizacion) {
+    await proyectoCotizaciones.fijarProyecto(pool, cotizacion, id, usuarioId);
+    await proyectoCotizaciones.recalcularPresupuesto(pool, id, usuarioId);
+    await proyectoActividadesServicio.sincronizarConDocumentos(pool, id, usuarioId);
+    return proyectosRepositorio.obtenerPorId(pool, id);
+  }
 
   return actualizado;
 }
@@ -190,14 +252,53 @@ async function exigirActividadesCompletas(pool, proyecto) {
   );
 }
 
+// Pasar a una fase exige su documento (dominio/requisitosDeFase.js). Solo el de
+// la fase a la que se pasa: los proyectos que ya avanzaron no se bloquean.
+async function exigirDocumentoDeFase(pool, proyecto, destino) {
+  if (!requisitoDeFase(destino)) return;
+  const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(pool, proyecto.id);
+  const faltantes = faltantesParaPasar(destino, hechos, proyecto.id);
+  if (faltantes.length === 0) return;
+  const lista = faltantes.map((f) => f.etiqueta.toLowerCase()).join(", ");
+  throw new ErrorFaseSinDocumento(
+    `No se puede pasar ${proyecto.codigo_pry} a ${TEXTO_ESTADO[destino]}: falta ${lista}.`,
+    faltantes
+  );
+}
+
+// Devolver a una fase anterior: el responsable del proyecto y el Gerente General
+// (o el rol admin), decisión del usuario del 2026-12-03.
+async function puedeDevolver(pool, proyecto, usuarioId) {
+  if (Number(proyecto.responsable_id) === Number(usuarioId)) return true;
+  const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
+  return Boolean(usuario && usuario.activo && esSuperusuario(usuario));
+}
+
+async function exigirDevolucion(pool, proyecto, observacion, usuarioId) {
+  if (!observacion || !observacion.trim()) {
+    throw new ErrorRetrocesoSinMotivo();
+  }
+  if (!(await puedeDevolver(pool, proyecto, usuarioId))) {
+    throw new ErrorSinPermiso(
+      "Devolver el proyecto a una fase anterior solo lo pueden hacer su responsable y el Gerente General."
+    );
+  }
+}
+
 async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observacion) {
   const anterior = await obtenerProyecto(pool, id);
-  transicionar(anterior.estado, estadoDestino);
-  if (estadoDestino === ESTADOS.CANCELADO) {
-    await exigirPermiso(pool, usuarioId, "cancelar_proyecto");
-  }
-  if (estadoDestino === ESTADOS.CERRADO) {
-    await exigirActividadesCompletas(pool, anterior);
+  const devolucion = puedeRetroceder(anterior.estado, estadoDestino);
+  if (devolucion) {
+    await exigirDevolucion(pool, anterior, observacion, usuarioId);
+  } else {
+    transicionar(anterior.estado, estadoDestino);
+    if (estadoDestino === ESTADOS.CANCELADO) {
+      await exigirPermiso(pool, usuarioId, "cancelar_proyecto");
+    }
+    if (estadoDestino === ESTADOS.CERRADO) {
+      await exigirActividadesCompletas(pool, anterior);
+    }
+    await exigirDocumentoDeFase(pool, anterior, estadoDestino);
   }
 
   await proyectosRepositorio.actualizarEstado(pool, id, estadoDestino);
@@ -222,11 +323,17 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
   });
 
   await proyectoActividadesServicio.generarActividadesParaFase(pool, id, estadoDestino, usuarioId);
+  // Las actividades de la fase cuyo documento ya existe quedan completadas.
+  await proyectoActividadesServicio.sincronizarConDocumentos(pool, id, usuarioId);
+  // La etapa a la que entra tiene quién responda (Fase 5): si no, el responsable del proyecto.
+  await faseResponsables.asegurarResponsableDeEtapa(pool, actualizado, estadoDestino, usuarioId);
 
   await notificacionesServicio.notificar(pool, {
     usuarioId: actualizado.responsable_id,
     tipo: "proyecto_cambio_fase",
-    mensaje: `El proyecto ${actualizado.codigo_pry} cambió de fase a "${estadoDestino}".`,
+    mensaje: devolucion
+      ? `El proyecto ${actualizado.codigo_pry} volvió a la fase "${TEXTO_ESTADO[estadoDestino]}": ${observacion.trim()}`
+      : `El proyecto ${actualizado.codigo_pry} cambió de fase a "${estadoDestino}".`,
     enlace: `#/proyectos/${id}`,
     enviarCorreo: true,
   });
@@ -236,6 +343,27 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
   });
 
   return actualizado;
+}
+
+// Lo que la pantalla necesita para cambiar de fase: la siguiente, lo que le
+// falta, las anteriores a las que se puede devolver y si el usuario puede.
+async function obtenerFaseProyecto(pool, id, usuarioId) {
+  const proyecto = await obtenerProyecto(pool, id);
+  const siguiente = faseSiguiente(proyecto.estado);
+  let faltantes = [];
+  if (siguiente && requisitoDeFase(siguiente)) {
+    const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(pool, id);
+    faltantes = faltantesParaPasar(siguiente, hechos, id);
+  }
+  const anteriores = fasesAnteriores(proyecto.estado);
+  const puede = anteriores.length > 0 && (await puedeDevolver(pool, proyecto, usuarioId));
+  return {
+    actual: proyecto.estado,
+    siguiente,
+    faltantes,
+    anteriores: puede ? anteriores : [],
+    puede_retroceder: puede,
+  };
 }
 
 const NOMBRES_DOCUMENTOS = {
@@ -271,6 +399,7 @@ async function eliminarProyecto(pool, id, { password, justificacion }, usuarioId
     throw new ErrorPasswordInvalida();
   }
 
+  await proyectoCotizaciones.liberarCotizaciones(pool, id, usuarioId);
   await proyectosRepositorio.softDelete(pool, id);
 
   await auditoria.registrar(pool, {
@@ -307,5 +436,6 @@ module.exports = {
   listarProyectos,
   actualizarProyecto,
   cambiarEstadoProyecto,
+  obtenerFaseProyecto,
   eliminarProyecto,
 };

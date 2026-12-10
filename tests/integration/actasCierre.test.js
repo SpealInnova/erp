@@ -14,6 +14,7 @@ describirSiHayBD("Acta de Cierre a Satisfacción (integración contra BD real)",
   let usuarioId;
   let clienteId;
   let proyectoId;
+  let actaEntregaId;
   let token;
   const correoUsuario = `acta-cierre-test-${Date.now()}@speal.test`;
   const anioActual = new Date().getFullYear();
@@ -48,6 +49,15 @@ describirSiHayBD("Acta de Cierre a Satisfacción (integración contra BD real)",
     );
     proyectoId = proyecto.insertId;
 
+    // Fase 4: el acta de cierre exige el acta de entrega del proyecto.
+    const [actaEntrega] = await pool.query(
+      `INSERT INTO actas_entrega_equipos
+        (numero_acta, proyecto_id, cliente_id, objeto, entregante_id, receptor_nombre, fecha_elaboracion, created_by)
+       VALUES (?, ?, ?, 'Entrega previa', ?, 'Receptor de prueba', CURDATE(), ?)`,
+      [`AEE-TEST-${sufijoUnico()}`, proyectoId, clienteId, usuarioId, usuarioId]
+    );
+    actaEntregaId = actaEntrega.insertId;
+
     app = crearApp();
   });
 
@@ -60,6 +70,7 @@ describirSiHayBD("Acta de Cierre a Satisfacción (integración contra BD real)",
     await pool.query("DELETE FROM actas_cierre_satisfaccion WHERE responsable_entrega_id = ?", [
       usuarioId,
     ]);
+    await pool.query("DELETE FROM actas_entrega_equipos WHERE id = ?", [actaEntregaId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
     await pool.query("DELETE FROM usuarios WHERE id = ?", [usuarioId]);
@@ -85,6 +96,22 @@ describirSiHayBD("Acta de Cierre a Satisfacción (integración contra BD real)",
     expect(respuesta.status).toBe(400);
   });
 
+  test("rechaza crear sin acta de entrega", async () => {
+    const respuesta = await request(app)
+      .post("/actas-cierre-satisfaccion")
+      .set(autorizacion())
+      .send({
+        proyecto_id: proyectoId,
+        cliente_id: clienteId,
+        tipo_entrega: "venta",
+        tipo_documento_referencia: "orden_compra",
+        objeto: "Equipo HidroSpeal 500L",
+        receptor_cliente_nombre: "Juan Pérez",
+        items: [{ elemento: "Equipo HidroSpeal 500L", cantidad: 1, cumple: "si" }],
+      });
+    expect(respuesta.status).toBe(400);
+  });
+
   test("crea un acta con items y le asigna un numero_acta con el formato correcto", async () => {
     const respuesta = await request(app)
       .post("/actas-cierre-satisfaccion")
@@ -92,6 +119,7 @@ describirSiHayBD("Acta de Cierre a Satisfacción (integración contra BD real)",
       .send({
         proyecto_id: proyectoId,
         cliente_id: clienteId,
+        acta_entrega_id: actaEntregaId,
         tipo_entrega: "venta",
         tipo_documento_referencia: "orden_compra",
         numero_documento_referencia: "OC-2026-123",
@@ -144,22 +172,6 @@ describirSiHayBD("Acta de Cierre a Satisfacción (integración contra BD real)",
   });
 
   describe("enganche con acta de entrega de equipos", () => {
-    let actaEntregaId;
-
-    beforeAll(async () => {
-      const [actaEntrega] = await pool.query(
-        `INSERT INTO actas_entrega_equipos
-          (numero_acta, proyecto_id, cliente_id, objeto, entregante_id, receptor_nombre, fecha_elaboracion, created_by)
-         VALUES (?, ?, ?, 'Entrega previa', ?, 'Receptor de prueba', CURDATE(), ?)`,
-        [`AEE-TEST-${sufijoUnico()}`, proyectoId, clienteId, usuarioId, usuarioId]
-      );
-      actaEntregaId = actaEntrega.insertId;
-    });
-
-    afterAll(async () => {
-      await pool.query("DELETE FROM actas_entrega_equipos WHERE id = ?", [actaEntregaId]);
-    });
-
     test("rechaza un acta_entrega_id que no existe", async () => {
       const respuesta = await request(app)
         .post("/actas-cierre-satisfaccion")

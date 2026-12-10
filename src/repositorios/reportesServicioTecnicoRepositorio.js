@@ -20,9 +20,9 @@ async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO reportes_servicio_tecnico
       (numero_reporte, equipo_numero_serie, cliente_id, proyecto_id, tipo_servicio, en_garantia,
-       tecnico_responsable_id, motivo, hallazgos, recomendaciones, fecha_servicio, hora_inicio,
-       hora_fin, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       tecnico_responsable_id, motivo, hallazgos, recomendaciones, afecta_diseno, fecha_servicio,
+       hora_inicio, hora_fin, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.numero_reporte,
       datos.equipo_numero_serie,
@@ -34,6 +34,7 @@ async function crear(pool, datos) {
       datos.motivo || null,
       datos.hallazgos || null,
       datos.recomendaciones || null,
+      datos.afecta_diseno === undefined ? null : Number(Boolean(datos.afecta_diseno)),
       datos.fecha_servicio || null,
       datos.hora_inicio || null,
       datos.hora_fin || null,
@@ -80,7 +81,7 @@ async function actualizar(pool, id, datos) {
   }
   const asignaciones = campos.map((campo) => `${campo} = ?`).join(", ");
   const valores = campos.map((campo) =>
-    campo === "en_garantia" ? (datos[campo] ? 1 : 0) : datos[campo]
+    ["en_garantia", "afecta_diseno"].includes(campo) ? (datos[campo] ? 1 : 0) : datos[campo]
   );
   await pool.query(`UPDATE reportes_servicio_tecnico SET ${asignaciones} WHERE id = ?`, [
     ...valores,

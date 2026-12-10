@@ -7,6 +7,7 @@ const { CLAVES } = require("../../src/dominio/permisos");
 const { sufijoUnico } = require("../helpers/unico");
 const { borrarSecciones, completarExpediente } = require("../helpers/expediente");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
+const { documentosHasta, borrarDocumentos } = require("../helpers/fase");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -62,16 +63,13 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
     }
 
     ids.cliente = (
-      await q(
-        `INSERT INTO clientes SET ?`,
-        {
-          nombre_razon_social: `Cliente Permisos ${sufijo}`,
-          tipo_identificacion: "NIT",
-          numero_identificacion: `PER-${sufijo}`,
-          created_by: u.gerente,
-          ...DATOS_CLIENTE,
-        }
-      )
+      await q(`INSERT INTO clientes SET ?`, {
+        nombre_razon_social: `Cliente Permisos ${sufijo}`,
+        tipo_identificacion: "NIT",
+        numero_identificacion: `PER-${sufijo}`,
+        created_by: u.gerente,
+        ...DATOS_CLIENTE,
+      })
     ).insertId;
     const proyecto = async (codigo) =>
       (
@@ -149,6 +147,7 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       [ids.proyecto]
     );
     if (ids.expedienteCompleto) await borrarSecciones(pool, ids.expedienteCompleto);
+    await borrarDocumentos(pool, ids.docs);
     await q("DELETE FROM expedientes_diseno WHERE proyecto_id = ?", [ids.proyecto]);
     await q(
       "DELETE FROM cotizacion_items WHERE cotizacion_id IN (SELECT id FROM cotizaciones WHERE cliente_id = ?)",
@@ -156,6 +155,10 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
     );
     await q("DELETE FROM cotizaciones WHERE cliente_id = ?", [ids.cliente]);
     await q("DELETE FROM proyecto_actividades WHERE proyecto_id IN (?, ?)", [
+      ids.proyecto,
+      ids.proyectoSinDocs,
+    ]);
+    await q("DELETE FROM proyecto_fase_responsables WHERE proyecto_id IN (?, ?)", [
       ids.proyecto,
       ids.proyectoSinDocs,
     ]);
@@ -366,6 +369,8 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
         (await patch("tecnico", `/proyectos/${ids.proyecto}/estado`, { estado: "cancelado" }))
           .status
       ).toBe(403);
+      // Pasar a Diseño exige la cotización aceptada (requisitosDeFase.js).
+      ids.docs = await documentosHasta(pool, ids.proyecto, "diseno");
       expect(
         (await patch("tecnico", `/proyectos/${ids.proyecto}/estado`, { estado: "diseno" })).status
       ).toBe(200);

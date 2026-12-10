@@ -150,6 +150,14 @@ const PASOS = [
       afecta: [CALIDAD, CLIENTE],
     },
     datos: [
+      // Fase 3b: la verificación se liga al requisito por su id. Las anteriores cuyo nombre no
+      // coincidió con ningún requisito quedan "por revisar" hasta elegirlo.
+      {
+        campo: "requisito_id",
+        etiqueta: "Requisito por revisar",
+        efecto: "La verificación no cuenta para ningún requisito hasta elegirlo de la lista.",
+        afecta: [CALIDAD, CLIENTE],
+      },
       { campo: "metodo", etiqueta: "Método", efecto: DEMOSTRAR, afecta: [CALIDAD, CLIENTE] },
       { campo: "criterio", etiqueta: "Criterio", efecto: DEMOSTRAR, afecta: [CALIDAD, CLIENTE] },
       { campo: "evidencia", etiqueta: "Evidencia", efecto: DEMOSTRAR, afecta: [CALIDAD, CLIENTE] },
@@ -196,8 +204,10 @@ const PASOS = [
       afecta: [PRODUCCION, COMPRAS, CALIDAD],
     },
     datos: [
+      // Fase 3b: el área sale de la lista (area). Una anterior con otro texto
+      // (area_receptora) queda "por revisar" hasta elegirla.
       {
-        campo: "area_receptora",
+        campo: "area",
         etiqueta: "Área receptora",
         efecto: ENTREGAR,
         afecta: [PRODUCCION, COMPRAS, CALIDAD],
@@ -218,26 +228,20 @@ const PASOS = [
   },
 ];
 
-// Datos del encabezado (paso "equipo").
+// Datos del encabezado (paso "equipo", que se llama "Datos del modelo"). Desde la Fase 3a el
+// expediente es de un modelo: los seriales viven en el registro de equipos de cada proyecto.
 const EQUIPO = {
   clave: "equipo",
-  titulo: "Datos del equipo",
+  titulo: "Datos del modelo",
   datos: [
     {
       campo: "modelo",
       etiqueta: "Modelo",
-      efecto: "El registro de equipos queda sin el modelo.",
-      alCompletar: "Con número de serie, se copia al registro de equipos.",
-      afecta: [SERVICIO],
-    },
-    {
-      campo: "numero_serie",
-      etiqueta: "Número de serie",
       efecto:
-        "El equipo no está en el registro: no admite reportes de servicio ni se enlaza en el acta de entrega.",
+        "El modelo no se puede agregar a otros proyectos y sus equipos quedan sin modelo en el registro.",
       alCompletar:
-        "Al guardarlo, el equipo entra al registro con su cliente y su proyecto. Con reportes de servicio ya no se puede cambiar.",
-      afecta: [SERVICIO, "Entregas", "Proyectos"],
+        "Los proyectos usan el expediente de este modelo sin rediseñarlo, y sus equipos se registran con él.",
+      afecta: [SERVICIO, "Proyectos"],
     },
   ],
 };
@@ -294,14 +298,14 @@ const PUNTOS = {
     texto: r.length ? `Riesgos evaluados (${r.length})` : "Evaluar los riesgos",
     corto: "Evaluar riesgos",
   }),
+  // Fase 3b: la verificación cuenta para el requisito al que está ligada (requisito_id), no
+  // por el nombre.
   verificaciones: ({ requisitos: r, verificaciones: v }) => {
+    const mismo = (a, b) => a !== null && a !== undefined && Number(a) === Number(b);
     const sinVerificar = r.filter(
-      (req) =>
-        !v.some(
-          (x) => normal(x.requisito_verificado) === normal(req.requisito) && esConforme(x.resultado)
-        )
+      (req) => !v.some((x) => mismo(x.requisito_id, req.id) && esConforme(x.resultado))
     );
-    const pendientes = new Set(sinVerificar.map((req) => normal(req.requisito)));
+    const pendientes = sinVerificar.map((req) => req.id);
     const verificados = r.length - sinVerificar.length;
     return {
       ok: r.length > 0 && sinVerificar.length === 0,
@@ -309,7 +313,7 @@ const PUNTOS = {
         ? `${verificados} de ${r.length} requisitos verificados conformes`
         : "Verificar cada requisito",
       corto: r.length ? `Verificaciones (${verificados}/${r.length})` : "Verificaciones",
-      registros: ids(v.filter((x) => pendientes.has(normal(x.requisito_verificado)))),
+      registros: ids(v.filter((x) => pendientes.some((id) => mismo(x.requisito_id, id)))),
     };
   },
   validaciones: ({ validaciones: v }) => {
@@ -396,7 +400,7 @@ function evaluarEquipo(expediente) {
     ok: sinDato.length === 0,
     texto: sinDato.length
       ? `Completar ${sinDato.map((d) => d.etiqueta.toLowerCase()).join(" y ")}`
-      : `Equipo ${expediente.numero_serie}`,
+      : `Modelo ${expediente.modelo}`,
     total: 1,
     corto: sinDato.map((d) => d.etiqueta).join(" y "),
     faltantes: sinDato.map((d) => ({
@@ -454,4 +458,4 @@ function resumirFaltantes(faltantes) {
   return [...porPaso].map(([titulo, n]) => `${titulo} (${n})`).join(", ");
 }
 
-module.exports = { evaluarExpediente, resumirFaltantes, EFECTOS_AL_COMPLETAR };
+module.exports = { evaluarExpediente, resumirFaltantes, EFECTOS_AL_COMPLETAR, normal, esConforme };

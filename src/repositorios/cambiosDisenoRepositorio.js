@@ -9,8 +9,9 @@ async function contarPorExpediente(pool, expedienteId) {
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO cambios_diseno
-      (expediente_id, numero, fecha, descripcion, motivo, estado, aprobado_por, aprobado_en, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (expediente_id, numero, fecha, descripcion, motivo, estado, aprobado_por, aprobado_en,
+       reporte_servicio_id, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       expedienteId,
       datos.numero,
@@ -20,6 +21,7 @@ async function crear(pool, expedienteId, datos) {
       datos.estado,
       datos.aprobado_por || null,
       datos.aprobado_en || null,
+      datos.reporte_servicio_id || null,
       datos.created_by,
     ]
   );
@@ -34,12 +36,34 @@ async function obtenerPorId(pool, id) {
   return filas[0] || null;
 }
 
+// Fase 3b: la versión del diseño que dejó el cambio al aprobarse.
+async function fijarVersion(conexion, id, version) {
+  await conexion.query("UPDATE cambios_diseno SET version_nueva = ? WHERE id = ?", [version, id]);
+}
+
+// Con el número del reporte de servicio de origen (falla en campo, Fase 4).
 async function listarPorExpediente(pool, expedienteId) {
   const [filas] = await pool.query(
-    "SELECT * FROM cambios_diseno WHERE expediente_id = ? AND deleted_at IS NULL ORDER BY numero",
+    `SELECT c.*, r.numero_reporte AS reporte_numero
+     FROM cambios_diseno c
+     LEFT JOIN reportes_servicio_tecnico r ON r.id = c.reporte_servicio_id
+     WHERE c.expediente_id = ? AND c.deleted_at IS NULL ORDER BY c.numero`,
     [expedienteId]
   );
   return filas;
+}
+
+// El cambio propuesto que nació de un reporte de servicio (Fase 4), con su expediente.
+async function buscarPorReporte(pool, reporteId) {
+  const [filas] = await pool.query(
+    `SELECT c.id, c.numero, c.estado, c.expediente_id, e.codigo_expediente
+     FROM cambios_diseno c
+     JOIN expedientes_diseno e ON e.id = c.expediente_id
+     WHERE c.reporte_servicio_id = ? AND c.deleted_at IS NULL
+     ORDER BY c.id LIMIT 1`,
+    [reporteId]
+  );
+  return filas[0] || null;
 }
 
 async function actualizar(pool, id, datos) {
@@ -60,7 +84,9 @@ module.exports = {
   contarPorExpediente,
   crear,
   obtenerPorId,
+  fijarVersion,
   listarPorExpediente,
+  buscarPorReporte,
   actualizar,
   softDelete,
 };

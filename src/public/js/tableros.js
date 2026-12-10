@@ -513,7 +513,7 @@
           (f.presupuesto_estimado !== null
             ? tk("transparent", "Presupuesto", copTexto(f.presupuesto_estimado))
             : "") +
-          tk("transparent", "Comprometido en OC", copTexto(f.comprometido))
+          tk("transparent", "Comprometido en OC aprobadas", copTexto(f.comprometido))
       );
     });
     el.setPick = (k) =>
@@ -1163,7 +1163,7 @@
             "Presupuesto",
             f.presupuesto_estimado ? esc(copTexto(f.presupuesto_estimado)) : "sin cargar"
           ) +
-          tk("#B9C1F5", "Comprometido en OC", esc(copTexto(f.comprometido))) +
+          tk("#B9C1F5", "Comprometido en OC aprobadas", esc(copTexto(f.comprometido))) +
           tk(COLOR.c1, "Pagado", esc(copTexto(f.pagado)))
       );
     });
@@ -1256,10 +1256,10 @@
       </div>
       <div class="g12">
         <section class="card s6" aria-labelledby="cp-ppto-t">
-          <div class="card-title"><h3 id="cp-ppto-t">Presupuesto vs. comprometido por proyecto</h3><span class="hint">proyectos en curso</span></div>
+          <div class="card-title"><h3 id="cp-ppto-t">Presupuesto vs. comprometido por proyecto</h3><span class="hint">proyectos en curso · antes de IVA</span></div>
           <div class="legend-inline espacio">${leyendaHTML([
             ["#EEF1F8", "Presupuesto"],
-            ["#B9C1F5", "Comprometido en OC"],
+            ["#B9C1F5", "Comprometido en OC aprobadas"],
             [COLOR.c1, "Pagado"],
           ])}</div>
           <div id="cp-presupuestos"></div>

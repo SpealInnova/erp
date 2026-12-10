@@ -217,7 +217,7 @@ describirSiHayBD("Coherencia de documentos con su proyecto (integración)", () =
       expect(despues.n).toBe(antes.n);
     });
 
-    test("acepta equipos del proyecto y seriales sin expediente; al cambiar de proyecto revalida", async () => {
+    test("acepta equipos del proyecto e ítems no serializados; al cambiar de proyecto revalida", async () => {
       const r = await post(
         "/actas-entrega-equipos",
         acta({
@@ -226,6 +226,7 @@ describirSiHayBD("Coherencia de documentos con su proyecto (integración)", () =
           items: [
             { descripcion_equipo: "Planta", cantidad: 1, numero_serie: serie1, cumple: "si" },
             {
+              no_serializado: true,
               descripcion_equipo: "Kit de filtros",
               cantidad: 2,
               numero_serie: `ACC-${sufijo}`,

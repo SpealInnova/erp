@@ -1,6 +1,8 @@
 const { Readable } = require("stream");
 // Solo el cliente de Drive (no todo "googleapis", que pesa ~210 MB).
 const { drive: crearDrive, auth } = require("@googleapis/drive");
+// En desarrollo, con DRIVE_LOCAL_DIR y base local, las evidencias van a una carpeta del equipo.
+const driveLocal = require("./driveLocal");
 
 function crearClienteDrive() {
   const oAuth2Client = new auth.OAuth2(
@@ -12,6 +14,7 @@ function crearClienteDrive() {
 }
 
 async function subirArchivo({ nombre, mimeType, buffer, parentId }) {
+  if (driveLocal.activo()) return driveLocal.subirArchivo({ nombre, buffer, parentId });
   const drive = crearClienteDrive();
   const carpetaDestino = parentId || process.env.DRIVE_FOLDER_ID;
   const respuesta = await drive.files.create({
@@ -29,6 +32,7 @@ async function subirArchivo({ nombre, mimeType, buffer, parentId }) {
 }
 
 async function crearCarpeta({ nombre, parentId }) {
+  if (driveLocal.activo()) return driveLocal.crearCarpeta({ nombre, parentId });
   const drive = crearClienteDrive();
   const respuesta = await drive.files.create({
     requestBody: {
@@ -42,6 +46,7 @@ async function crearCarpeta({ nombre, parentId }) {
 }
 
 async function renombrarCarpeta({ carpetaId, nombre }) {
+  if (driveLocal.activo()) return driveLocal.renombrarCarpeta({ carpetaId, nombre });
   const drive = crearClienteDrive();
   await drive.files.update({ fileId: carpetaId, requestBody: { name: nombre } });
 }

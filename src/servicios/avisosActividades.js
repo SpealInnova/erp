@@ -100,13 +100,27 @@ async function generarAvisosVencimiento(pool, { usuarioId } = {}) {
   return creadas;
 }
 
-// Actividades pendientes del usuario para la ventana "Actividades
-// pendientes". De paso pone al día sus avisos: así llegan aunque el
-// proceso periódico no haya corrido (p. ej. tras un reinicio del hosting).
-async function listarMisActividades(pool, usuarioId) {
-  await generarAvisosVencimiento(pool, { usuarioId });
-  const [actividades, tareas] = await Promise.all([
-    proyectoActividadesRepositorio.listarPendientesDeUsuario(pool, usuarioId),
+// Actividades pendientes del usuario, por páginas, para la ventana "Actividades
+// pendientes", Inicio y Mis tareas. `total` es el del periodo y `resumen` cuenta todas
+// (vencidas, por vencer y otras), así los contadores no dependen de la página. Las
+// tareas van completas: son pocas. En la primera página pone al día sus avisos: así
+// llegan aunque el proceso periódico no haya corrido (p. ej. tras un reinicio).
+async function listarMisActividades(
+  pool,
+  usuarioId,
+  { pagina = 1, tamanoPagina = 50, periodo = "todas" } = {}
+) {
+  if (pagina === 1) await generarAvisosVencimiento(pool, { usuarioId });
+  const [actividades, conteo, tareas] = await Promise.all([
+    proyectoActividadesRepositorio.listarPendientesDeUsuario(pool, usuarioId, {
+      periodo,
+      limite: tamanoPagina,
+      offset: (pagina - 1) * tamanoPagina,
+    }),
+    proyectoActividadesRepositorio.contarPendientesDeUsuario(pool, usuarioId, {
+      periodo,
+      diasAviso: DIAS_AVISO,
+    }),
     tareasRepositorio.listarDeUsuario(pool, usuarioId, { origen: "todas", estado: "abiertas" }),
   ]);
   // horómetro: segundos en curso de cada actividad
@@ -117,6 +131,14 @@ async function listarMisActividades(pool, usuarioId) {
   );
   return {
     actividades: actividades.map((a) => ({ ...a, segundos_en_curso: segundos[a.id] || 0 })),
+    total: conteo.total,
+    pagina,
+    tamanoPagina,
+    resumen: {
+      vencidas: conteo.vencidas,
+      por_vencer: conteo.por_vencer,
+      otras: conteo.todas - conteo.vencidas - conteo.por_vencer,
+    },
     // solo las tareas de las que es responsable
     tareas: tareas.filter((t) => t.responsable_id === usuarioId),
     dias_aviso: DIAS_AVISO,

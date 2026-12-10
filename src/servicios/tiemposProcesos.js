@@ -1,5 +1,4 @@
 const repo = require("../repositorios/tiemposRepositorio");
-const transicionesRepositorio = require("../repositorios/transicionesRepositorio");
 const { segundosEnCurso } = require("./transiciones");
 const { ESTADOS } = require("../dominio/estadoProyecto");
 const { ESTADOS_TRABAJO } = require("../dominio/trabajo");
@@ -34,6 +33,13 @@ function soloFecha(valor) {
   const d = new Date(valor);
   d.setHours(0, 0, 0, 0);
   return d;
+}
+
+// Día en Colombia de un instante (columnas DATETIME: iniciada_en, completada_en, created_at). El
+// servidor corre en UTC: de noche en Colombia, la fecha UTC ya es la de mañana. Las columnas DATE
+// (fecha_inicio, fecha_fin) ya son un día y se toman tal cual.
+function diaDe(instante) {
+  return instante ? hoyEnColombia(new Date(instante)) : null;
 }
 
 function diasEntre(desde, hasta) {
@@ -86,8 +92,9 @@ function desdePeriodo(periodo, ahora) {
 
 /* ---------- Fases ---------- */
 
-// Tramos de cada proyecto en cada fase: entrada, salida (o abierto) y días.
-function tramosDeFase(transiciones, ahora) {
+// Tramos de cada proyecto en cada fase: entrada, salida (o abierto) y días, en días de
+// Colombia (el abierto cuenta hasta hoy).
+function tramosDeFase(transiciones, ahora, hoy = hoyEnColombia(ahora)) {
   const tramos = [];
   agrupar(transiciones, "proyecto_id").forEach((lista) => {
     lista.forEach((t, i) => {
@@ -101,7 +108,7 @@ function tramosDeFase(transiciones, ahora) {
         nombre_proyecto: t.nombre_proyecto,
         fase: t.estado_nuevo,
         salida: siguiente ? siguiente.created_at : null,
-        dias: diasEntre(t.created_at, siguiente ? siguiente.created_at : ahora) + 1,
+        dias: diasEntre(diaDe(t.created_at), siguiente ? diaDe(siguiente.created_at) : hoy) + 1,
       });
     });
   });
@@ -139,16 +146,19 @@ function resumirFases(tramos, planes, desde) {
 /* ---------- Actividades y tareas ---------- */
 
 // Medidas de un trabajo (actividad o tarea) a partir de sus fechas y de sus
-// transiciones de estado.
-function medir(item, transiciones, ahora) {
-  const hoy = hoyEnColombia(ahora);
+// transiciones de estado. `hoy` se pasa calculado: con miles de actividades,
+// calcularlo en cada una costaba más que todas las consultas del tablero.
+function medir(item, transiciones, ahora, hoy = hoyEnColombia(ahora)) {
   const finalizada = item.estado === ESTADOS_TRABAJO.COMPLETADA && Boolean(item.completada_en);
   const plan =
     item.fecha_inicio && item.fecha_fin ? diasEntre(item.fecha_inicio, item.fecha_fin) + 1 : null;
-  const inicio = item.iniciada_en || item.fecha_inicio || (finalizada ? item.created_at : null);
+  // En días de Colombia; la abierta cuenta hasta hoy.
+  const inicio = item.iniciada_en
+    ? diaDe(item.iniciada_en)
+    : item.fecha_inicio || (finalizada ? diaDe(item.created_at) : null);
   let real = null;
   if (inicio && (finalizada || soloFecha(inicio) <= hoy)) {
-    real = Math.max(1, diasEntre(inicio, finalizada ? item.completada_en : ahora) + 1);
+    real = Math.max(1, diasEntre(inicio, finalizada ? diaDe(item.completada_en) : hoy) + 1);
   }
   const horas = segundosEnCurso(transiciones, ahora) / 3600;
   return {
@@ -156,12 +166,12 @@ function medir(item, transiciones, ahora) {
     plan,
     real,
     a_tiempo:
-      finalizada && item.fecha_fin
-        ? soloFecha(item.completada_en) <= soloFecha(item.fecha_fin)
-        : null,
+      finalizada && item.fecha_fin ? diaDe(item.completada_en) <= soloFecha(item.fecha_fin) : null,
     vencida: !finalizada && Boolean(item.fecha_fin) && soloFecha(item.fecha_fin) < hoy,
     retraso_inicio:
-      item.iniciada_en && item.fecha_inicio ? diasEntre(item.fecha_inicio, item.iniciada_en) : null,
+      item.iniciada_en && item.fecha_inicio
+        ? diasEntre(item.fecha_inicio, diaDe(item.iniciada_en))
+        : null,
     con_horometro: Boolean(item.iniciada_en),
     horas_en_curso: horas,
     espera_dias: item.iniciada_en && real ? Math.max(0, real - horas / 24) : null,
@@ -199,36 +209,28 @@ function porRegistro(transiciones) {
 
 async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new Date() } = {}) {
   const desde = desdePeriodo(periodo, ahora);
-  const [transProyectos, planes, actividades, tareas] = await Promise.all([
-    repo.transicionesDeProyectos(pool),
-    repo.planPorFase(pool),
-    repo.actividades(pool, desde),
-    repo.tareasFinalizadas(pool, desde),
-  ]);
-  const [transActividades, transTareas] = await Promise.all([
-    transicionesRepositorio.listarPorRegistros(
-      pool,
-      "actividad",
-      actividades.map((a) => a.id)
-    ),
-    transicionesRepositorio.listarPorRegistros(
-      pool,
-      "tarea",
-      tareas.map((t) => t.id)
-    ),
-  ]);
+  const hoy = hoyEnColombia(ahora);
+  const [transProyectos, planes, actividades, tareas, transActividades, transTareas] =
+    await Promise.all([
+      repo.transicionesDeProyectos(pool),
+      repo.planPorFase(pool),
+      repo.actividades(pool, desde),
+      repo.tareasFinalizadas(pool, desde),
+      repo.transicionesDeActividades(pool, desde),
+      repo.transicionesDeTareas(pool, desde),
+    ]);
 
   // Fases
   const mapaPlanes = new Map(
     planes.map((p) => [`${p.proyecto_id}|${p.fase}`, diasEntre(p.plan_inicio, p.plan_fin) + 1])
   );
-  const fases = resumirFases(tramosDeFase(transProyectos, ahora), mapaPlanes, desde);
+  const fases = resumirFases(tramosDeFase(transProyectos, ahora, hoy), mapaPlanes, desde);
 
   // Actividades por categoría
   const transPorActividad = porRegistro(transActividades);
   const medidas = actividades.map((a) => ({
     ...a,
-    ...medir(a, transPorActividad.get(a.id) || [], ahora),
+    ...medir(a, transPorActividad.get(a.id) || [], ahora, hoy),
   }));
   const categorias = [...agrupar(medidas, "categoria")]
     .map(([categoria, lista]) => ({ categoria, ...indicadores(lista) }))
@@ -260,7 +262,9 @@ async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new
   // Tareas fuera de proyectos
   const transPorTarea = porRegistro(transTareas);
   const resumenTareas = indicadores(
-    tareas.map((t) => medir({ ...t, estado: "completada" }, transPorTarea.get(t.id) || [], ahora))
+    tareas.map((t) =>
+      medir({ ...t, estado: "completada" }, transPorTarea.get(t.id) || [], ahora, hoy)
+    )
   );
 
   const general = indicadores(medidas);

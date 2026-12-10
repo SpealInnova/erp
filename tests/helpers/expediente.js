@@ -32,6 +32,7 @@ const REGISTROS = (usuarioId) => ({
     control: "Válvula de alivio",
     responsable_id: usuarioId,
   },
+  // Fase 3b: ligada por id al requisito de arriba (completarExpediente pone requisito_id).
   verificaciones: {
     requisito_verificado: "Caudal 5 L/s",
     metodo: "ensayo",
@@ -47,29 +48,34 @@ const REGISTROS = (usuarioId) => ({
   },
   transferencias: {
     elemento_transferido: "Planos",
-    area_receptora: "Producción",
+    area: "produccion",
+    metodo: "entrega_controlada",
     responsable_id: usuarioId,
     fecha: "2026-11-03",
     cumple: "si",
   },
 });
 
-// Deja un expediente pendiente sin registros listo para aprobar.
+// Deja un expediente pendiente sin registros listo para aprobar. Desde la Fase 3a solo
+// exige el modelo (único: se crea uno de prueba si no lo tiene).
 async function completarExpediente(pool, expedienteId, usuarioId) {
   await pool.query(
-    `UPDATE expedientes_diseno
-     SET modelo = COALESCE(NULLIF(modelo, ''), 'M-1'), numero_serie = COALESCE(numero_serie, ?)
-     WHERE id = ?`,
-    [`SN-${sufijoUnico()}`, expedienteId]
+    `UPDATE expedientes_diseno SET modelo = COALESCE(NULLIF(modelo, ''), ?) WHERE id = ?`,
+    [`M-${sufijoUnico()}`, expedienteId]
   );
+  let requisitoId = null;
   for (const [tabla, datos] of Object.entries(REGISTROS(usuarioId))) {
-    await pool.query(`INSERT INTO ${tabla} SET ?`, { expediente_id: expedienteId, ...datos });
+    const fila = { expediente_id: expedienteId, ...datos };
+    if (tabla === "verificaciones") fila.requisito_id = requisitoId;
+    const [resultado] = await pool.query(`INSERT INTO ${tabla} SET ?`, fila);
+    if (tabla === "requisitos_entrada") requisitoId = resultado.insertId;
   }
 }
 
-// Las secciones tienen FK al expediente: se borran antes que él.
+// Las secciones tienen FK al expediente (y la verificación, a su requisito desde la 3b): se
+// borran antes que él, de la última a la primera.
 async function borrarSecciones(pool, expedienteId) {
-  for (const tabla of [...Object.keys(REGISTROS(0)), "cambios_diseno"]) {
+  for (const tabla of ["cambios_diseno", ...Object.keys(REGISTROS(0)).reverse()]) {
     await pool.query(`DELETE FROM ${tabla} WHERE expediente_id = ?`, [expedienteId]);
   }
 }

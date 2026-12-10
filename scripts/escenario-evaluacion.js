@@ -1,0 +1,1039 @@
+// Escenario de evaluación (Fase 0, docs/EVALUACION.md). SOLO LOCAL, base erp_eval.
+//
+// Uso:  npm run escenario                          (sin evidencia)
+//       npm run escenario -- --evidencia <ruta.pdf>  (sube el PDF a la actividad de Instalación)
+//
+// Recorre por la API un proyecto ficticio completo, de la cotización al acta de cierre, como lo
+// haría un usuario. Cuenta los pasos, los campos que se digitan y cuántas veces se escribe el mismo
+// dato; anota lo que hoy no se puede registrar; y al final corre el auditor de desconexiones.
+// Algunas desconexiones se provocan a propósito (ESPERADAS) y el auditor debe encontrarlas.
+//
+// El PDF se sube con el nombre "evidencia-instalacion.pdf" al Drive local
+// (evaluacion-resultados/drive-local, que git ignora). Nunca va a staging ni a producción.
+
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const entorno = require("./evaluacion/entorno");
+const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
+
+// Lo que hoy no se puede registrar en el ERP (se anota, no se inventa un atajo).
+// Desde la Fase 4 todo el recorrido se registra en el ERP: la cotización adicional se liga al
+// proyecto, el acta elige los equipos del registro y la falla en campo llega al expediente.
+const NO_SOPORTADO = [];
+
+function argumento(nombre) {
+  const i = process.argv.indexOf(nombre);
+  return i > -1 ? process.argv[i + 1] : undefined;
+}
+
+const hoy = () => new Date().toISOString().slice(0, 10);
+
+async function recorrer(api, s, evidencia) {
+  const yo = api.usuario.id;
+  const codigos = {};
+  const PRODUCTO = "Planta PSA 30 Nm3/h";
+  const SERIAL_PLANTA = `SN-EVAL-${s}-01`;
+  const SERIAL_ANALIZADOR = `SN-EVAL-${s}-02`;
+  // El expediente es del modelo y no se repite (Fase 3a): uno por corrida en erp_eval.
+  const MODELO = `PSA-30-${s}`;
+
+  // 1. Cliente y cotizaciones
+  const cliente = (
+    await api.post(
+      "/clientes",
+      {
+        nombre_razon_social: `Clínica Ficticia ${s} S.A.S.`,
+        tipo_identificacion: "NIT",
+        numero_identificacion: `900${parseInt(s, 16)}`,
+        pais: "Colombia",
+        ciudad: "Bogotá",
+        direccion: "Calle Ficticia 1 # 2-3",
+        contacto_nombre: "Contacto Ficticio",
+        contacto_telefono: "3000000000",
+        contacto_email: `compras-${s}@clinica-ficticia.test`,
+      },
+      "Cliente"
+    )
+  ).principal;
+
+  async function cotizacionAceptada(items, paso, extra = {}) {
+    const cot = (
+      await api.post(
+        "/cotizaciones",
+        { cliente_id: cliente.id, asesor_comercial_id: yo, fecha_validez: hoy(), items, ...extra },
+        paso
+      )
+    ).principal;
+    for (const estado of ["revision", "aprobacion", "enviada", "aceptada"]) {
+      await api.patch(`/cotizaciones/${cot.id}/estado`, { estado }, paso);
+    }
+    return cot;
+  }
+  const principal = await cotizacionAceptada(
+    [
+      { descripcion: PRODUCTO, cantidad: 1, valor_unitario: 150000000 },
+      { descripcion: "Instalación y puesta en marcha", cantidad: 1, valor_unitario: 12000000 },
+    ],
+    "Cotización principal"
+  );
+
+  // 2. Proyecto ligado a la principal; el presupuesto sale de la cotización (Fase 4)
+  const proyecto = (
+    await api.post(
+      "/proyectos",
+      {
+        cliente_id: cliente.id,
+        responsable_id: yo,
+        nombre_proyecto: `Planta de oxígeno ${s}`,
+        linea_negocio: "Gases medicinales",
+        cotizacion_id: principal.id,
+      },
+      "Proyecto"
+    )
+  ).principal;
+  codigos.proyecto = proyecto.codigo_pry;
+  // La cotización adicional se crea desde el proyecto y, aceptada, suma al presupuesto.
+  const adicional = await cotizacionAceptada(
+    [{ descripcion: "Kit de repuestos para 2 años", cantidad: 1, valor_unitario: 8000000 }],
+    "Cotización adicional",
+    { proyecto_id: proyecto.id }
+  );
+  codigos.cotizaciones = [principal.numero_cotizacion, adicional.numero_cotizacion];
+  codigos.presupuesto = (await api.get(`/proyectos/${proyecto.id}/cotizaciones`)).datos.presupuesto;
+  const fase = (estado) =>
+    api.patch(`/proyectos/${proyecto.id}/estado`, { estado }, `Fase: ${estado}`);
+  await fase("planeacion");
+  await fase("diseno");
+
+  // 3. Expediente del modelo, completo y liberado. El proyecto lo lleva con 1 equipo; el
+  // serial se registra en "Equipos a fabricar" cuando se fabrica (Fase 3a).
+  const expediente = (
+    await api.post(
+      "/expedientes-diseno",
+      {
+        proyecto_id: proyecto.id,
+        producto_nombre: PRODUCTO,
+        modelo: MODELO,
+        capacidad_nominal: "30 Nm3/h",
+        tecnologia: "SP",
+        responsable_diseno_id: yo,
+      },
+      "Expediente"
+    )
+  ).principal;
+  codigos.expediente = expediente.codigo_expediente;
+  const exp = `/expedientes-diseno/${expediente.id}`;
+  const requisitos = [
+    ["Caudal de oxígeno", "30 Nm3/h"],
+    ["Pureza de oxígeno", "93 % ± 3"],
+    ["Presión de salida", "4 bar"],
+  ];
+  const requisitoIds = [];
+  for (const [requisito, valor] of requisitos) {
+    const { principal: registrado } = await api.post(
+      `${exp}/requisitos-entrada`,
+      {
+        requisito,
+        valor,
+        fuente: "Cotización principal",
+        criterio_aceptacion: `≥ ${valor}`,
+        evidencia: "Ficha técnica",
+        cumple: "si",
+      },
+      "Expediente: requisitos"
+    );
+    requisitoIds.push(registrado.id);
+  }
+  // Los ítems se escriben una vez, en el inventario; dos ya tienen existencias (Fase 2a).
+  const item = async (codigo, descripcion, unidad, extra = {}) =>
+    (
+      await api.post(
+        "/inventario/items",
+        {
+          tipo: "material",
+          codigo: `${codigo}-${s}`,
+          descripcion,
+          unidad,
+          area: "ALMACEN 1 PISO",
+          bloque: "BLOQUE A1",
+          nivel: "NIVEL 1",
+          ...extra,
+        },
+        "Almacén: ítems"
+      )
+    ).principal;
+  const tamiz = await item("MAT-TAMIZ", "Tamiz molecular 13X", "kg", {
+    cantidad_inicial: 50,
+    costo_inicial: 40000,
+    stock_minimo: 20,
+  });
+  const valvula = await item("MAT-VALV", "Válvula solenoide 1/2 pulgada", "und", {
+    cantidad_inicial: 10,
+    costo_inicial: 350000,
+    stock_minimo: 2,
+  });
+
+  // La BOM del expediente (Fase 2c): ítems del inventario y materiales nuevos (sin código: lo
+  // toman cuando Compras los compra). La requisición se llena desde ella.
+  const bom = {};
+  for (const [clave, linea] of [
+    ["tamiz", { inventario_item_id: tamiz.id, cantidad: 200, observaciones: "Columnas A y B" }],
+    ["valvula", { inventario_item_id: valvula.id, cantidad: 4, observaciones: "Manifold" }],
+    ["compresor", { descripcion: "Compresor de tornillo 7.5 kW", unidad: "und", cantidad: 1 }],
+    ["manometro", { descripcion: "Manómetro de glicerina", unidad: "und", cantidad: 2 }],
+    ["tablero", { descripcion: "Tablero eléctrico de control", unidad: "und", cantidad: 2 }],
+  ]) {
+    bom[clave] = (await api.post(`${exp}/bom`, linea, "Expediente: BOM")).principal;
+  }
+  await api.post(
+    `${exp}/salidas-diseno`,
+    {
+      salida: "Planos y lista de materiales (BOM del expediente)",
+      codigo_version: "BOM rev A",
+      responsable_id: yo,
+      fecha: hoy(),
+      estado: "aprobada",
+    },
+    "Expediente: salidas (BOM)"
+  );
+  await api.post(
+    `${exp}/revisiones-diseno`,
+    {
+      fecha: hoy(),
+      etapa_revisada: "salidas",
+      hallazgos: "Sin hallazgos",
+      acciones: "Ninguna",
+      responsable_id: yo,
+      cierre: "si",
+    },
+    "Expediente: revisión"
+  );
+  await api.post(
+    `${exp}/riesgos-diseno`,
+    {
+      peligro: "Sobrepresión",
+      situacion_peligrosa: "Falla del regulador",
+      dano_potencial: "Ruptura de tubería",
+      severidad: "Alta",
+      probabilidad: "Baja",
+      control: "Válvula de alivio",
+      responsable_id: yo,
+    },
+    "Expediente: riesgos"
+  );
+  // La verificación se liga al requisito por su id (Fase 3b), no por el nombre.
+  for (const requisitoId of requisitoIds) {
+    await api.post(
+      `${exp}/verificaciones`,
+      {
+        requisito_id: requisitoId,
+        metodo: "Medición",
+        criterio: "Según requisito",
+        resultado: "Conforme",
+        evidencia: "Protocolo de prueba",
+      },
+      "Expediente: verificaciones"
+    );
+  }
+  await api.post(
+    `${exp}/validaciones`,
+    {
+      aspecto_validado: "Operación continua 24 h",
+      metodo: "Prueba FAT",
+      condicion_prueba: "Carga nominal",
+      resultado: "Conforme",
+    },
+    "Expediente: validación"
+  );
+  // Área y método de la lista (Fase 3b); quien recibe lo confirma.
+  const transferencia = (
+    await api.post(
+      `${exp}/transferencias`,
+      {
+        elemento_transferido: "Planos y BOM rev A",
+        area: "produccion",
+        metodo: "entrega_controlada",
+        responsable_id: yo,
+        fecha: hoy(),
+        cumple: "si",
+      },
+      "Expediente: transferencia"
+    )
+  ).principal;
+  await api.post(
+    `${exp}/transferencias/${transferencia.id}/recibido`,
+    undefined,
+    "Expediente: recibido"
+  );
+  // Aprobar con restricciones exige escribirlas (Fase 3b): se intenta antes de liberar.
+  const sinRestricciones = await api.intentar("PATCH", `${exp}/estado`, {
+    estado: "aprobado_con_restricciones",
+  });
+  await api.patch(`${exp}/estado`, { estado: "aprobado" }, "Expediente: liberar");
+  // Un cambio aprobado antes de comprar sube el diseño a la versión 2 (Fase 3b): lo que se
+  // pide y se fabrica después queda con la v2, sin nada en la versión anterior.
+  const cambio = (
+    await api.post(
+      `${exp}/cambios-diseno`,
+      {
+        fecha: hoy(),
+        descripcion: "Manómetro con escala 0-10 bar",
+        motivo: "Revisión con el cliente",
+        estado: "aprobado",
+      },
+      "Cambio de diseño aprobado"
+    )
+  ).principal;
+  const { cambios } = (await api.get(`${exp}/cambios-diseno`)).datos;
+  const aprobado = cambios.find((c) => c.id === cambio.id);
+  codigos.version = {
+    del_cambio: cambio.version_nueva,
+    con_version_anterior:
+      aprobado.con_version_anterior.requisiciones.length +
+      aprobado.con_version_anterior.equipos.length,
+  };
+  await fase("compras");
+
+  // 4. Compras conectadas (Fase 2b): la requisición lleva el código del inventario, la OC se
+  // liga línea a línea (hasta lo pedido), lo comprado entra al almacén con la recepción y el
+  // costo llega al proyecto con la entrega (salida al promedio ponderado).
+  const proveedores = [];
+  // El NIT sale del sufijo de la corrida (único) y del número del proveedor, no al azar.
+  for (const [nombre, clasificacion, n] of [
+    ["Proveedor Ficticio Neumática", "productos", 1],
+    ["Proveedor Ficticio Compresores", "ambos", 2],
+  ]) {
+    proveedores.push(
+      (
+        await api.post(
+          "/proveedores",
+          {
+            nit_cc: `800${parseInt(s, 16)}${n}`,
+            razon_social: `${nombre} ${s}`,
+            tipo_persona: "juridica",
+            origen: "nacional",
+            clasificacion,
+          },
+          "Proveedores"
+        )
+      ).principal
+    );
+  }
+  const requisicion = async (n, procedencia, items) =>
+    (
+      await api.post(
+        "/requisiciones",
+        { numero_requisicion: `REQ-E-${s}-${n}`, proyecto_id: proyecto.id, procedencia, items },
+        "Requisiciones"
+      )
+    ).principal;
+  // Las líneas salen de la BOM (código, descripción y unidad los pone ella).
+  const req1 = await requisicion(1, "nacional", [
+    { bom_item_id: bom.tamiz.id, cantidad: 200 },
+    { bom_item_id: bom.valvula.id, cantidad: 4 },
+    { bom_item_id: bom.compresor.id, cantidad: 1 },
+    {
+      descripcion: "Instalación neumática",
+      cantidad: 1,
+      unidad: "servicio",
+      no_inventariable: true,
+    },
+    // A propósito: un material nuevo que aún no se compra queda sin código (D2.c).
+    { bom_item_id: bom.manometro.id, cantidad: 2 },
+    // A propósito: un consumible fuera de la BOM, con su motivo (D3.c).
+    {
+      descripcion: "Cinta de teflón 1/2 pulgada",
+      cantidad: 10,
+      unidad: "und",
+      motivo_fuera_bom: "Consumible de montaje",
+    },
+  ]);
+  const req2 = await requisicion(2, "importacion", [{ bom_item_id: bom.tablero.id, cantidad: 2 }]);
+  codigos.requisiciones = [req1.numero_requisicion, req2.numero_requisicion];
+  for (const r of [req1, req2]) {
+    await api.patch(`/requisiciones/${r.id}/estado`, { estado: "en_cotizacion" }, "Requisiciones");
+  }
+  const linea = (documento, texto) => documento.items.find((l) => l.descripcion.startsWith(texto));
+
+  // Materiales nuevos: Compras crea su código al comprarlos (sin cantidad: entran con la recepción).
+  const compresor = await item("MAT-COMP", "Compresor de tornillo 7.5 kW", "und");
+  const tablero = await item("MAT-TAB", "Tablero eléctrico de control", "und");
+
+  const orden = async (req, proveedor, items) =>
+    (
+      await api.post(
+        "/ordenes-compra",
+        { requisicion_id: req.id, proveedor_id: proveedor.id, items },
+        "Órdenes de compra"
+      )
+    ).principal;
+  const oc1 = await orden(req1, proveedores[0], [
+    {
+      requisicion_item_id: linea(req1, "Tamiz").id,
+      cantidad: 200,
+      precio_unitario: 45000,
+      iva_pct: 19,
+    },
+    {
+      requisicion_item_id: linea(req1, "Válvula").id,
+      cantidad: 4,
+      precio_unitario: 380000,
+      descuento_pct: 5,
+      iva_pct: 19,
+    },
+  ]);
+  // A propósito: la requisición queda con dos órdenes (D4.c). El compresor toma aquí su código;
+  // el flete es un cargo adicional (sin requisición, no entra al almacén).
+  const oc2 = await orden(req1, proveedores[1], [
+    {
+      requisicion_item_id: linea(req1, "Compresor").id,
+      inventario_item_id: compresor.id,
+      cantidad: 1,
+      precio_unitario: 28000000,
+      iva_pct: 19,
+    },
+    {
+      requisicion_item_id: linea(req1, "Instalación").id,
+      cantidad: 1,
+      precio_unitario: 1500000,
+      iva_pct: 19,
+    },
+    { no_inventariable: true, descripcion: "Flete a planta", cantidad: 1, precio_unitario: 350000 },
+  ]);
+  // Orden parcial (1 de 2 tableros) que sigue pendiente de aprobar: no cuenta en el costo.
+  const oc3 = await orden(req2, proveedores[0], [
+    {
+      requisicion_item_id: req2.items[0].id,
+      inventario_item_id: tablero.id,
+      cantidad: 1,
+      precio_unitario: 9500000,
+      iva_pct: 19,
+    },
+  ]);
+  codigos.ordenes = [oc1.numero_oc, oc2.numero_oc, oc3.numero_oc];
+  const { lineas: lineasBom } = (await api.get(`${exp}/bom`)).datos;
+  const compresorEnBom = lineasBom.find((l) => l.id === bom.compresor.id);
+  codigos.bom = {
+    lineas: lineasBom.length,
+    por_pedir: lineasBom.filter((l) => l.por_pedir > 0).length,
+    compresor_con_codigo: compresorEnBom.codigo === compresor.codigo,
+  };
+
+  // Lo que antes se podía y desde la 2b el ERP rechaza (no cuenta como paso).
+  const prevenidas = [];
+  const intento = async (que, antes, ruta, cuerpo, esperado, metodo = "POST") => {
+    const { estado, error } = await api.intentar(metodo, ruta, cuerpo);
+    prevenidas.push({ que, antes, esperado, estado, error, ok: estado === esperado });
+  };
+  // Fase 3b: verificaciones, transferencias y liberación con datos de la lista.
+  await intento(
+    "Verificación ligada al requisito por el nombre, sin elegirlo",
+    "D7.a",
+    `${exp}/verificaciones`,
+    { requisito_verificado: "caudal de oxigeno", resultado: "Conforme" },
+    400
+  );
+  await intento(
+    "Transferencia a un área escrita a mano",
+    "D9.b",
+    `${exp}/transferencias`,
+    { elemento_transferido: "Manual", area: "Producción ", responsable_id: yo },
+    400
+  );
+  await intento(
+    "Confirmar dos veces el recibido de una transferencia",
+    "D9.c",
+    `${exp}/transferencias/${transferencia.id}/recibido`,
+    undefined,
+    409
+  );
+  prevenidas.push({
+    que: "Liberar con restricciones sin escribirlas",
+    antes: "FO-ID-001",
+    esperado: 400,
+    ...sinRestricciones,
+    ok: sinRestricciones.estado === 400,
+  });
+  await intento(
+    "OC con el ítem descrito distinto y sin enlace a la requisición",
+    "D4.a",
+    "/ordenes-compra",
+    {
+      requisicion_id: req1.id,
+      proveedor_id: proveedores[1].id,
+      items: [
+        { descripcion: "Compresor de tornillo 7.5 kW", cantidad: 1, precio_unitario: 28000000 },
+      ],
+    },
+    400
+  );
+  await intento(
+    "OC que pasa lo pedido (10 kg más de tamiz)",
+    "D4.c",
+    "/ordenes-compra",
+    {
+      requisicion_id: req1.id,
+      proveedor_id: proveedores[1].id,
+      items: [
+        { requisicion_item_id: linea(req1, "Tamiz").id, cantidad: 10, precio_unitario: 45000 },
+      ],
+    },
+    409
+  );
+  await intento(
+    "Recibir en almacén una OC sin aprobar",
+    "D5.a",
+    `/ordenes-compra/${oc3.id}/recepciones`,
+    { items: [{ orden_compra_item_id: oc3.items[0].id, cantidad: 1 }] },
+    409
+  );
+  // Desde la 2c: la requisición no pasa la BOM, la BOM liberada solo cambia con un cambio de
+  // diseño aprobado y lo que está fuera de ella lleva motivo.
+  const requisicionDePrueba = (n, items) => ({
+    numero_requisicion: `REQ-E-${s}-X${n}`,
+    proyecto_id: proyecto.id,
+    procedencia: "nacional",
+    items,
+  });
+  await intento(
+    "Requisición que pasa la BOM (1 kg más de tamiz)",
+    "D3.c",
+    "/requisiciones",
+    requisicionDePrueba(1, [{ bom_item_id: bom.tamiz.id, cantidad: 1 }]),
+    409
+  );
+  await intento(
+    "Cambiar la BOM del expediente liberado sin cambio de diseño",
+    "D3.c",
+    `${exp}/bom/${bom.tamiz.id}`,
+    { inventario_item_id: tamiz.id, cantidad: 250 },
+    409,
+    "PUT"
+  );
+  await intento(
+    "Material fuera de la BOM sin motivo",
+    "D3.c",
+    "/requisiciones",
+    requisicionDePrueba(2, [{ descripcion: "Cinta aislante", cantidad: 5, unidad: "und" }]),
+    400
+  );
+
+  for (const [oc, estados] of [
+    [oc1, ["aprobada_pte_pago", "paga"]],
+    [oc2, ["aprobada_pte_pago"]],
+  ]) {
+    for (const estado of estados) {
+      await api.patch(`/ordenes-compra/${oc.id}/estado`, { estado }, "Órdenes de compra: estados");
+    }
+  }
+  for (const r of [req1, req2]) {
+    await api.patch(`/requisiciones/${r.id}/estado`, { estado: "convertida_oc" }, "Requisiciones");
+  }
+
+  // 4b. Almacén: recepción parcial y total (entra al neto sin IVA) y entrega al proyecto.
+  const recibir = (oc, lineas, documento) =>
+    api.post(
+      `/ordenes-compra/${oc.id}/recepciones`,
+      {
+        documento_proveedor: documento,
+        items: lineas.map(([l, cantidad]) => ({ orden_compra_item_id: l.id, cantidad })),
+      },
+      "Almacén: recepciones"
+    );
+  await recibir(
+    oc1,
+    [
+      [linea(oc1, "Tamiz"), 120],
+      [linea(oc1, "Válvula"), 4],
+    ],
+    `REM-${s}-1`
+  );
+  await recibir(oc1, [[linea(oc1, "Tamiz"), 80]], `REM-${s}-2`);
+  await recibir(oc2, [[linea(oc2, "Compresor"), 1]], `FAC-${s}-1`);
+  await api.post(
+    `/requisiciones/${req1.id}/entregas`,
+    {
+      entregado_a: "Jefe de producción",
+      items: [
+        [linea(req1, "Tamiz"), 200],
+        [linea(req1, "Válvula"), 4],
+        [linea(req1, "Compresor"), 1],
+      ].map(([l, cantidad]) => ({ requisicion_item_id: l.id, cantidad })),
+    },
+    "Almacén: entregas"
+  );
+  const ficha = (await api.get(`/proyectos/${proyecto.id}`)).datos.proyecto;
+  codigos.almacen = {
+    items: [tamiz.codigo, valvula.codigo, compresor.codigo],
+    consumido: ficha.consumido_almacen,
+  };
+  codigos.costo = {
+    comprometido: Number(ficha.comprometido),
+    pagado: Number(ficha.pagado),
+    consumido: Number(ficha.consumido_almacen),
+    directas: Number(ficha.compras_directas),
+    costo_real: Number(ficha.costo_real),
+  };
+  codigos.prevenidas = prevenidas;
+  // Desde la 3a: un expediente por modelo, los equipos hasta la cantidad y la FAT de cada uno.
+  await intento(
+    "Otro expediente del mismo modelo (rediseñarlo)",
+    "D6.a",
+    "/expedientes-diseno",
+    {
+      proyecto_id: proyecto.id,
+      producto_nombre: PRODUCTO,
+      modelo: ` ${MODELO.toLowerCase()} `,
+      responsable_diseno_id: yo,
+    },
+    409
+  );
+
+  await fase("produccion");
+  // 4c. Equipos a fabricar: el equipo de la planta, con su serial.
+  const { modelos } = (await api.get(`/proyectos/${proyecto.id}/modelos`)).datos;
+  const lineaPlanta = modelos.find((m) => m.expediente_id === expediente.id);
+  const equipoPlanta = (
+    await api.post(
+      `/proyectos/${proyecto.id}/modelos/${lineaPlanta.id}/equipos`,
+      { numero_serie: SERIAL_PLANTA, fecha_fabricacion: hoy() },
+      "Equipos a fabricar: equipo"
+    )
+  ).principal;
+  await intento(
+    "Registrar un equipo más de los que lleva el proyecto",
+    "D6.c",
+    `/proyectos/${proyecto.id}/modelos/${lineaPlanta.id}/equipos`,
+    { numero_serie: `${SERIAL_PLANTA}-X` },
+    409
+  );
+  await fase("calidad_fat");
+  await intento(
+    "Pasar a Logística sin la FAT del equipo",
+    "D12",
+    `/proyectos/${proyecto.id}/estado`,
+    { estado: "logistica" },
+    409,
+    "PATCH"
+  );
+  await api.post(
+    `/equipos/${equipoPlanta.id}/fat`,
+    {
+      fecha: hoy(),
+      resultado: "conforme",
+      responsable_id: yo,
+      observaciones: "Operación continua 24 h a carga nominal: pureza 93 %",
+    },
+    "Prueba FAT"
+  );
+  await fase("logistica");
+
+  // 5. Segundo equipo (sin expediente, D6.b) y acta de entrega con los equipos del registro
+  const analizador = (
+    await api.post(
+      "/equipos",
+      {
+        numero_serie: SERIAL_ANALIZADOR,
+        cliente_id: cliente.id,
+        proyecto_id: proyecto.id,
+        descripcion: "Analizador de oxígeno",
+        marca: "SPEAL",
+        modelo: "ANZ-1",
+      },
+      "Equipo adicional"
+    )
+  ).principal;
+  const cabeceraActa = {
+    proyecto_id: proyecto.id,
+    cliente_id: cliente.id,
+    numero_contrato_oc: `OC-CLIENTE-${s}`,
+    objeto: "Entrega de planta PSA y analizador",
+    lugar_entrega: "Sede ficticia",
+    receptor_nombre: "Receptor Ficticio",
+    receptor_identificacion: "1000000000",
+    receptor_cargo: "Jefe de mantenimiento",
+    fecha_elaboracion: hoy(),
+  };
+  // Fase 4: el serial mal digitado ya no pasa (antes era D10.a).
+  await intento(
+    "Acta de entrega con un serial mal digitado",
+    "D10.a",
+    "/actas-entrega-equipos",
+    {
+      ...cabeceraActa,
+      items: [
+        { numero_serie: SERIAL_ANALIZADOR.replace(/-02$/, "-O2"), cantidad: 1, cumple: "si" },
+      ],
+    },
+    409
+  );
+  const acta = (
+    await api.post(
+      "/actas-entrega-equipos",
+      {
+        ...cabeceraActa,
+        items: [
+          { equipo_id: equipoPlanta.id, cantidad: 1, cumple: "si" },
+          { equipo_id: analizador.id, cantidad: 1, cumple: "si" },
+          {
+            no_serializado: true,
+            descripcion_equipo: "Kit de repuestos para 2 años",
+            cantidad: 1,
+            cumple: "si",
+          },
+        ],
+      },
+      "Acta de entrega"
+    )
+  ).principal;
+  codigos.actaEntrega = acta.numero_acta;
+  await fase("instalacion");
+
+  // 6. Evidencia de la Instalación (PDF), servicio con falla en campo y cierre
+  const { actividades } = (await api.get(`/proyectos/${proyecto.id}/actividades`)).datos;
+  if (evidencia) {
+    const instalacion = actividades.find((a) => a.fase === "instalacion");
+    const formulario = new FormData();
+    formulario.append("tabla", "proyecto_actividades");
+    formulario.append("registro_id", String(instalacion.id));
+    formulario.append(
+      "archivo",
+      new Blob([fs.readFileSync(evidencia)], { type: "application/pdf" }),
+      "evidencia-instalacion.pdf"
+    );
+    const subido = (await api.subir("/archivos-adjuntos", formulario, "Evidencia (PDF)")).principal;
+    codigos.evidencia = subido.drive_enlace;
+  }
+  await fase("sat");
+  const reporte = (
+    await api.post(
+      "/reportes-servicio-tecnico",
+      {
+        equipo_numero_serie: SERIAL_PLANTA,
+        cliente_id: cliente.id,
+        proyecto_id: proyecto.id,
+        tipo_servicio: "garantia",
+        en_garantia: true,
+        tecnico_responsable_id: yo,
+        motivo: "Baja pureza de oxígeno",
+        hallazgos: "La válvula solenoide V-3 no conmuta; pureza medida 88 %",
+        recomendaciones: "Cambiar la válvula y revisar el diseño del manifold",
+        // Fase 4: la falla llega al expediente del modelo como cambio propuesto.
+        afecta_diseno: true,
+        fecha_servicio: hoy(),
+      },
+      "Reporte de servicio"
+    )
+  ).principal;
+  codigos.reporte = reporte.numero_reporte;
+  codigos.cambioFalla = reporte.cambio_diseno;
+  const cabeceraCierre = {
+    proyecto_id: proyecto.id,
+    cliente_id: cliente.id,
+    tipo_entrega: "venta",
+    tipo_documento_referencia: "orden_compra",
+    numero_documento_referencia: `OC-CLIENTE-${s}`,
+    objeto: "Cierre del proyecto de la planta PSA",
+    receptor_cliente_nombre: "Receptor Ficticio",
+    receptor_cliente_cargo: "Jefe de mantenimiento",
+    fecha_elaboracion: hoy(),
+    items: [{ elemento: PRODUCTO, cantidad: 1, cumple: "si" }],
+  };
+  await intento(
+    "Acta de cierre sin acta de entrega",
+    "D10.c",
+    "/actas-cierre-satisfaccion",
+    cabeceraCierre,
+    400
+  );
+  const cierre = (
+    await api.post(
+      "/actas-cierre-satisfaccion",
+      { ...cabeceraCierre, acta_entrega_id: acta.id },
+      "Acta de cierre"
+    )
+  ).principal;
+  codigos.actaCierre = cierre.numero_acta;
+  // Seguimiento exige el acta de cierre (src/dominio/requisitosDeFase.js).
+  await fase("seguimiento");
+
+  // 7. Las actividades ligadas a un documento se marcan solas (Fase 1): solo se cuentan.
+  const vigentes = (await api.get(`/proyectos/${proyecto.id}/actividades`)).datos.actividades;
+  const ligadas = vigentes.filter((a) => actividadConDocumento(a));
+  codigos.actividadesSolas = {
+    ligadas: ligadas.length,
+    completadas: ligadas.filter((a) => a.estado === "completada").length,
+  };
+
+  // 8. Un segundo proyecto del mismo modelo, sin rediseñarlo (Fase 3a): solo dice el modelo y
+  // cuántos equipos. Se compara lo que se digita con el expediente completo del primero.
+  const segundo = (
+    await api.post(
+      "/proyectos",
+      {
+        cliente_id: cliente.id,
+        responsable_id: yo,
+        nombre_proyecto: `Segunda planta de oxígeno ${s}`,
+        linea_negocio: "Gases medicinales",
+      },
+      "Segundo proyecto"
+    )
+  ).principal;
+  await api.post(
+    `/proyectos/${segundo.id}/modelos`,
+    { expediente_id: expediente.id, cantidad: 2 },
+    "Segundo proyecto: modelo"
+  );
+  const digitadosEn = (prefijo) =>
+    api.pasos.filter((p) => p.paso.startsWith(prefijo)).reduce((n, p) => n + p.digitados, 0);
+  codigos.proyecto2 = segundo.codigo_pry;
+  codigos.reutilizacion = {
+    proyecto: segundo.codigo_pry,
+    digitados_expediente: digitadosEn("Expediente"),
+    digitados_modelo: digitadosEn("Segundo proyecto: modelo"),
+  };
+
+  codigos.seriales = [SERIAL_PLANTA, SERIAL_ANALIZADOR];
+  return { codigos, producto: PRODUCTO, seriales: [SERIAL_PLANTA, SERIAL_ANALIZADOR] };
+}
+
+// Desconexiones provocadas a propósito: [indicador, de qué código]. Desde la 2b, D4.a (OC sin
+// enlace) y D5.a (costo con OC sin aprobar) ya no se pueden provocar: el escenario comprueba que
+// el ERP las rechaza (codigos.prevenidas).
+// Desde la Fase 4, D1.a (cotización adicional suelta) y D10.a (serial mal digitado) tampoco.
+const ESPERADAS = [
+  ["D2.c", (c) => c.requisiciones[0]],
+  ["D3.c", (c) => c.requisiciones[0]],
+  ["D4.c", (c) => c.requisiciones[0]],
+  ["D6.b", (c) => c.seriales[1]],
+];
+
+const pesos = (valor) =>
+  `$${Number(valor).toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Veces que se escribe (o se elige) el mismo dato a lo largo del proyecto.
+function datosRepetidos(cuerpos, { producto, seriales }) {
+  const reglas = [
+    ["Nombre del producto", (k, v) => typeof v === "string" && v.includes(producto)],
+    ["Serial de la planta", (k, v) => v === seriales[0]],
+    ["Serial del analizador", (k, v) => typeof v === "string" && /SN-EVAL-.*-(02|O2)$/.test(v)],
+    [
+      "Materiales de la BOM",
+      (k, v) =>
+        ["descripcion", "salida"].includes(k) && /tamiz|v[aá]lvula|compresor|tablero/i.test(v),
+    ],
+    [
+      "Cantidades de compra",
+      (k, v, paso) => k === "cantidad" && /Requisiciones|Órdenes de compra/.test(paso),
+    ],
+    ["Cliente (se elige)", (k) => k === "cliente_id"],
+    ["Proyecto (se elige)", (k) => k === "proyecto_id"],
+  ];
+  return reglas.map(([dato, coincide]) => {
+    const donde = [];
+    cuerpos.forEach(({ paso, cuerpo }) => {
+      const recorrer = (valor, clave) => {
+        if (Array.isArray(valor)) valor.forEach((v) => recorrer(v, clave));
+        else if (valor && typeof valor === "object")
+          Object.entries(valor).forEach(([k, v]) => recorrer(v, k));
+        else if (coincide(clave, valor, paso)) donde.push(paso);
+      };
+      recorrer(cuerpo);
+    });
+    return { dato, veces: donde.length, donde: [...new Set(donde)] };
+  });
+}
+
+async function principal() {
+  const evidencia = argumento("--evidencia");
+  if (evidencia && !fs.existsSync(evidencia)) throw new Error(`No existe ${evidencia}`);
+  entorno.configurarEntorno();
+  await entorno.prepararBase();
+  const servidor = await entorno.iniciarServidor();
+  const s = crypto.randomBytes(4).toString("hex");
+  const inicio = performance.now();
+  let resultado;
+  let api;
+  try {
+    api = await entorno.crearClienteApi(servidor.base);
+    // Guarda los cuerpos enviados para contar datos repetidos.
+    const cuerpos = [];
+    for (const m of ["post", "put", "patch"]) {
+      const original = api[m];
+      api[m] = (ruta, cuerpo, paso) => {
+        cuerpos.push({ paso, cuerpo });
+        return original(ruta, cuerpo, paso);
+      };
+    }
+    resultado = await recorrer(api, s, evidencia);
+    resultado.repetidos = datosRepetidos(cuerpos, resultado);
+  } finally {
+    await servidor.cerrar();
+  }
+  const duracion = performance.now() - inicio;
+
+  // Auditor sobre erp_eval: solo lo de este escenario
+  const { conectar } = require("./desconexiones/lectura");
+  const { auditar } = require("./auditar-desconexiones");
+  const conexion = await conectar("local");
+  let medicion;
+  try {
+    medicion = await auditar(conexion.leer);
+  } finally {
+    await conexion.cerrar();
+  }
+  const c = resultado.codigos;
+  const propios = [
+    c.proyecto,
+    c.proyecto2,
+    ...c.cotizaciones,
+    c.expediente,
+    ...c.requisiciones,
+    ...c.ordenes,
+    c.actaEntrega,
+    c.actaCierre,
+    c.reporte,
+    ...c.seriales,
+  ];
+  const indicadores = medicion.desconexiones.flatMap((d) => d.indicadores);
+  const esperadas = ESPERADAS.map(([id, codigo]) => ({
+    id,
+    codigo: codigo(c),
+    encontrada: indicadores.find((i) => i.id === id).casos.includes(codigo(c)),
+  }));
+  const otras = indicadores
+    .filter((i) => !i.estructural && !i.informativo)
+    .map((i) => ({
+      id: i.id,
+      texto: i.texto,
+      casos: i.casos.filter((x) => propios.some((p) => String(x).startsWith(p))),
+    }))
+    .filter((i) => i.casos.length && !esperadas.some((e) => e.id === i.id));
+
+  const pasos = api.pasos;
+  const porPaso = Object.values(
+    pasos.reduce((acc, p) => {
+      const clave = p.paso.startsWith("Fase:") ? "Cambios de fase" : p.paso;
+      acc[clave] = acc[clave] || { paso: clave, peticiones: 0, digitados: 0, elegidos: 0 };
+      acc[clave].peticiones += 1;
+      acc[clave].digitados += p.digitados;
+      acc[clave].elegidos += p.elegidos;
+      return acc;
+    }, {})
+  );
+  const informe = {
+    medido_en: new Date().toISOString(),
+    base: process.env.DB_NAME,
+    codigos: c,
+    totales: {
+      peticiones: pasos.length,
+      digitados: pasos.reduce((n, p) => n + p.digitados, 0),
+      elegidos: pasos.reduce((n, p) => n + p.elegidos, 0),
+      duracion_ms: Math.round(duracion),
+      ms_por_peticion: Math.round(pasos.reduce((n, p) => n + p.ms, 0) / pasos.length),
+    },
+    por_paso: porPaso,
+    datos_repetidos: resultado.repetidos,
+    no_soportado: NO_SOPORTADO,
+    esperadas,
+    otras_desconexiones: otras,
+  };
+
+  console.log(`\nEscenario de evaluación — proyecto ${c.proyecto} en ${process.env.DB_NAME}\n`);
+  porPaso.forEach((p) =>
+    console.log(
+      `  ${p.paso.padEnd(34)} ${String(p.peticiones).padStart(3)} pet. · ${String(p.digitados).padStart(3)} digitados · ${p.elegidos} elegidos`
+    )
+  );
+  const t = informe.totales;
+  console.log(
+    `  ${"TOTAL".padEnd(34)} ${String(t.peticiones).padStart(3)} pet. · ${String(t.digitados).padStart(3)} digitados · ${t.elegidos} elegidos · ${t.duracion_ms} ms`
+  );
+  console.log("\nMismo dato escrito o elegido varias veces:");
+  informe.datos_repetidos.forEach((d) =>
+    console.log(
+      `  ${d.dato.padEnd(24)} ${String(d.veces).padStart(2)} veces  (${d.donde.join(", ")})`
+    )
+  );
+  console.log("\nNo se puede registrar hoy:");
+  if (!NO_SOPORTADO.length) console.log("  (nada)");
+  NO_SOPORTADO.forEach((n) => console.log(`  - ${n}`));
+  console.log("\nDesconexiones provocadas a propósito:");
+  esperadas.forEach((e) =>
+    console.log(`  ${e.encontrada ? "✓" : "✗"} ${e.id.padEnd(6)} ${e.codigo}`)
+  );
+  console.log("\nOtras desconexiones del proyecto:");
+  if (!otras.length) console.log("  (ninguna)");
+  otras.forEach((o) => console.log(`  ${o.id.padEnd(6)} ${o.texto}: ${o.casos.join(", ")}`));
+  const solas = c.actividadesSolas;
+  console.log(
+    `\nActividades ligadas a un documento marcadas solas: ${solas.completadas} de ${solas.ligadas}`
+  );
+  console.log(
+    `Consumido de almacén del proyecto (${c.almacen.items.join(", ")}): ${pesos(c.almacen.consumido)}`
+  );
+  const costo = c.costo;
+  console.log(
+    `Costo del proyecto antes de IVA: comprometido ${pesos(costo.comprometido)} · pagado ${pesos(costo.pagado)} · consumido ${pesos(costo.consumido)} · compras directas ${pesos(costo.directas)} · costo real ${pesos(costo.costo_real)}`
+  );
+  // El costo real es consumido + directas, al centavo.
+  const cuadra =
+    Math.round((costo.consumido + costo.directas) * 100) === Math.round(costo.costo_real * 100);
+  console.log(`  ${cuadra ? "✓" : "✗"} costo real = consumido de almacén + compras directas`);
+  const b = c.bom;
+  console.log(
+    `\nBOM del expediente: ${b.lineas} líneas, ${b.por_pedir} por pedir. ${b.compresor_con_codigo ? "✓" : "✗"} el compresor tomó en la BOM el código que le puso la OC`
+  );
+  const reuso = c.reutilizacion;
+  console.log(
+    `Segundo proyecto del mismo modelo (${reuso.proyecto}): ${reuso.digitados_modelo} campos digitados para llevar el modelo, frente a ${reuso.digitados_expediente} del expediente completo`
+  );
+  const version = c.version;
+  console.log(
+    `Cambio aprobado antes de comprar: el diseño pasó a v${version.del_cambio}; quedaron con la versión anterior ${version.con_version_anterior} requisiciones o equipos`
+  );
+  const presupuesto = c.presupuesto;
+  const presupuestoOk = presupuesto.automatico && presupuesto.actual === 170000000;
+  console.log(
+    `Presupuesto de las cotizaciones aceptadas (origen + adicional), antes de IVA: ${pesos(presupuesto.actual)} ${presupuestoOk ? "✓" : "✗ (se esperaba $170.000.000,00)"}`
+  );
+  const falla = c.cambioFalla;
+  console.log(
+    `Falla en campo del reporte ${c.reporte}: ${falla ? `${falla.codigo_expediente}, cambio N° ${falla.numero} (${falla.estado}) ✓` : "no llegó al expediente ✗"}`
+  );
+  console.log("\nPrevenidas desde la 2b, la 2c, la 3a, la 3b y la 4 (el ERP las rechaza):");
+  c.prevenidas.forEach((p) =>
+    console.log(
+      `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`
+    )
+  );
+  if (c.evidencia) console.log(`\nEvidencia en el Drive local: ${c.evidencia}`);
+
+  fs.mkdirSync(entorno.CARPETA, { recursive: true });
+  const archivo = path.join(
+    entorno.CARPETA,
+    `escenario-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`
+  );
+  fs.writeFileSync(archivo, JSON.stringify(informe, null, 2));
+  console.log(`\nGuardado en ${path.relative(process.cwd(), archivo)}`);
+  if (
+    esperadas.some((e) => !e.encontrada) ||
+    c.prevenidas.some((p) => !p.ok) ||
+    !cuadra ||
+    !presupuestoOk ||
+    !falla
+  ) {
+    process.exitCode = 1;
+  }
+}
+
+if (require.main === module) {
+  principal().catch((error) => {
+    console.error(`El escenario falló: ${error.message}`);
+    process.exit(1);
+  });
+}
+
+// La carga de volumen repite el mismo recorrido.
+module.exports = { recorrer };

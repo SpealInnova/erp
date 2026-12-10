@@ -1,14 +1,28 @@
 const verificacionesRepositorio = require("../repositorios/verificacionesRepositorio");
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
+const requisitosEntradaRepositorio = require("../repositorios/requisitosEntradaRepositorio");
 const auditoria = require("./auditoria");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
+const { soloLigaPorRevisar } = require("../dominio/trazabilidadDiseno");
 const {
   ErrorExpedienteNoEncontrado,
   ErrorExpedienteNoEditable,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
+const { ErrorRequisitoInvalido } = require("../dominio/erroresTrazabilidad");
 
 const TABLA = "verificaciones";
+
+// La verificación se liga a un requisito de este expediente por su id (Fase 3b); su nombre
+// queda en requisito_verificado.
+async function conRequisito(pool, expedienteId, datos) {
+  if (!datos.requisito_id) return datos;
+  const requisito = await requisitosEntradaRepositorio.obtenerPorId(pool, datos.requisito_id);
+  if (!requisito || Number(requisito.expediente_id) !== Number(expedienteId)) {
+    throw new ErrorRequisitoInvalido();
+  }
+  return { ...datos, requisito_verificado: requisito.requisito };
+}
 
 async function obtenerExpediente(pool, expedienteId) {
   const expediente = await expedientesDisenoRepositorio.obtenerPorId(pool, expedienteId);
@@ -29,7 +43,7 @@ async function crearVerificacion(pool, expedienteId, datos, usuarioId) {
   asegurarEditable(expediente);
 
   const id = await verificacionesRepositorio.crear(pool, expedienteId, {
-    ...datos,
+    ...(await conRequisito(pool, expedienteId, datos)),
     created_by: usuarioId,
   });
   const verificacion = await verificacionesRepositorio.obtenerPorId(pool, id);
@@ -62,9 +76,15 @@ async function obtenerVerificacion(pool, id) {
 async function actualizarVerificacion(pool, id, datos, usuarioId) {
   const anterior = await obtenerVerificacion(pool, id);
   const expediente = await obtenerExpediente(pool, anterior.expediente_id);
-  asegurarEditable(expediente);
+  // Una verificación anterior a la 3b sin requisito ("por revisar") se puede ligar aunque el
+  // expediente ya esté liberado; lo demás, solo en pendiente.
+  if (!soloLigaPorRevisar(datos, anterior, "requisito_id")) asegurarEditable(expediente);
 
-  await verificacionesRepositorio.actualizar(pool, id, datos);
+  await verificacionesRepositorio.actualizar(
+    pool,
+    id,
+    await conRequisito(pool, anterior.expediente_id, datos)
+  );
   const actualizada = await verificacionesRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {

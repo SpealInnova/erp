@@ -2,12 +2,13 @@ const path = require("path");
 const express = require("express");
 const { crearPool } = require("./config/db");
 const { verificarConexion } = require("./servicios/estadoBaseDatos");
+const driveLocal = require("./servicios/driveLocal");
 const { crearAuthRutas } = require("./rutas/authRutas");
 const { crearClientesRutas } = require("./rutas/clientesRutas");
 const { crearProyectosRutas } = require("./rutas/proyectosRutas");
+const { crearProyectoCotizacionesRutas } = require("./rutas/proyectoCotizacionesRutas");
 const { crearProyectoActividadesRutas } = require("./rutas/proyectoActividadesRutas");
 const { crearLineaTiempoRutas } = require("./rutas/lineaTiempoRutas");
-const { crearProyectoEquipoRutas } = require("./rutas/proyectoEquipoRutas");
 const { crearProyectoFaseResponsablesRutas } = require("./rutas/proyectoFaseResponsablesRutas");
 const { crearProyectoDocumentosRutas } = require("./rutas/proyectoDocumentosRutas");
 const { crearResumenEtapasRutas } = require("./rutas/resumenEtapasRutas");
@@ -18,15 +19,14 @@ const { crearOrdenesCompraRutas } = require("./rutas/ordenesCompraRutas");
 const { crearExpedientesDisenoRutas } = require("./rutas/expedientesDisenoRutas");
 const { crearRequisitosEntradaRutas } = require("./rutas/requisitosEntradaRutas");
 const { crearSalidasDisenoRutas } = require("./rutas/salidasDisenoRutas");
+const { crearBomExpedienteRutas, crearBomProyectoRutas } = require("./rutas/bomRutas");
 const { crearVerificacionesRutas } = require("./rutas/verificacionesRutas");
 const { crearValidacionesRutas } = require("./rutas/validacionesRutas");
 const { crearRevisionesDisenoRutas } = require("./rutas/revisionesDisenoRutas");
 const { crearRiesgosDisenoRutas } = require("./rutas/riesgosDisenoRutas");
 const { crearCambiosDisenoRutas } = require("./rutas/cambiosDisenoRutas");
 const { crearTransferenciasRutas } = require("./rutas/transferenciasRutas");
-const {
-  crearReportesServicioTecnicoRutas,
-} = require("./rutas/reportesServicioTecnicoRutas");
+const { crearReportesServicioTecnicoRutas } = require("./rutas/reportesServicioTecnicoRutas");
 const { crearParametrosMedidosRutas } = require("./rutas/parametrosMedidosRutas");
 const { crearActasCierreRutas } = require("./rutas/actasCierreRutas");
 const { crearActasEntregaRutas } = require("./rutas/actasEntregaRutas");
@@ -40,7 +40,9 @@ const { crearListadoMaestroServiciosRutas } = require("./rutas/listadoMaestroSer
 const { crearArchivosAdjuntosRutas } = require("./rutas/archivosAdjuntosRutas");
 const { crearTablerosRutas } = require("./rutas/tablerosRutas");
 const { crearEquiposRutas } = require("./rutas/equiposRutas");
+const { crearProyectoModelosRutas } = require("./rutas/proyectoModelosRutas");
 const { crearVersionesRutas } = require("./rutas/versionesRutas");
+const { crearInventarioRutas } = require("./rutas/inventarioRutas");
 const { requireAuth } = require("./middlewares/requireAuth");
 const { manejadorErrores } = require("./middlewares/manejadorErrores");
 
@@ -72,6 +74,10 @@ function crearApp() {
 
   const carpetaPublica = path.join(__dirname, "public");
   app.use(express.static(carpetaPublica));
+  // Evidencias del Drive local: solo en desarrollo, con DRIVE_LOCAL_DIR y base local.
+  if (driveLocal.activo()) {
+    app.use(driveLocal.RUTA_WEB, express.static(driveLocal.carpetaRaiz()));
+  }
   app.get("/login", (req, res) => res.sendFile(path.join(carpetaPublica, "login.html")));
   app.get("/restablecer-password", (req, res) =>
     res.sendFile(path.join(carpetaPublica, "restablecer-password.html"))
@@ -90,36 +96,18 @@ function crearApp() {
   app.use("/auth", crearAuthRutas(pool));
   app.use("/clientes", requireAuth, crearClientesRutas(pool));
   app.use("/proyectos", requireAuth, crearProyectosRutas(pool));
-  app.use(
-    "/proyectos/:proyectoId/actividades",
-    requireAuth,
-    crearProyectoActividadesRutas(pool)
-  );
-  app.use(
-    "/proyectos/:proyectoId/linea-tiempo",
-    requireAuth,
-    crearLineaTiempoRutas(pool)
-  );
-  app.use(
-    "/proyectos/:proyectoId/equipo",
-    requireAuth,
-    crearProyectoEquipoRutas(pool)
-  );
+  app.use("/proyectos/:proyectoId/actividades", requireAuth, crearProyectoActividadesRutas(pool));
+  app.use("/proyectos/:proyectoId/linea-tiempo", requireAuth, crearLineaTiempoRutas(pool));
   app.use(
     "/proyectos/:proyectoId/fase-responsables",
     requireAuth,
     crearProyectoFaseResponsablesRutas(pool)
   );
-  app.use(
-    "/proyectos/:proyectoId/documentos",
-    requireAuth,
-    crearProyectoDocumentosRutas(pool)
-  );
-  app.use(
-    "/proyectos/:proyectoId/resumen-etapas",
-    requireAuth,
-    crearResumenEtapasRutas(pool)
-  );
+  app.use("/proyectos/:proyectoId/documentos", requireAuth, crearProyectoDocumentosRutas(pool));
+  app.use("/proyectos/:proyectoId/resumen-etapas", requireAuth, crearResumenEtapasRutas(pool));
+  app.use("/proyectos/:proyectoId/bom", requireAuth, crearBomProyectoRutas(pool));
+  app.use("/proyectos/:proyectoId/modelos", requireAuth, crearProyectoModelosRutas(pool));
+  app.use("/proyectos/:proyectoId/cotizaciones", requireAuth, crearProyectoCotizacionesRutas(pool));
   app.use("/cotizaciones", requireAuth, crearCotizacionesRutas(pool));
   app.use("/proveedores", requireAuth, crearProveedoresRutas(pool));
   app.use("/requisiciones", requireAuth, crearRequisicionesRutas(pool));
@@ -135,6 +123,7 @@ function crearApp() {
     requireAuth,
     crearSalidasDisenoRutas(pool)
   );
+  app.use("/expedientes-diseno/:expedienteId/bom", requireAuth, crearBomExpedienteRutas(pool));
   app.use(
     "/expedientes-diseno/:expedienteId/verificaciones",
     requireAuth,
@@ -165,11 +154,7 @@ function crearApp() {
     requireAuth,
     crearTransferenciasRutas(pool)
   );
-  app.use(
-    "/reportes-servicio-tecnico",
-    requireAuth,
-    crearReportesServicioTecnicoRutas(pool)
-  );
+  app.use("/reportes-servicio-tecnico", requireAuth, crearReportesServicioTecnicoRutas(pool));
   app.use(
     "/reportes-servicio-tecnico/:reporteId/parametros-medidos",
     requireAuth,
@@ -188,6 +173,7 @@ function crearApp() {
   app.use("/tableros", requireAuth, crearTablerosRutas(pool));
   app.use("/equipos", requireAuth, crearEquiposRutas(pool));
   app.use("/versiones", requireAuth, crearVersionesRutas(pool));
+  app.use("/inventario", requireAuth, crearInventarioRutas(pool));
 
   app.use(manejadorErrores);
 

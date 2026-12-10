@@ -11,6 +11,8 @@ const DIR_ADMINISTRATIVO = "Director Administrativo y Financiero";
 const DIR_OPERACIONES = "Director de Operaciones y Producción";
 const JEFE_PROYECTOS = "Jefe de Proyectos";
 const JEFE_SIG = "Jefe Sistema Integrado De Gestion";
+const ALMACENISTA = "Coordinador de Almacén / Almacenista";
+const AUXILIAR_COMPRAS_ALMACEN = "Auxiliar de compras y almacen";
 
 const PERMISOS = {
   // Pasar una OC de "pendiente de aprobar" a "aprobada, pendiente de pago".
@@ -27,6 +29,10 @@ const PERMISOS = {
   versionar_proyecto: [DIR_OPERACIONES, JEFE_PROYECTOS],
   versionar_cotizacion: ["Gerente Comercial", "Coordinador Comercial"],
   versionar_oc: [DIR_ADMINISTRATIVO, "Coordinador de Compras"],
+  // Crear ítems del inventario sin cantidad (el material nuevo de una
+  // requisición; decisión del usuario, 2026-12-04, Fase 2b). Almacén también
+  // los crea con su permiso de registrar.
+  crear_item_inventario: ["Coordinador de Compras"],
   versionar_acta: [DIR_OPERACIONES, JEFE_PROYECTOS, "Jefe de Produccion e Instalaciones", JEFE_SIG],
   versionar_reporte: [DIR_OPERACIONES, "Jefe de Soporte Tecnico y mantenimiento", JEFE_SIG],
   // Tablero gerencial y tiempos de los procesos: solo cargos directivos
@@ -38,6 +44,11 @@ const PERMISOS = {
   // Auditoría (quién cambió qué y cuándo en todo el ERP): solo el rol admin
   // y el Gerente General (decisión del usuario, 2026-11-24).
   ver_auditoria: [],
+  // Almacén (FO-AM-001): crear y editar ítems y registrar entradas, salidas, ajustes,
+  // préstamos y devoluciones (decisión del usuario, 2026-12-04). Los demás consultan.
+  registrar_inventario: [ALMACENISTA, AUXILIAR_COMPRAS_ALMACEN],
+  // El Coordinador de Inventarios de gases, solo con los ítems de gas.
+  registrar_inventario_gases: ["Coordinador de Inventarios de gases"],
 };
 
 // Un error de digitación en un cargo dejaría el permiso sin nadie: se detecta
@@ -100,4 +111,5 @@ module.exports = {
   esSuperusuario,
   tienePermiso,
   permisosDe,
+  normalizarCargo,
 };

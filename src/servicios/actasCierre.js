@@ -18,6 +18,7 @@ const {
   ErrorItemsVacios,
   ErrorActaEntregaNoExiste,
 } = require("../dominio/erroresActasCierre");
+const proyectoActividades = require("./proyectoActividades");
 
 const TABLA = "actas_cierre_satisfaccion";
 const MAX_INTENTOS_CODIGO = 3;
@@ -91,6 +92,9 @@ async function crearActa(pool, datos, usuarioId) {
     datosAnteriores: null,
     datosNuevos: acta,
   });
+
+  // Marca las actividades ligadas a este documento (requisitosDeFase.js).
+  await proyectoActividades.sincronizarConDocumentos(pool, proyecto.id, usuarioId);
 
   return acta;
 }
