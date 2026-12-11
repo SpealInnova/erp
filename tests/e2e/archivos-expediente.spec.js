@@ -96,7 +96,7 @@ test("planos de una salida y archivos del expediente; liberado quedan de solo le
   // Archivos del expediente, en Liberación
   await page
     .getByRole("navigation", { name: "Pasos del expediente" })
-    .getByRole("button", { name: /Paso 10: Liberación/ })
+    .getByRole("button", { name: /Paso 12: Liberación/ })
     .click();
   const bloque = page.getByRole("region", { name: "Archivos del expediente" });
   await bloque.getByLabel("Archivo", { exact: true }).setInputFiles({

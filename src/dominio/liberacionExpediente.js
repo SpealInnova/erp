@@ -8,10 +8,11 @@
 // automático, queda vacío.
 const { ESTADOS } = require("./estadoExpedienteDiseno");
 const { evaluarGestion } = require("./gestionRiesgos");
+const moduloLogico = require("./moduloLogico");
 
-// Listas de la gestión de riesgos (Fase 6a): planes_gestion_riesgos y
-// preliberacion_criterios del expediente.
-const LISTAS_GESTION = ["planes", "criterios"];
+// Listas que no son pasos de registros: la gestión de riesgos (Fase 6a, planes_gestion_riesgos
+// y preliberacion_criterios) y el módulo lógico (Fase 6d, configuraciones_modulo_logico).
+const LISTAS_EXTRA = ["planes", "criterios", "modulos"];
 
 const NIVEL_RIESGO_ALTO = 10; // severidad × probabilidad (1 a 5 cada una)
 
@@ -29,6 +30,7 @@ const SIN_NIVEL = "No hay nivel de riesgo (FO-ID-009).";
 const DEMOSTRAR = "No se demuestra que la salida cumple su requisito (FO-ID-001, Verificación).";
 const PROBAR = "No se prueba que el equipo sirva para el uso del cliente (FO-ID-001, Validación).";
 const ENTREGAR = "Las áreas no reciben los documentos para fabricar (FO-ID-001, Transferencia).";
+const PLANIFICAR = "El diseño no tiene su planificación documentada (FO-ID-001, Planificación).";
 
 // En el orden del control de diseño. "uno"/"varios" nombran los registros.
 const PASOS = [
@@ -180,6 +182,19 @@ const PASOS = [
       { campo: "metodo", etiqueta: "Método", efecto: DEMOSTRAR, afecta: [CALIDAD, CLIENTE] },
       { campo: "criterio", etiqueta: "Criterio", efecto: DEMOSTRAR, afecta: [CALIDAD, CLIENTE] },
       { campo: "evidencia", etiqueta: "Evidencia", efecto: DEMOSTRAR, afecta: [CALIDAD, CLIENTE] },
+      // Fase 6d (FO-ID-001, Verificación). La salida relacionada es opcional.
+      {
+        campo: "responsable_id",
+        etiqueta: "Responsable",
+        efecto: "No se sabe quién verificó (FO-ID-001, Verificación).",
+        afecta: [CALIDAD],
+      },
+      {
+        campo: "fecha",
+        etiqueta: "Fecha",
+        efecto: "No se sabe cuándo se verificó (FO-ID-001, Verificación).",
+        afecta: [CALIDAD],
+      },
     ],
   },
   {
@@ -195,6 +210,26 @@ const PASOS = [
         etiqueta: "Condición de prueba",
         efecto: PROBAR,
         afecta: [CALIDAD, CLIENTE],
+      },
+      // Fase 6d (FO-ID-001, Validación).
+      {
+        campo: "criterio_aceptacion",
+        etiqueta: "Criterio de aceptación",
+        efecto: "No se sabe cuándo la validación es conforme (FO-ID-001, Validación).",
+        afecta: [CALIDAD, CLIENTE],
+      },
+      { campo: "evidencia", etiqueta: "Evidencia", efecto: PROBAR, afecta: [CALIDAD, CLIENTE] },
+      {
+        campo: "responsable_id",
+        etiqueta: "Responsable",
+        efecto: "No se sabe quién validó (FO-ID-001, Validación).",
+        afecta: [CALIDAD],
+      },
+      {
+        campo: "fecha",
+        etiqueta: "Fecha",
+        efecto: "No se sabe cuándo se validó (FO-ID-001, Validación).",
+        afecta: [CALIDAD],
       },
     ],
   },
@@ -473,6 +508,88 @@ function evaluarGestionRiesgos(expediente, { planes, criterios, riesgos }) {
   };
 }
 
+// Planificación (Fase 6d, FO-ID-001, hoja Planificación): datos del expediente. Los 4 textos
+// llegan con los del formato al crearlo (dominio/plantillaFoId001.js).
+const PLANIFICACION = {
+  clave: "planificacion",
+  titulo: "Planificación",
+  datos: [
+    {
+      campo: "responsable_planificacion_id",
+      etiqueta: "Responsable de planificación",
+      efecto: "No se sabe quién planifica el diseño (FO-ID-001, Planificación).",
+      afecta: [RESPONSABLE],
+    },
+    {
+      campo: "fecha_inicio_documentacion",
+      etiqueta: "Fecha de inicio de la documentación",
+      efecto: "No se sabe desde cuándo se documenta el diseño (FO-ID-001, Planificación).",
+      afecta: [RESPONSABLE, CALIDAD],
+    },
+    { campo: "motivo_documentacion", etiqueta: "Motivo de documentación" },
+    { campo: "etapas_aplicables", etiqueta: "Etapas aplicables" },
+    { campo: "recursos_requeridos", etiqueta: "Recursos requeridos" },
+    { campo: "criterios_aceptacion_generales", etiqueta: "Criterios de aceptación generales" },
+  ].map((d) => ({ efecto: PLANIFICAR, afecta: [RESPONSABLE, CALIDAD], ...d })),
+};
+
+function evaluarPlanificacion(expediente) {
+  const sinDato = PLANIFICACION.datos.filter((d) => vacio(expediente[d.campo]));
+  const llenos = PLANIFICACION.datos.length - sinDato.length;
+  return {
+    clave: PLANIFICACION.clave,
+    ok: sinDato.length === 0,
+    texto: sinDato.length
+      ? `${llenos} de ${PLANIFICACION.datos.length} datos de la planificación`
+      : "Planificación completa",
+    total: llenos,
+    corto: "Planificación",
+    faltantes: sinDato.map((d) => ({
+      paso: PLANIFICACION.clave,
+      titulo: PLANIFICACION.titulo,
+      campo: d.campo,
+      etiqueta: d.etiqueta,
+      efecto: d.efecto,
+      alCompletar: "",
+      afecta: d.afecta,
+      registros: [],
+    })),
+  };
+}
+
+// Módulo lógico (Fase 6d, FO-ID-001, hoja Configuración módulo): las reglas son de
+// dominio/moduloLogico.js; aquí solo se dice qué falta, cómo afecta y a quién.
+const MODULO = { clave: "modulo_logico", titulo: "Módulo lógico" };
+
+function evaluarModuloLogico({ modulos }) {
+  const config = modulos[0] || null;
+  const { ok, aplica, faltan } = moduloLogico.evaluar(config);
+  let texto = "Módulo lógico respaldado y probado";
+  if (aplica === "no") texto = "El equipo no lleva módulo lógico";
+  else if (!aplica) texto = "Indicar si el equipo lleva módulo lógico";
+  else if (!ok) texto = `Módulo lógico: faltan ${faltan.length} datos`;
+  return {
+    clave: MODULO.clave,
+    ok,
+    texto,
+    total: config ? 1 : 0,
+    corto: "Módulo lógico",
+    faltantes: faltan.map(({ campo, etiqueta }) => ({
+      paso: MODULO.clave,
+      titulo: MODULO.titulo,
+      campo,
+      etiqueta,
+      efecto:
+        campo === "aplica"
+          ? "No se sabe si el equipo lleva módulo lógico (FO-ID-001, Configuración módulo)."
+          : "La configuración del módulo lógico no queda respaldada y probada (FO-ID-001, Configuración módulo).",
+      alCompletar: "",
+      afecta: [RESPONSABLE, PRODUCCION, SERVICIO],
+      registros: [],
+    })),
+  };
+}
+
 function evaluarEquipo(expediente) {
   const sinDato = EQUIPO.datos.filter((d) => vacio(expediente[d.campo]));
   return {
@@ -498,22 +615,28 @@ function evaluarEquipo(expediente) {
 
 /**
  * listas: registros de cada paso (de uno o de varios expedientes, con
- * expediente_id), más planes y criterios de la gestión de riesgos (Fase 6a). El
- * expediente trae resultado_preliberacion.
+ * expediente_id), más planes y criterios de la gestión de riesgos (Fase 6a) y la
+ * configuración del módulo lógico (modulos, Fase 6d). El expediente trae
+ * resultado_preliberacion y los datos de la planificación.
  * Los faltantes solo se exigen mientras el expediente está pendiente.
  */
 function evaluarExpediente(expediente, listas) {
   const propias = {};
-  [...PASOS.map((p) => p.clave), ...LISTAS_GESTION].forEach((clave) => {
+  [...PASOS.map((p) => p.clave), ...LISTAS_EXTRA].forEach((clave) => {
     propias[clave] = (listas[clave] || []).filter((x) => x.expediente_id === expediente.id);
   });
-  // La gestión de riesgos va justo después de los riesgos, como en el expediente guiado.
+  // En el orden del expediente guiado: la planificación primero, la gestión de riesgos
+  // después de los riesgos y el módulo lógico después de las validaciones.
+  const despues = {
+    riesgos: () => evaluarGestionRiesgos(expediente, propias),
+    validaciones: () => evaluarModuloLogico(propias),
+  };
   const evaluados = [
-    ...PASOS.flatMap((p) =>
-      p.clave === "riesgos"
-        ? [evaluarPaso(p, propias), evaluarGestionRiesgos(expediente, propias)]
-        : [evaluarPaso(p, propias)]
-    ),
+    evaluarPlanificacion(expediente),
+    ...PASOS.flatMap((p) => [
+      evaluarPaso(p, propias),
+      ...(despues[p.clave] ? [despues[p.clave]()] : []),
+    ]),
     evaluarEquipo(expediente),
   ];
   const pendiente = expediente.estado_liberacion === ESTADOS.PENDIENTE;

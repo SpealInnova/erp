@@ -1044,6 +1044,47 @@ td.celda-acciones .boton + .boton {
   color: var(--ink-soft);
 }
 
+/* Planificación y módulo lógico del expediente (Fase 6d, controlDiseno.js). */
+.seccion-control-diseno .cd-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 4px 16px;
+}
+
+.seccion-control-diseno .cd-form .acciones,
+.seccion-control-diseno .cd-modulo {
+  grid-column: 1 / -1;
+}
+
+.seccion-control-diseno .cd-modulo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--borde-suave);
+}
+
+.seccion-control-diseno .cd-modulo[hidden] {
+  display: none;
+}
+
+.seccion-control-diseno .cd-modulo legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.seccion-control-diseno .cd-estado {
+  margin-bottom: 10px;
+}
+
+.seccion-control-diseno .cd-falta {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  color: var(--ink-soft);
+}
+
 /* Archivos del expediente, en el paso Liberación (Fase 6b, archivosExpediente.js). */
 .exp-archivos {
   margin-top: 20px;

@@ -3,14 +3,16 @@ const { contarArchivos } = require("./archivosAdjuntosRepositorio");
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO salidas_diseno
-      (expediente_id, salida, codigo_version, responsable_id, fecha, estado, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      (expediente_id, salida, codigo_version, responsable_id, fecha, relacion_entrada, estado,
+       created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       expedienteId,
       datos.salida,
       datos.codigo_version || null,
       datos.responsable_id,
       datos.fecha || null,
+      datos.relacion_entrada || null,
       datos.estado || null,
       datos.created_by,
     ]

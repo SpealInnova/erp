@@ -206,3 +206,24 @@ FROM cambios_diseno c
 JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
 WHERE c.deleted_at IS NULL AND c.estado = 'aprobado'
 ORDER BY e.codigo_expediente, c.numero;
+-- ---------------------------------------------------------------------------
+-- Fase 6d: módulo lógico, planificación y datos del FO-ID-001 (migraciones
+-- 111 a 115). No bloquean el despliegue. Usan el esquema de hoy, antes de las
+-- migraciones.
+-- ---------------------------------------------------------------------------
+
+-- 19) Expedientes pendientes. Desde la 6d, para liberarlos como Aprobado piden
+--     además la planificación (responsable, fecha de inicio y 4 textos; los
+--     anteriores no se rellenan: el formulario ofrece "Usar los del FO-ID-001"),
+--     el módulo lógico (si lo lleva, con respaldo, prueba de secuencia y prueba
+--     funcional conforme), responsable y fecha en cada verificación, y criterio,
+--     evidencia, responsable y fecha en cada validación. Con restricciones o
+--     rechazado siguen igual.
+SELECT e.codigo_expediente, e.modelo,
+       (SELECT COUNT(*) FROM verificaciones v
+        WHERE v.expediente_id = e.id AND v.deleted_at IS NULL) AS verificaciones,
+       (SELECT COUNT(*) FROM validaciones q
+        WHERE q.expediente_id = e.id AND q.deleted_at IS NULL) AS validaciones
+FROM expedientes_diseno e
+WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'pendiente'
+ORDER BY e.codigo_expediente;

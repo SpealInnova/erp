@@ -168,7 +168,7 @@ module.exports = async function globalTeardown() {
       `${PREFIJO_DATOS_E2E}%`,
     ]);
     // Expedientes de diseño de las pruebas y sus secciones (antes que los proyectos). La
-    // verificación apunta a su requisito (Fase 3b): se borra antes.
+    // verificación apunta a su requisito (Fase 3b) y a su salida (Fase 6d): se borra antes.
     const expedientesE2E = `SELECT id FROM expedientes_diseno WHERE proyecto_id IN (${proyectosE2E})`;
     // La evaluación de impacto apunta a su cambio, y el cambio a su riesgo (Fase 6c).
     await pool.query(
@@ -187,6 +187,7 @@ module.exports = async function globalTeardown() {
       "transferencias",
       "planes_gestion_riesgos",
       "preliberacion_criterios",
+      "configuraciones_modulo_logico", // Fase 6d
     ]) {
       await pool.query(
         `DELETE FROM ${seccion} WHERE expediente_id IN (${expedientesE2E})`,

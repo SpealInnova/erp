@@ -1,6 +1,8 @@
 const { listarPaginado } = require("./consultaListado");
 
 const COLUMNAS_FILA = `e.*, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS creado,
+  DATE_FORMAT(e.fecha_inicio_documentacion, '%Y-%m-%d') AS fecha_inicio_documentacion,
+  pl.nombre AS responsable_planificacion_nombre,
   p.codigo_pry AS proyecto_codigo, p.nombre_proyecto AS proyecto_nombre,
   p.estado AS proyecto_estado, c.id AS cliente_id, c.nombre_razon_social AS cliente_nombre,
   u.nombre AS responsable_nombre, r.nombre AS proyecto_responsable_nombre,
@@ -16,6 +18,7 @@ const DESDE = `FROM expedientes_diseno e
   LEFT JOIN proyectos p ON p.id = e.proyecto_id
   LEFT JOIN clientes c ON c.id = p.cliente_id
   LEFT JOIN usuarios u ON u.id = e.responsable_diseno_id
+  LEFT JOIN usuarios pl ON pl.id = e.responsable_planificacion_id
   LEFT JOIN usuarios r ON r.id = p.responsable_id`;
 
 // Lo registrado en cada paso, con los datos que revisa
@@ -34,9 +37,12 @@ const PASOS = {
     "verificaciones",
     `(SELECT r.id FROM requisitos_entrada r
        WHERE r.id = verificaciones.requisito_id AND r.deleted_at IS NULL) AS requisito_id,
-     requisito_verificado, metodo, criterio, resultado, evidencia`,
+     requisito_verificado, metodo, criterio, resultado, evidencia, responsable_id, fecha`,
   ],
-  validaciones: ["validaciones", "metodo, condicion_prueba, resultado"],
+  validaciones: [
+    "validaciones",
+    "metodo, condicion_prueba, criterio_aceptacion, resultado, evidencia, responsable_id, fecha",
+  ],
   cambios: ["cambios_diseno", "estado"],
   transferencias: ["transferencias", "area, area_receptora, fecha, cumple"],
   // Gestión de riesgos (Fase 6a): el plan FO-ID-009 y los criterios del FO-ID-010 marcados a
@@ -46,18 +52,20 @@ const PASOS = {
     "uso_previsto, mal_uso_previsible, fuentes_posproduccion, aprobado_en",
   ],
   criterios: ["preliberacion_criterios", "criterio, cumple, evidencia"],
+  // Módulo lógico (Fase 6d): uno por expediente.
+  modulos: ["configuraciones_modulo_logico", "*"],
 };
 
 async function listarPasos(pool, ids) {
   const claves = Object.keys(PASOS);
   if (!ids.length) return Object.fromEntries(claves.map((clave) => [clave, []]));
   // Una consulta tras otra: en paralelo, cada petición tomaba todas las conexiones del pool
-  // (son 11 listas desde la Fase 6a y el pool tiene 10).
+  // (son 12 listas desde la Fase 6d y el pool tiene 10).
   const listas = {};
   for (const clave of claves) {
     const [tabla, columnas] = PASOS[clave];
     const [filas] = await pool.query(
-      `SELECT id, expediente_id, ${columnas} FROM ${tabla}
+      `SELECT ${columnas === "*" ? "*" : `id, expediente_id, ${columnas}`} FROM ${tabla}
        WHERE deleted_at IS NULL AND expediente_id IN (?) ORDER BY id`,
       [ids]
     );
@@ -93,12 +101,14 @@ async function listarModelos(pool, excluirId = null) {
   return filas;
 }
 
+// Los textos de la planificación (Fase 6d) llegan con los del FO-ID-001.
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO expedientes_diseno
       (codigo_expediente, proyecto_id, producto_nombre, modelo, capacidad_nominal, tecnologia,
-       responsable_diseno_id, estado_liberacion, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       responsable_diseno_id, estado_liberacion, motivo_documentacion, etapas_aplicables,
+       recursos_requeridos, criterios_aceptacion_generales, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.codigo_expediente,
       datos.proyecto_id,
@@ -108,6 +118,10 @@ async function crear(pool, datos) {
       datos.tecnologia || null,
       datos.responsable_diseno_id,
       datos.estado_liberacion,
+      datos.motivo_documentacion || null,
+      datos.etapas_aplicables || null,
+      datos.recursos_requeridos || null,
+      datos.criterios_aceptacion_generales || null,
       datos.created_by,
     ]
   );

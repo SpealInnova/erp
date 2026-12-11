@@ -161,6 +161,11 @@ const SE_ELIGEN = [
   "tipo_documento_referencia",
   "no_serializado",
   "afecta_diseno",
+  // Fase 6d: módulo lógico (Sí/No)
+  "aplica",
+  "respaldo",
+  "control_acceso",
+  "prueba_secuencia",
 ];
 function contar(cuerpo) {
   let digitados = 0;

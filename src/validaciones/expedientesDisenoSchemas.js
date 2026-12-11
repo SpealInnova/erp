@@ -1,6 +1,7 @@
 const { z } = require("zod");
 const { esquemaListado, filtroEstado, FILTRO_FALTANTES } = require("./listados");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
+const { CLAVES_SECCIONES } = require("../dominio/plantillaFoId001");
 
 const crearExpedienteSchema = z.object({
   proyecto_id: z.coerce.number().int().positive(),
@@ -17,12 +18,31 @@ const crearExpedienteSchema = z.object({
 // El modelo es obligatorio: al editar no se vacía.
 const noVacio = z.string().trim().min(1, "No se puede dejar vacío").optional();
 
+// Planificación (Fase 6d, FO-ID-001): se llena por partes; vacío = sin dato. La liberación
+// la pide completa (dominio/liberacionExpediente.js).
+const textoPlan = z.string().trim().max(5000).optional().nullable();
+const planificacion = {
+  responsable_planificacion_id: z
+    .union([z.literal(""), z.coerce.number().int().positive()])
+    .optional()
+    .nullable(),
+  fecha_inicio_documentacion: z
+    .union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha AAAA-MM-DD")])
+    .optional()
+    .nullable(),
+  motivo_documentacion: textoPlan,
+  etapas_aplicables: textoPlan,
+  recursos_requeridos: textoPlan,
+  criterios_aceptacion_generales: textoPlan,
+};
+
 const actualizarExpedienteSchema = z.object({
   producto_nombre: z.string().min(1).optional(),
   modelo: noVacio,
   responsable_diseno_id: z.coerce.number().int().positive().optional(),
   capacidad_nominal: z.string().trim().max(100).optional(),
   tecnologia: z.string().trim().max(50).optional(),
+  ...planificacion,
 });
 
 // Aprobar con restricciones exige escribirlas (dominio/trazabilidadDiseno.js).
@@ -36,7 +56,14 @@ const listarExpedientesQuerySchema = esquemaListado({
   ...FILTRO_FALTANTES,
 });
 
+// "Cargar los del FO-ID-001" (Fase 6d): solo las secciones con plantilla.
+const plantillaParamsSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  seccion: z.enum(CLAVES_SECCIONES),
+});
+
 module.exports = {
+  plantillaParamsSchema,
   crearExpedienteSchema,
   actualizarExpedienteSchema,
   cambiarEstadoSchema,

@@ -15,6 +15,7 @@ const { formatearCodigoExp } = require("../dominio/codigoExpedienteDiseno");
 const { transicionar, ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const { evaluarExpediente, EFECTOS_AL_COMPLETAR } = require("../dominio/liberacionExpediente");
 const trazabilidad = require("../dominio/trazabilidadDiseno");
+const plantilla = require("../dominio/plantillaFoId001");
 const {
   ErrorExpedienteNoEncontrado,
   ErrorProyectoNoExiste,
@@ -72,6 +73,8 @@ async function crearExpediente(pool, datos, usuarioId) {
     (codigo) =>
       expedientesDisenoRepositorio.crear(pool, {
         ...datos,
+        // Fase 6d: la planificación llega con los textos del FO-ID-001.
+        ...plantilla.PLANIFICACION,
         codigo_expediente: codigo,
         estado_liberacion: ESTADOS.PENDIENTE,
         created_by: usuarioId,
@@ -153,10 +156,20 @@ const CATALOGOS = {
   metodos: trazabilidad.METODOS_TRANSFERENCIA,
   etapas: trazabilidad.ETAPAS_REVISION,
   tecnologias: trazabilidad.TECNOLOGIAS,
+  // Fase 6d: los textos de la planificación ("Usar los del FO-ID-001") y las secciones con
+  // "Cargar los del FO-ID-001".
+  plantilla: { planificacion: plantilla.PLANIFICACION, secciones: plantilla.CLAVES_SECCIONES },
 };
 
-// Capacidad y tecnología (Fase 3b) son opcionales: vaciarlas las deja sin dato.
-const OPCIONALES = ["capacidad_nominal", "tecnologia"];
+// Capacidad y tecnología (Fase 3b) y la planificación (Fase 6d) son opcionales al guardar:
+// vaciarlas las deja sin dato.
+const OPCIONALES = [
+  "capacidad_nominal",
+  "tecnologia",
+  "responsable_planificacion_id",
+  "fecha_inicio_documentacion",
+  ...plantilla.CAMPOS_PLANIFICACION,
+];
 const sinVacios = (datos) =>
   Object.fromEntries(
     Object.entries(datos).map(([campo, valor]) => [
@@ -196,9 +209,8 @@ async function actualizarExpediente(pool, id, datos, usuarioId) {
     throw new ErrorExpedienteNoEditable();
   }
 
-  if (datos.responsable_diseno_id) {
-    const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_diseno_id);
-    if (!responsable) {
+  for (const campo of ["responsable_diseno_id", "responsable_planificacion_id"]) {
+    if (datos[campo] && !(await usuariosRepositorio.buscarPorId(pool, datos[campo]))) {
       throw new ErrorResponsableNoExiste();
     }
   }

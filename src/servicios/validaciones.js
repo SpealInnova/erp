@@ -1,10 +1,12 @@
 const validacionesRepositorio = require("../repositorios/validacionesRepositorio");
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
+const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const {
   ErrorExpedienteNoEncontrado,
   ErrorExpedienteNoEditable,
+  ErrorResponsableNoExiste,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorValidacionNoEncontrada } = require("../dominio/erroresValidaciones");
 
@@ -24,9 +26,20 @@ function asegurarEditable(expediente) {
   }
 }
 
+// Fase 6d: el responsable de la validación existe.
+async function exigirResponsable(pool, datos) {
+  if (
+    datos.responsable_id &&
+    !(await usuariosRepositorio.buscarPorId(pool, datos.responsable_id))
+  ) {
+    throw new ErrorResponsableNoExiste();
+  }
+}
+
 async function crearValidacion(pool, expedienteId, datos, usuarioId) {
   const expediente = await obtenerExpediente(pool, expedienteId);
   asegurarEditable(expediente);
+  await exigirResponsable(pool, datos);
 
   const id = await validacionesRepositorio.crear(pool, expedienteId, {
     ...datos,
@@ -63,6 +76,7 @@ async function actualizarValidacion(pool, id, datos, usuarioId) {
   const anterior = await obtenerValidacion(pool, id);
   const expediente = await obtenerExpediente(pool, anterior.expediente_id);
   asegurarEditable(expediente);
+  await exigirResponsable(pool, datos);
 
   await validacionesRepositorio.actualizar(pool, id, datos);
   const actualizada = await validacionesRepositorio.obtenerPorId(pool, id);

@@ -9,6 +9,21 @@ const expediente = {
   estado_liberacion: "pendiente",
   modelo: "PSA-250",
   resultado_preliberacion: "aprobada", // Fase 6a: resultado de la lista FO-ID-010
+  // Fase 6d: planificación (FO-ID-001)
+  responsable_planificacion_id: 5,
+  fecha_inicio_documentacion: "2026-11-01",
+  motivo_documentacion: "Expediente técnico",
+  etapas_aplicables: "Todas",
+  recursos_requeridos: "Personal técnico",
+  criterios_aceptacion_generales: "Pureza, presión y caudal",
+};
+const sinPlanificacion = {
+  responsable_planificacion_id: null,
+  fecha_inicio_documentacion: null,
+  motivo_documentacion: null,
+  etapas_aplicables: "",
+  recursos_requeridos: " ",
+  criterios_aceptacion_generales: null,
 };
 const vacias = () => ({
   requisitos: [],
@@ -21,6 +36,7 @@ const vacias = () => ({
   transferencias: [],
   planes: [],
   criterios: [],
+  modulos: [],
 });
 // Todo registrado y conforme: se puede aprobar.
 const completas = () => ({
@@ -77,6 +93,8 @@ const completas = () => ({
       criterio: "60 psi",
       resultado: "Conforme",
       evidencia: "Registro 2",
+      responsable_id: 5,
+      fecha: "2026-11-05",
     },
   ],
   validaciones: [
@@ -85,7 +103,11 @@ const completas = () => ({
       expediente_id: 1,
       metodo: "fat",
       condicion_prueba: "Nominal",
+      criterio_aceptacion: "Pureza 93 ± 3 %",
       resultado: "conforme",
+      evidencia: "Protocolo 7",
+      responsable_id: 5,
+      fecha: "2026-11-06",
     },
   ],
   cambios: [],
@@ -122,6 +144,8 @@ const completas = () => ({
     cumple,
     evidencia: cumple === "si" ? "Acta" : null,
   })),
+  // Fase 6d: el equipo no lleva módulo lógico.
+  modulos: [{ id: 110, expediente_id: 1, aplica: "no" }],
 });
 const faltante = (r, paso, campo) => r.faltantes.find((f) => f.paso === paso && f.campo === campo);
 
@@ -129,12 +153,13 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
   // Fase 3a: el expediente es del modelo; el serial va en el registro de equipos.
   test("un expediente sin nada: falta cada punto y el modelo", () => {
     const r = evaluarExpediente(
-      { ...expediente, modelo: " ", resultado_preliberacion: null },
+      { ...expediente, ...sinPlanificacion, modelo: " ", resultado_preliberacion: null },
       vacias()
     );
     expect(r.pasos_listos).toBe(1); // sin cambios por decidir ya cuenta como listo
-    expect(r.pasos_total).toBe(10);
+    expect(r.pasos_total).toBe(12);
     expect(r.faltan).toEqual([
+      "Planificación",
       "Requisitos de entrada",
       "Salidas de diseño",
       "Revisión de diseño",
@@ -142,11 +167,13 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       "Gestión de riesgos (0/13)",
       "Verificaciones",
       "Validación conforme",
+      "Módulo lógico",
       "Transferencia a producción",
       "Modelo",
     ]);
-    // 7 puntos, el modelo y 3 de la gestión de riesgos (plan, criterios y resultado)
-    expect(r.faltantes).toHaveLength(11);
+    // 7 puntos, el modelo, 3 de la gestión de riesgos (plan, criterios y resultado), los 6
+    // datos de la planificación y si lleva módulo lógico (Fase 6d)
+    expect(r.faltantes).toHaveLength(18);
     expect(r.faltantes.some((f) => f.campo === "numero_serie")).toBe(false);
     r.faltantes.forEach((f) => {
       expect(f.efecto).not.toBe("");
@@ -158,7 +185,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     const r = evaluarExpediente(expediente, completas());
     expect(r.faltantes).toEqual([]);
     expect(r.faltan).toEqual([]);
-    expect(r.pasos_listos).toBe(10);
+    expect(r.pasos_listos).toBe(12);
     expect(r.riesgos_altos).toBe(1); // 4 × 3 = 12
   });
 
@@ -166,8 +193,11 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     ["requisitos", ["fuente", "criterio_aceptacion", "evidencia", "cumple"]],
     ["salidas", ["codigo_version", "fecha"]],
     ["revisiones", ["fecha", "hallazgos", "acciones"]],
-    ["verificaciones", ["metodo", "criterio", "evidencia"]],
-    ["validaciones", ["metodo", "condicion_prueba"]],
+    ["verificaciones", ["metodo", "criterio", "evidencia", "responsable_id", "fecha"]],
+    [
+      "validaciones",
+      ["metodo", "condicion_prueba", "criterio_aceptacion", "evidencia", "responsable_id", "fecha"],
+    ],
     ["transferencias", ["area", "fecha", "cumple"]],
   ])("%s: cada dato vacío falta y señala su registro", (paso, campos) => {
     campos.forEach((campo) => {
@@ -177,7 +207,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       expect(r.faltantes).toHaveLength(1);
       expect(r.faltantes[0]).toMatchObject({ paso, campo, registros: [listas[paso][0].id] });
       expect(r.pasos.find((p) => p.clave === paso).ok).toBe(false);
-      expect(r.pasos_listos).toBe(9);
+      expect(r.pasos_listos).toBe(11);
     });
   });
 
@@ -194,7 +224,7 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
         ["gestion_riesgos", "criterios"],
       ]);
       expect(faltante(r, "riesgos", campo).registros).toEqual([40]);
-      expect(r.pasos_listos).toBe(8);
+      expect(r.pasos_listos).toBe(10);
     }
   );
 
@@ -310,11 +340,75 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
     expect(r.riesgos_altos).toBe(0);
   });
 
+  // Fase 6d: la planificación (FO-ID-001) va en el expediente.
+  test("planificación: cada dato vacío falta, sin registros", () => {
+    Object.keys(sinPlanificacion).forEach((campo) => {
+      const r = evaluarExpediente({ ...expediente, [campo]: sinPlanificacion[campo] }, completas());
+      expect(r.faltantes).toHaveLength(1);
+      expect(r.faltantes[0]).toMatchObject({ paso: "planificacion", campo, registros: [] });
+      expect(r.pasos.find((p) => p.clave === "planificacion")).toMatchObject({
+        ok: false,
+        texto: "5 de 6 datos de la planificación",
+        total: 5,
+      });
+    });
+  });
+
+  // Fase 6d: el módulo lógico (dominio/moduloLogico.js).
+  test("módulo lógico: sin configuración falta decir si aplica", () => {
+    const r = evaluarExpediente(expediente, { ...completas(), modulos: [] });
+    expect(r.faltantes.map((f) => [f.paso, f.campo])).toEqual([["modulo_logico", "aplica"]]);
+    expect(r.pasos.find((p) => p.clave === "modulo_logico")).toMatchObject({
+      ok: false,
+      texto: "Indicar si el equipo lleva módulo lógico",
+      total: 0,
+    });
+  });
+
+  test("módulo lógico: si aplica, faltan sus datos; completo y conforme queda listo", () => {
+    const listas = completas();
+    listas.modulos = [{ id: 110, expediente_id: 1, aplica: "si", respaldo: "no" }];
+    let r = evaluarExpediente(expediente, listas);
+    const campos = r.faltantes.map((f) => f.campo);
+    expect(campos).toContain("marca_modelo");
+    expect(faltante(r, "modulo_logico", "respaldo").etiqueta).toBe("Respaldo del programa: Sí");
+    expect(r.pasos.find((p) => p.clave === "modulo_logico").ok).toBe(false);
+    listas.modulos[0] = {
+      id: 110,
+      expediente_id: 1,
+      aplica: "si",
+      marca_modelo: "Siemens LOGO 8",
+      version_hardware: "0BA8",
+      version_software: "LOGO Soft Comfort 8.3",
+      archivo_programa: "psa-250.lsc",
+      version_programa: "v3",
+      responsable_id: 5,
+      fecha_carga: "2026-11-07",
+      respaldo: "si",
+      respaldo_ubicacion: "Drive del expediente",
+      control_acceso: "no",
+      prueba_secuencia: "si",
+      prueba_registro: "Registro 9",
+      resultado: "conforme",
+    };
+    r = evaluarExpediente(expediente, listas);
+    expect(r.faltantes).toEqual([]);
+    expect(r.pasos.find((p) => p.clave === "modulo_logico").texto).toBe(
+      "Módulo lógico respaldado y probado"
+    );
+  });
+
+  test("módulo lógico: la configuración de otro expediente no cuenta", () => {
+    const listas = completas();
+    listas.modulos[0].expediente_id = 2;
+    expect(faltante(evaluarExpediente(expediente, listas), "modulo_logico", "aplica")).toBeTruthy();
+  });
+
   test("ya decidido no exige nada, pero conserva sus pasos", () => {
     ["aprobado", "aprobado_con_restricciones", "rechazado"].forEach((estado_liberacion) => {
       const r = evaluarExpediente({ ...expediente, estado_liberacion }, vacias());
       expect(r.faltantes).toEqual([]);
-      expect(r.pasos).toHaveLength(10);
+      expect(r.pasos).toHaveLength(12);
     });
   });
 });

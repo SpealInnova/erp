@@ -5,7 +5,10 @@
    Las 8 secciones del expediente se recorren como pasos, en el orden del
    control de diseño, y la liberación es el último. Desde la Fase 6a, después
    de Riesgos va "Gestión de riesgos" (plan FO-ID-009 y lista FO-ID-010,
-   gestionRiesgos.js), que no es una sección de registros. En la ficha: los pasos, la
+   gestionRiesgos.js), que no es una sección de registros. Desde la 6d, la
+   "Planificación" es el primero y "Módulo lógico" va después de Validaciones
+   (controlDiseno.js); las secciones vacías ofrecen "Cargar los del FO-ID-001".
+   En la ficha: los pasos, la
    relación con otros módulos y qué implica liberar a la izquierda; al centro,
    el paso elegido; arriba, el siguiente paso. En el panel de la lista
    (compacto) van los pasos arriba y el elegido debajo.
@@ -19,6 +22,7 @@
   const { crear, plural } = window.filasExpandibles;
   const LIBERADOS = ["aprobado", "aprobado_con_restricciones"];
   const ORDEN = [
+    "planificacion",
     "requisitos",
     "salidas",
     "revisiones",
@@ -26,10 +30,12 @@
     "gestion_riesgos",
     "verificaciones",
     "validaciones",
+    "modulo_logico",
     "cambios",
     "transferencias",
   ];
   const CORTO = {
+    planificacion: "Responsable, fecha y alcance",
     requisitos: "Qué debe cumplir el diseño",
     salidas: "Planos, listas de materiales",
     revisiones: "Hallazgos y acciones",
@@ -37,6 +43,7 @@
     gestion_riesgos: "Plan FO-ID-009 y lista FO-ID-010",
     verificaciones: "¿La salida cumple el requisito?",
     validaciones: "Prueba para el uso del cliente",
+    modulo_logico: "Programa, respaldo y prueba",
     cambios: "Requieren aprobación",
     transferencias: "Entrega a otras áreas",
     liberacion: "Decisión final",
@@ -44,6 +51,15 @@
   const ESTADO_PASO = { ok: "Completo", en_curso: "En curso", pendiente: "Pendiente" };
   // Pasos que no son secciones de registros (subrecursosExpediente).
   const ESPECIALES = {
+    planificacion: {
+      titulo: "Planificación",
+      ayuda:
+        "Quién planifica, desde cuándo se documenta y con qué recursos y criterios (FO-ID-001).",
+    },
+    modulo_logico: {
+      titulo: "Módulo lógico",
+      ayuda: "Si el equipo lo lleva: su configuración, el respaldo y las pruebas (FO-ID-001).",
+    },
     gestion_riesgos: {
       titulo: "Gestión de riesgos",
       ayuda:
@@ -328,12 +344,44 @@
       centro.replaceChildren(tarjeta);
     }
 
-    // La verificación ofrece los requisitos registrados hasta ese momento.
-    async function requisitosDe(clave) {
-      if (clave !== "verificaciones") return [];
-      const r = await api("GET", `/expedientes-diseno/${id}/requisitos-entrada`);
-      return r.status === 200 ? r.cuerpo.requisitos : [];
+    // La verificación ofrece los requisitos y las salidas (Fase 6d) registrados hasta ese
+    // momento.
+    async function listasDe(clave) {
+      if (clave !== "verificaciones") return { requisitos: [], salidas: [] };
+      const [requisitos, salidas] = await Promise.all([
+        api("GET", `/expedientes-diseno/${id}/requisitos-entrada`),
+        api("GET", `/expedientes-diseno/${id}/salidas-diseno`),
+      ]);
+      return {
+        requisitos: requisitos.status === 200 ? requisitos.cuerpo.requisitos : [],
+        salidas: salidas.status === 200 ? salidas.cuerpo.salidas : [],
+      };
     }
+
+    // Pasos que no son secciones de registros: devuelven el elemento, con enfocar(campo).
+    const MONTAR_ESPECIAL = {
+      planificacion: () =>
+        window.controlDiseno.seccionPlanificacion({
+          expediente: actual,
+          editable: pendiente,
+          opcionesUsuarios,
+          alCambiar: recargar,
+        }),
+      modulo_logico: () =>
+        window.controlDiseno.seccionModuloLogico({
+          expedienteId: id,
+          editable: pendiente,
+          opcionesUsuarios,
+          alCambiar: recargar,
+        }),
+      gestion_riesgos: () =>
+        window.seccionGestionRiesgos({
+          expedienteId: id,
+          editable: pendiente,
+          opcionesUsuarios,
+          alCambiar: recargar,
+        }),
+    };
 
     // faltante (opcional): lo que se va a completar en ese paso.
     async function mostrarPaso(i, faltante) {
@@ -346,23 +394,20 @@
         pintarLiberacion(cab);
         return;
       }
-      if (clave === "gestion_riesgos") {
-        const seccion = await window.seccionGestionRiesgos({
-          expedienteId: id,
-          editable: pendiente,
-          opcionesUsuarios,
-          alCambiar: recargar,
-        });
+      if (MONTAR_ESPECIAL[clave]) {
+        const seccion = await MONTAR_ESPECIAL[clave]();
         if (pasoVisible !== i) return; // ya se eligió otro
         seccion.prepend(cab);
         centro.replaceChildren(seccion);
         if (faltante) seccion.enfocar(faltante.campo);
         return;
       }
-      const requisitos = await requisitosDe(clave);
+      const { requisitos, salidas } = await listasDe(clave);
       const config = subrecursosExpediente(opcionesUsuarios, {
         requisitos,
+        salidas,
         catalogos: actual.catalogos,
+        expedienteId: id,
       }).find((c) => c.clave === clave);
       let acciones = null;
       const editable = pendiente || (liberado && clave === "cambios");

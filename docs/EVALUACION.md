@@ -549,6 +549,44 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     de las corridas del escenario);
   - revisión de sitio local: 66 de 66 pantallas.
 
+## Fase 6d: módulo lógico, planificación y datos del FO-ID-001 (2026-12-11)
+
+- **Reglas únicas:** `src/dominio/moduloLogico.js` (qué pide la hoja Configuración módulo) y
+  `src/dominio/plantillaFoId001.js` (los textos de la planificación y las filas típicas del
+  formato). La liberación suma dos pasos: Planificación (el primero) y Módulo lógico (después de
+  Validaciones); son 12 con Liberación. Como los demás, solo bloquean "Aprobado".
+- **Módulo lógico:** si el equipo no lo lleva, basta con decirlo. Si lo lleva, pide sus 7 datos,
+  el respaldo del programa ("Sí" y dónde está), el control de acceso (y el método si es "Sí"), la
+  prueba de secuencia ("Sí" y su registro) y la prueba funcional conforme. Respaldo y prueba en
+  "Sí" salen del criterio de liberación del formato ("respaldada y probada").
+- **Planificación:** responsable, fecha de inicio y 4 textos. Los expedientes nuevos traen los
+  textos del formato; a los anteriores no se les rellenan: el formulario ofrece "Usar los del
+  FO-ID-001".
+- **Precarga "Cargar los del FO-ID-001":** solo con el expediente pendiente y la sección vacía
+  (409), todo o nada en una transacción, con auditoría por fila y el responsable de diseño como
+  responsable. El formato trae 18 requisitos (14 de Entradas y 4 de Identificación sin más datos),
+  12 salidas, 6 validaciones, 10 riesgos y 8 transferencias. Las verificaciones no se precargan:
+  cada una se liga a un requisito.
+- **Datos que se exigen:** responsable y fecha en las verificaciones; criterio, evidencia,
+  responsable y fecha en las validaciones. Opcionales: la relación con la entrada de la salida y
+  la salida relacionada de la verificación (si es de otro expediente, 400).
+- **Migraciones 111 a 115** (aditivas, se pueden repetir): `configuraciones_modulo_logico` (una
+  por expediente), planificación en `expedientes_diseno`, `salidas_diseno.relacion_entrada` y los
+  datos nuevos de verificaciones y validaciones. No cambian datos. El auditor no suma casos: los
+  expedientes aprobados antes ya quedan por revisar en D16. `docs/prechequeo-produccion.sql`,
+  sección 19.
+- **Escenario y datos ficticios:** llenan la planificación y el módulo lógico
+  (`scripts/evaluacion/controlDiseno.js`) y los datos nuevos, y se siguen liberando como Aprobado.
+  El escenario prueba además que precargar una sección con registros da 409 (prevenida). La
+  revisión de sitio visita los pasos Planificación y Módulo lógico.
+- **No entra (no estaba en el plan):** la tabla de pruebas de funciones del módulo lógico (6 filas)
+  y la firma de aprobación del Director.
+- **Medición (2026-12-11, `erp_eval`):**
+  - escenario: 4 provocadas, 17 prevenidas; 83 peticiones, 283 campos digitados y 130 elegidos
+    (81, 266 y 120 en la 6c: la planificación y el módulo lógico agregan 2 peticiones y 27
+    campos);
+  - revisión de sitio local: 68 de 68 pantallas.
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -621,5 +659,13 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   400, cambio de otro expediente da 404, decidido o con el expediente rechazado da 409, rechazar
   no la pide, aprobar y editar a la vez no dejan un aprobado incompleto, y en la pantalla la
   columna Impacto, el diálogo por partes y de solo lectura después de aprobar).
+- `tests/unit/moduloLogico.test.js`, `tests/unit/plantillaFoId001.test.js`,
+  `tests/integration/controlDiseno.test.js` y `tests/e2e/expediente-guiado.spec.js`: la Fase 6d
+  (módulo lógico que no aplica o completo, respaldo y prueba de secuencia en "Sí", resultado no
+  conforme que no libera, planificación con responsable inexistente 400, precarga todo o nada,
+  solo en una sección vacía y con el expediente pendiente, riesgos precargados que borran el
+  resultado FO-ID-010, salida de otro expediente 400, auditoría escrita, y sin decir si lleva
+  módulo lógico o con una verificación sin responsable no se aprueba; en la pantalla, la planificación, la precarga de Salidas, el módulo
+  lógico y los 12 pasos).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

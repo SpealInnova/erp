@@ -36,31 +36,47 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
 
   await page.goto(`/inicio#/expedientes-diseno/${expediente.id}`);
   const pasos = page.getByRole("navigation", { name: "Pasos del expediente" });
-  await expect(pasos.getByRole("button")).toHaveCount(10);
+  await expect(pasos.getByRole("button")).toHaveCount(12);
   const siguiente = page.getByRole("region", { name: "Siguiente paso del expediente" });
-  await expect(siguiente).toContainText("Registrar los requisitos de entrada");
   await expect(page.locator(".exp-lateral")).toContainText(`${proyecto.codigo_pry}`);
+  const centro = page.locator(".exp-centro");
 
-  // Paso 1: requisito con fuente de una lista; lo que le falta se marca en la tabla
+  // Paso 1 (Fase 6d): la planificación trae los textos del FO-ID-001; faltan responsable y fecha
+  await expect(siguiente).toContainText("Responsable de planificación");
+  await expect(centro).toContainText("Planificación del diseño");
+  await expect(page.locator("#plan-motivo_documentacion")).toHaveValue(
+    "Expediente técnico, requisito de cliente y auditoría"
+  );
+  await page.selectOption("#plan-responsable_planificacion_id", String(usuario.id));
+  await page.fill("#plan-fecha_inicio_documentacion", "2026-11-01");
+  await page.click('button:has-text("Guardar planificación")');
+  await expect(centro).toContainText("Planificación guardada.");
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(2); // planificación y cambios
+  await expect(siguiente).toContainText("Registrar los requisitos de entrada");
+
+  // Paso 2: requisito con fuente de una lista; lo que le falta se marca en la tabla
+  await pasos.getByRole("button", { name: /Paso 2: Requisitos de entrada/ }).click();
   await page.fill("#requisitos-entrada__requisito", "Caudal 5 L/s");
   await page.selectOption("#requisitos-entrada__fuente", "cliente");
   await page.fill("#requisitos-entrada__criterio_aceptacion", "Caudal ≥ 5 L/s por 30 min");
   await page.click('button:has-text("Agregar requisito")');
-  const centro = page.locator(".exp-centro");
   await expect(centro.locator(".tabla-items")).toContainText("Cliente");
   await expect(centro.locator("td.celda-falta")).toHaveCount(2); // evidencia y cumple
   const faltan = page.getByRole("region", { name: "Falta por completar" });
   await expect(faltan).toContainText("Evidencia (requisito)");
 
   // Paso de verificación: el requisito se elige de la lista y su criterio se trae solo
-  await pasos.getByRole("button", { name: /Paso 6: Verificaciones/ }).click();
+  await pasos.getByRole("button", { name: /Paso 7: Verificaciones/ }).click();
   await page.selectOption("#verificaciones__requisito_id", { label: "Caudal 5 L/s" });
   await expect(page.locator("#verificaciones__criterio")).toHaveValue("Caudal ≥ 5 L/s por 30 min");
   await page.selectOption("#verificaciones__metodo", "ensayo");
   await page.selectOption("#verificaciones__resultado", "conforme");
   await page.fill("#verificaciones__evidencia", "Registro de ensayo 1");
+  // Fase 6d: responsable y fecha de la verificación (FO-ID-001)
+  await page.selectOption("#verificaciones__responsable_id", String(usuario.id));
+  await page.fill("#verificaciones__fecha", "2026-11-02");
   await page.click('button:has-text("Agregar verificación")');
-  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(2); // verificación y cambios
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(3); // y verificaciones
 
   // "Completar" abre el requisito en edición, en el dato que falta
   await faltan.getByRole("button", { name: "Completar Evidencia (requisito)" }).click();
@@ -70,18 +86,39 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   await centro.locator("tbody select[name=cumple]").selectOption("si");
   await centro.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(faltan).not.toContainText("(requisito)");
-  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(3); // y requisitos
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(4); // y requisitos
 
   // Riesgo con nivel calculado
-  await pasos.getByRole("button", { name: /Paso 4: Riesgos/ }).click();
+  await pasos.getByRole("button", { name: /Paso 5: Riesgos/ }).click();
   await page.fill("#riesgos-diseno__peligro", "Sobrepresión");
   await page.selectOption("#riesgos-diseno__severidad", "4");
   await page.selectOption("#riesgos-diseno__probabilidad", "3");
   await page.click('button:has-text("Agregar riesgo")');
   await expect(centro.locator(".tabla-items")).toContainText("12 · Alto");
 
+  // Fase 6d: una sección vacía ofrece cargar las filas típicas del FO-ID-001
+  await pasos.getByRole("button", { name: /Paso 3: Salidas de diseño/ }).click();
+  await centro.getByRole("button", { name: "Cargar los del FO-ID-001" }).click();
+  await expect(centro.locator(".tabla-subrecurso tbody tr")).toHaveCount(12);
+  await expect(centro.locator(".tabla-subrecurso")).toContainText("Configuración Siemens LOGO");
+  await expect(centro.getByRole("button", { name: "Cargar los del FO-ID-001" })).toBeHidden();
+
+  // Fase 6d: módulo lógico; si no lo lleva, no se piden sus datos
+  await pasos.getByRole("button", { name: /Paso 9: Módulo lógico/ }).click();
+  await expect(centro).toContainText("Indicar si el equipo lleva módulo lógico");
+  await page.selectOption("#mod-aplica", "si");
+  await expect(page.locator("#mod-marca_modelo")).toBeVisible();
+  await expect(page.locator("#mod-respaldo_ubicacion")).toBeHidden(); // solo con respaldo Sí
+  await page.selectOption("#mod-respaldo", "si");
+  await expect(page.locator("#mod-respaldo_ubicacion")).toBeVisible();
+  await page.selectOption("#mod-aplica", "no");
+  await expect(page.locator("#mod-marca_modelo")).toBeHidden();
+  await page.click('button:has-text("Guardar módulo lógico")');
+  await expect(centro).toContainText("No lleva módulo lógico");
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(5); // y módulo lógico
+
   // Liberación: con faltantes no se aprueba, pero sí se puede decidir otra cosa
-  await pasos.getByRole("button", { name: /Paso 10: Liberación/ }).click();
+  await pasos.getByRole("button", { name: /Paso 12: Liberación/ }).click();
   await expect(centro).toContainText("no se puede aprobar");
   await expect(page.locator("#nuevo_estado")).toBeVisible();
 

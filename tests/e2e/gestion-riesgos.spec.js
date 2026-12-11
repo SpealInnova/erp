@@ -42,6 +42,14 @@ test("plan, criterios y resultado de la gestión de riesgos, y luego se libera",
 
   // Los demás pasos completos por la API; el riesgo, con verificación y "aceptable".
   const base = `/expedientes-diseno/${expediente.id}`;
+  // Fase 6d: la planificación (los textos ya vienen del FO-ID-001) y sin módulo lógico.
+  await pedir(
+    "put",
+    base,
+    { responsable_planificacion_id: usuario.id, fecha_inicio_documentacion: "2026-11-01" },
+    200
+  );
+  await pedir("put", `${base}/modulo-logico`, { aplica: "no" }, 200);
   const { requisito } = await crear(`${base}/requisitos-entrada`, {
     requisito: "Caudal 5 L/s",
     fuente: "cliente",
@@ -79,12 +87,18 @@ test("plan, criterios y resultado de la gestión de riesgos, y luego se libera",
     criterio: "≥ 5 L/s",
     resultado: "conforme",
     evidencia: "Registro 2",
+    responsable_id: usuario.id,
+    fecha: "2026-11-02",
   });
   await crear(`${base}/validaciones`, {
     aspecto_validado: "Uso en clínica",
     metodo: "fat",
     condicion_prueba: "Nominal",
+    criterio_aceptacion: "Pureza 93 ± 3 %",
     resultado: "conforme",
+    evidencia: "Protocolo 1",
+    responsable_id: usuario.id,
+    fecha: "2026-11-02",
   });
   await crear(`${base}/transferencias`, {
     elemento_transferido: "Planos",
@@ -102,7 +116,7 @@ test("plan, criterios y resultado de la gestión de riesgos, y luego se libera",
   await expect(faltan).toContainText("plan de gestión de riesgos");
   const seccion = page.locator(".seccion-gestion-riesgos");
   await expect(seccion).toBeVisible();
-  await expect(seccion.locator(".exp-centro-cab")).toContainText("Paso 5 de 10");
+  await expect(seccion.locator(".exp-centro-cab")).toContainText("Paso 6 de 12");
 
   // Plan FO-ID-009
   const plan = seccion.locator("[data-bloque=plan]");
@@ -130,7 +144,7 @@ test("plan, criterios y resultado de la gestión de riesgos, y luego se libera",
     `Aprobado por ${usuario.nombre}`
   );
   // La cabecera del paso sigue después de volver a pintar
-  await expect(seccion.locator(".exp-centro-cab")).toContainText("Paso 5 de 10");
+  await expect(seccion.locator(".exp-centro-cab")).toContainText("Paso 6 de 12");
 
   // "Aprobada" con criterios sin cumplir no se guarda
   const resultado = seccion.locator("[data-bloque=resultado_preliberacion]");
@@ -167,7 +181,7 @@ test("plan, criterios y resultado de la gestión de riesgos, y luego se libera",
   await expect(faltan).toHaveCount(0);
 
   // Ya se puede liberar como Aprobado
-  await pasos.getByRole("button", { name: /Paso 10: Liberación/ }).click();
+  await pasos.getByRole("button", { name: /Paso 12: Liberación/ }).click();
   await page.locator("#nuevo_estado").selectOption("aprobado");
   await page.getByRole("button", { name: "Actualizar estado" }).click();
   await expect

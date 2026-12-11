@@ -3,14 +3,19 @@ const { contarArchivos } = require("./archivosAdjuntosRepositorio");
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO validaciones
-      (expediente_id, aspecto_validado, metodo, condicion_prueba, resultado, created_by)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+      (expediente_id, aspecto_validado, metodo, condicion_prueba, criterio_aceptacion, resultado,
+       evidencia, responsable_id, fecha, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       expedienteId,
       datos.aspecto_validado,
       datos.metodo || null,
       datos.condicion_prueba || null,
+      datos.criterio_aceptacion || null,
       datos.resultado || null,
+      datos.evidencia || null,
+      datos.responsable_id || null,
+      datos.fecha || null,
       datos.created_by,
     ]
   );

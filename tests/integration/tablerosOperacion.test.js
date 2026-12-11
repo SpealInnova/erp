@@ -179,7 +179,7 @@ describirSiHayBD("Resúmenes de Diseño, Soporte y Entregas (integración)", () 
     const t = await obtenerTableroDiseno(pool, { hoy });
     const fila = t.pendientes.find((e) => e.id === ids.expPendiente);
     // requisitos, salidas y verificaciones están, pero con datos por completar
-    expect(fila).toMatchObject({ dias: 22, pasos_listos: 1, pasos_total: 10 });
+    expect(fila).toMatchObject({ dias: 22, pasos_listos: 1, pasos_total: 12 });
     expect(fila.faltan).toEqual(
       expect.arrayContaining([
         "Revisión de diseño",
@@ -190,6 +190,8 @@ describirSiHayBD("Resúmenes de Diseño, Soporte y Entregas (integración)", () 
         "Datos de salidas",
         "Datos de verificaciones",
         "Modelo",
+        "Planificación", // Fase 6d
+        "Módulo lógico",
       ])
     );
     expect(fila.faltan).not.toContain("Requisitos de entrada");

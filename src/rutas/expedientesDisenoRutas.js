@@ -14,6 +14,8 @@ function crearExpedientesDisenoRutas(pool) {
   router.get("/:id", envolverAsync(controlador.obtener));
   router.put("/:id", envolverAsync(controlador.actualizar));
   router.patch("/:id/estado", envolverAsync(controlador.cambiarEstado));
+  // "Cargar los del FO-ID-001" en una sección vacía (Fase 6d).
+  router.post("/:id/plantilla/:seccion", envolverAsync(controlador.cargarPlantilla));
   router.delete("/:id", envolverAsync(controlador.eliminar));
 
   return router;

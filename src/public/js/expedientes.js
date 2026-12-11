@@ -490,6 +490,39 @@ function celdaVersionAnterior(registro) {
 }
 // Sin valor al agregar: se elige cuando se sabe.
 const OPCIONES_CUMPLE = [SIN_DATO, { valor: "si", texto: "Sí" }, { valor: "no", texto: "No" }];
+
+// "Cargar los del FO-ID-001" (Fase 6d): en una sección vacía, crea las filas típicas del formato
+// (src/dominio/plantillaFoId001.js); después se completan y se ajustan aquí.
+function accionPlantillaFoId001(expedienteId, clave) {
+  return (recargar) => {
+    const caja = document.createElement("div");
+    caja.className = "accion-vacia";
+    const aviso = document.createElement("div");
+    const texto = document.createElement("p");
+    texto.className = "subtitulo";
+    texto.textContent =
+      "La sección está vacía: puedes empezar con las filas típicas del formato FO-ID-001 y completarlas aquí.";
+    const cargar = boton(
+      "Cargar los del FO-ID-001",
+      async () => {
+        cargar.disabled = true;
+        aviso.replaceChildren();
+        try {
+          const r = await api("POST", `/expedientes-diseno/${expedienteId}/plantilla/${clave}`);
+          if (r.status !== 201) throw new Error(r.cuerpo?.error || "No se pudieron cargar.");
+        } catch (error) {
+          if (error.message !== "sesion-expirada") aviso.append(alerta("error", error.message));
+        } finally {
+          cargar.disabled = false;
+          recargar();
+        }
+      },
+      true
+    );
+    caja.append(texto, cargar, aviso);
+    return caja;
+  };
+}
 const OPCIONES_CIERRE = [
   { valor: "no", texto: "No" },
   { valor: "si", texto: "Sí" },
@@ -512,7 +545,16 @@ function nivelRiesgo(registro) {
 // contexto.catalogos: listas del FO-ID-001 (áreas, métodos y etapas; Fase 3b).
 function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
   const requisitos = contexto.requisitos || [];
+  const salidas = contexto.salidas || [];
   const catalogos = contexto.catalogos || {};
+  // Fase 6d: salida relacionada de la verificación (opcional) y responsables opcionales.
+  const opcionesSalidas = [SIN_DATO, ...salidas.map((s) => ({ valor: String(s.id), texto: s.salida }))];
+  const responsableOpcional = { tipo: "select", opciones: [SIN_DATO, ...opcionesUsuarios] };
+  // "Cargar los del FO-ID-001" en las secciones que tienen plantilla (Fase 6d).
+  const conPlantilla = (config) =>
+    contexto.expedienteId && (catalogos.plantilla?.secciones || []).includes(config.clave)
+      ? { ...config, accionVacia: accionPlantillaFoId001(contexto.expedienteId, config.clave) }
+      : config;
   // La verificación se liga al requisito por su id (Fase 3b).
   const opcionesRequisitos = requisitos.length
     ? [
@@ -557,6 +599,8 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           opciones: opcionesUsuarios,
         },
         { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },
+        // Fase 6d (FO-ID-001, Salidas): opcional.
+        { nombre: "relacion_entrada", etiqueta: "Relación con la entrada" },
         {
           nombre: "estado",
           etiqueta: "Estado",
@@ -597,6 +641,8 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           mostrar: (registro) =>
             registro.requisito_id ? registro.requisito_verificado : porRevisar(registro.requisito_verificado || "sin requisito"),
         },
+        // Fase 6d (FO-ID-001, Verificación): opcional, una salida de este expediente.
+        { nombre: "salida_id", etiqueta: "Salida relacionada", tipo: "select", opciones: opcionesSalidas },
         { nombre: "metodo", etiqueta: "Método", tipo: "select", opciones: CATALOGO_EXPEDIENTE.metodoVerificacion },
         { nombre: "criterio", etiqueta: "Criterio" },
         {
@@ -607,6 +653,8 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           tonos: TONOS_RESULTADO,
         },
         { nombre: "evidencia", etiqueta: "Evidencia" },
+        { nombre: "responsable_id", etiqueta: "Responsable", ...responsableOpcional },
+        { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },
       ],
     },
     {
@@ -621,6 +669,8 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
         { nombre: "aspecto_validado", etiqueta: "Aspecto validado", requerido: true },
         { nombre: "metodo", etiqueta: "Método", tipo: "select", opciones: CATALOGO_EXPEDIENTE.metodoValidacion },
         { nombre: "condicion_prueba", etiqueta: "Condición de prueba" },
+        // Fase 6d (FO-ID-001, Validación)
+        { nombre: "criterio_aceptacion", etiqueta: "Criterio de aceptación" },
         {
           nombre: "resultado",
           etiqueta: "Resultado",
@@ -628,6 +678,9 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
           opciones: CATALOGO_EXPEDIENTE.resultado,
           tonos: TONOS_RESULTADO,
         },
+        { nombre: "evidencia", etiqueta: "Evidencia" },
+        { nombre: "responsable_id", etiqueta: "Responsable", ...responsableOpcional },
+        { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },
       ],
     },
     {
@@ -750,7 +803,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
         { nombre: "cumple", etiqueta: "Cumple", tipo: "select", opciones: OPCIONES_CUMPLE, tonos: TONOS_SI_NO },
       ],
     },
-  ];
+  ].map(conPlantilla);
 }
 
 function valorMostrableSubrecurso(config, valor) {

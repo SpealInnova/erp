@@ -77,6 +77,10 @@ const {
   ErrorImpactoNoEditable,
   ErrorRiesgoAfectadoInvalido,
 } = require("../dominio/erroresImpactoCambio");
+const {
+  ErrorSeccionConRegistros,
+  ErrorSalidaInvalida,
+} = require("../dominio/erroresControlDiseno");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
@@ -325,8 +329,11 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorImpactoNoEditable) {
     return res.status(409).json({ error: error.message });
   }
-  if (error instanceof ErrorRiesgoAfectadoInvalido) {
+  if (error instanceof ErrorRiesgoAfectadoInvalido || error instanceof ErrorSalidaInvalida) {
     return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorSeccionConRegistros) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {
     return res.status(409).json({ error: error.message, faltantes: error.faltantes });

@@ -90,10 +90,18 @@ const DETALLES = [
   // El paso Salidas trae la lista de materiales (BOM, Fase 2c) y sus archivos; Gestión de
   // riesgos, el plan FO-ID-009 y la lista FO-ID-010 (Fase 6a); Cambios, la evaluación de
   // impacto de cada uno (Fase 6c); Liberación, los archivos del expediente (Fase 6b).
+  // Planificación y Módulo lógico no son secciones de registros (Fase 6d).
   {
     api: "/expedientes-diseno",
     ruta: (id) => `expedientes-diseno/${id}`,
-    pasos: ["Salidas", "Gestión de riesgos", "Cambios", "Liberación"],
+    pasos: [
+      "Planificación",
+      "Salidas",
+      "Gestión de riesgos",
+      "Módulo lógico",
+      "Cambios",
+      "Liberación",
+    ],
   },
   { api: "/reportes-servicio-tecnico", ruta: (id) => `reportes-servicio/${id}` },
   { api: "/equipos", ruta: (id) => `equipos/${id}` },

@@ -1,9 +1,11 @@
 const expedientesDisenoServicio = require("../servicios/expedientesDiseno");
+const plantillaFoId001 = require("../servicios/plantillaFoId001");
 const {
   crearExpedienteSchema,
   actualizarExpedienteSchema,
   cambiarEstadoSchema,
   listarExpedientesQuerySchema,
+  plantillaParamsSchema,
 } = require("../validaciones/expedientesDisenoSchemas");
 
 function crearExpedientesDisenoControlador(pool) {
@@ -60,13 +62,28 @@ function crearExpedientesDisenoControlador(pool) {
     res.status(200).json({ expediente });
   }
 
+  async function cargarPlantilla(req, res) {
+    const { id, seccion } = plantillaParamsSchema.parse(req.params);
+    const resultado = await plantillaFoId001.cargarSeccion(pool, id, seccion, req.usuario.id);
+    res.status(201).json(resultado);
+  }
+
   async function eliminar(req, res) {
     const id = Number(req.params.id);
     await expedientesDisenoServicio.eliminarExpediente(pool, id, req.usuario.id);
     res.status(204).send();
   }
 
-  return { crear, listar, catalogos, obtener, actualizar, cambiarEstado, eliminar };
+  return {
+    crear,
+    listar,
+    catalogos,
+    obtener,
+    actualizar,
+    cambiarEstado,
+    cargarPlantilla,
+    eliminar,
+  };
 }
 
 module.exports = { crearExpedientesDisenoControlador };

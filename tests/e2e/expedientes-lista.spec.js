@@ -49,6 +49,14 @@ async function preparar(page, etiqueta) {
   // Un registro completo y conforme en cada paso.
   async function completarPorApi(expediente) {
     const base = `/expedientes-diseno/${expediente.id}`;
+    // Fase 6d: la planificación (los textos ya vienen del FO-ID-001) y sin módulo lógico.
+    await enviar(
+      "put",
+      base,
+      { responsable_planificacion_id: usuario.id, fecha_inicio_documentacion: "2026-11-01" },
+      200
+    );
+    await enviar("put", `${base}/modulo-logico`, { aplica: "no" }, 200);
     const { requisito } = await crear(`${base}/requisitos-entrada`, {
       requisito: "Caudal 5 L/s",
       fuente: "cliente",
@@ -122,12 +130,18 @@ async function preparar(page, etiqueta) {
       criterio: "≥ 5 L/s",
       resultado: "conforme",
       evidencia: "Registro 2",
+      responsable_id: usuario.id,
+      fecha: "2026-11-02",
     });
     await crear(`${base}/validaciones`, {
       aspecto_validado: "Uso en clínica",
       metodo: "fat",
       condicion_prueba: "Nominal",
+      criterio_aceptacion: "Pureza 93 ± 3 %",
       resultado: "conforme",
+      evidencia: "Protocolo 1",
+      responsable_id: usuario.id,
+      fecha: "2026-11-02",
     });
     await crear(`${base}/transferencias`, {
       elemento_transferido: "Planos",
@@ -158,13 +172,14 @@ test("fila y panel: qué falta, qué cambia al completarlo y a quién; dónde se
 
   await page.goto("/inicio#/expedientes-diseno");
   const suFila = fila(vacio.codigo_expediente);
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 10 datos");
-  await expect(suFila.locator(".pcard-flujo")).toContainText("2 de 10");
+  // 10 del control de diseño, 2 de la planificación y el módulo lógico (Fase 6d)
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 13 datos");
+  await expect(suFila.locator(".pcard-flujo")).toContainText("2 de 12");
   await expect(suFila.locator(".pcard-equipo")).toContainText("0 equipos");
   await expect(suFila.locator(".pcard-equipo")).toContainText("en 1 proyecto");
   const filaLista = fila(listo.codigo_expediente);
   await expect(filaLista.locator(".pcard-estado")).toContainText("Listo para liberar");
-  await expect(filaLista.locator(".pcard-flujo")).toContainText("10 de 10");
+  await expect(filaLista.locator(".pcard-flujo")).toContainText("12 de 12");
   await expect(filaLista.locator(".pcard-equipo")).toContainText("1 riesgo alto"); // 4 × 3
 
   // el filtro lo aplica el servidor
@@ -180,7 +195,11 @@ test("fila y panel: qué falta, qué cambia al completarlo y a quién; dónde se
   const panel = suFila.locator(".pcard-det");
   const faltan = panel.getByRole("region", { name: "Falta por completar" });
   await expect(faltan).toContainText("No se puede aprobar hasta completarlo");
-  // el primer paso abierto, con lo que cambia al completarlo y a quién afecta
+  // el primer paso abierto (la planificación, Fase 6d), con a quién afecta
+  const planificacion = faltan.getByRole("row", { name: /^Responsable de planificación/ });
+  await expect(planificacion).toContainText(`Responsable de diseño (${usuario.nombre})`);
+  // otro paso: lo que cambia al completarlo y a quién afecta
+  await faltan.locator("summary", { hasText: "Requisitos de entrada" }).click();
   const requisitos = faltan.getByRole("row", { name: /^Registrar los requisitos de entrada/ });
   await expect(requisitos).toContainText("Cada requisito aparece en la lista de Verificaciones");
   await expect(requisitos).toContainText(`Responsable de diseño (${usuario.nombre})`);
@@ -207,7 +226,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   const panel = suFila.locator(".pcard-det");
   const pasos = panel.getByRole("navigation", { name: "Pasos del expediente" });
   const liberar = async (estado) => {
-    await pasos.getByRole("button", { name: /Paso 10: Liberación/ }).click();
+    await pasos.getByRole("button", { name: /Paso 12: Liberación/ }).click();
     await panel.locator("#nuevo_estado").selectOption(estado);
     await panel.getByRole("button", { name: "Actualizar estado" }).click();
   };
@@ -216,7 +235,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   await desplegar(codigo).click();
   await liberar("aprobado");
   await expect(panel.locator(".alerta.error")).toContainText("No se puede aprobar el expediente");
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 10 datos");
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 13 datos");
 
   await completarPorApi(expediente);
   await page.reload();
@@ -227,7 +246,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   await expect(suFila.locator(".pcard-estado")).toContainText("Liberado");
 
   // liberado: los datos quedan de solo lectura, pero se registran cambios
-  await pasos.getByRole("button", { name: /Paso 8: Cambios/ }).click();
+  await pasos.getByRole("button", { name: /Paso 10: Cambios/ }).click();
   await panel.locator("#cambios-diseno__descripcion").fill("Cambiar la válvula de alivio");
   await panel.locator("#cambios-diseno__motivo").fill("Proveedor descontinuado");
   await panel.getByRole("button", { name: "Agregar cambio" }).click();
@@ -249,6 +268,9 @@ test("con un registro a medio editar pregunta antes de cerrar, y en un celular c
   await page.goto("/inicio#/expedientes-diseno");
   await desplegar(codigo).click();
   const panel = fila(codigo).locator(".pcard-det");
+  // abre en la planificación (Fase 6d), el primer paso que falta
+  const pasos = panel.getByRole("navigation", { name: "Pasos del expediente" });
+  await pasos.getByRole("button", { name: /Paso 2: Requisitos de entrada/ }).click();
   await panel.locator("#requisitos-entrada__requisito").fill("Caudal 5 L/s");
   await panel.getByRole("button", { name: "Agregar requisito" }).click();
   await panel.getByRole("button", { name: "Editar" }).click();

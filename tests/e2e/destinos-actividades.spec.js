@@ -110,7 +110,7 @@ test("Siguiente paso lleva a donde se hace la actividad", async ({ page }) => {
     201
   );
   await page.goto(`/inicio#/expedientes-diseno/${expediente.id}?paso=salidas&resaltar=bom`);
-  await expect(page.getByRole("button", { name: /Paso 2: Salidas de diseño/ })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: /Paso 3: Salidas de diseño/ })).toHaveAttribute(
     "aria-current",
     "step"
   );

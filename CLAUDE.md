@@ -29,7 +29,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
   vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
 - Liberación del expediente de diseño: `src/dominio/liberacionExpediente.js` es la única fuente (los
-  9 puntos más, desde la 6a, la gestión de riesgos; los datos de cada registro, cómo afecta que
+  9 puntos más, desde la 6a, la gestión de riesgos y, desde la 6d, la planificación y el módulo
+  lógico; los datos de cada registro, cómo afecta que
   falten, qué hace el ERP al completarlos y a quién afecta). La usan el bloqueo, la lista, la ficha
   y el Resumen de Diseño; la API la devuelve en `pasos` y `faltantes`. Con faltantes solo se
   bloquea `aprobado` (409, `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado`
@@ -156,6 +157,30 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     rechazado, 409. Aprobar y editar la evaluación bloquean el cambio (`FOR UPDATE`): no se
     cruzan. La lista de cambios trae `impacto` (`completo`, `faltan`, `editable`).
   - Los cambios aprobados antes no se tocan: el auditor los muestra en D17.
+  6d, módulo lógico, planificación y datos del FO-ID-001: `src/dominio/moduloLogico.js` (hoja
+  Configuración módulo) y `src/dominio/plantillaFoId001.js` (textos de la planificación y filas
+  típicas del formato) son las únicas fuentes.
+  - Pasos nuevos de la liberación: `planificacion` (el primero: responsable, fecha de inicio y los
+    4 textos, en `expedientes_diseno`) y `modulo_logico` (después de `validaciones`;
+    `configuraciones_modulo_logico`, una por expediente). Son 12 pasos con Liberación.
+  - Módulo lógico: "no aplica" basta. Si aplica, pide los 7 datos, respaldo "si" con ubicación,
+    control de acceso respondido (método si es "si"), prueba de secuencia "si" con registro y
+    resultado `conforme`. El detalle de una respuesta que no es "si" se guarda vacío. `GET` y `PUT
+    /expedientes-diseno/:id/modulo-logico` (`src/servicios/moduloLogico.js`): cualquiera con
+    sesión, por partes, con el expediente pendiente (409 si no).
+  - Planificación: se edita con el expediente (`PUT /expedientes-diseno/:id`). Los expedientes
+    nuevos traen los 4 textos del formato; los anteriores no se rellenan (el formulario ofrece
+    "Usar los del FO-ID-001").
+  - Se exigen además responsable y fecha en las verificaciones, y criterio, evidencia, responsable
+    y fecha en las validaciones. Son opcionales `salidas_diseno.relacion_entrada` y
+    `verificaciones.salida_id` (una salida del mismo expediente; si no, 400,
+    `ErrorSalidaInvalida`).
+  - Precarga: `POST /expedientes-diseno/:id/plantilla/:seccion` (`requisitos`, `salidas`,
+    `validaciones`, `riesgos`, `transferencias`; `src/servicios/plantillaFoId001.js`). Todo o nada
+    en una transacción con el expediente bloqueado, auditoría por fila y el responsable de diseño
+    como responsable; solo con el expediente pendiente y la sección vacía (409,
+    `ErrorSeccionConRegistros`). Cargar riesgos borra el resultado FO-ID-010
+    (`invalidarResultado`). Las verificaciones no se precargan.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -349,6 +374,12 @@ una copia de producción; nunca directo a `main`.
 - Evaluación de impacto (Fase 6c, `impactoCambio.js`, IIFE `window.impactoCambio`, carga después
   de `archivosExpediente.js`): `celdaImpacto` es la columna "Impacto" de Cambios (Completo o Falta
   y el botón "Evaluar impacto" o "Ver impacto", que abre el diálogo con las preguntas).
+- Control de diseño (Fase 6d, `controlDiseno.js`, IIFE `window.controlDiseno`, carga después de
+  `impactoCambio.js`): `seccionPlanificacion` y `seccionModuloLogico`, que el expediente guiado
+  pinta en sus pasos (`MONTAR_ESPECIAL` en `expedienteGuiado.js`, junto con Gestión de riesgos);
+  los dos exponen `enfocar(campo)`. El botón "Cargar los del FO-ID-001" es la `accionVacia` de
+  `renderSeccionSubrecurso` (`accionPlantillaFoId001` en `expedientes.js`): sale con la sección
+  vacía y editable.
 - "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
   de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,

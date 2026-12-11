@@ -1,21 +1,42 @@
 const verificacionesRepositorio = require("../repositorios/verificacionesRepositorio");
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
 const requisitosEntradaRepositorio = require("../repositorios/requisitosEntradaRepositorio");
+const salidasDisenoRepositorio = require("../repositorios/salidasDisenoRepositorio");
+const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const { soloLigaPorRevisar } = require("../dominio/trazabilidadDiseno");
 const {
   ErrorExpedienteNoEncontrado,
   ErrorExpedienteNoEditable,
+  ErrorResponsableNoExiste,
 } = require("../dominio/erroresExpedientesDiseno");
+const { ErrorSalidaInvalida } = require("../dominio/erroresControlDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
 const { ErrorRequisitoInvalido } = require("../dominio/erroresTrazabilidad");
 
 const TABLA = "verificaciones";
 
+// Fase 6d: la salida relacionada es de este expediente (400) y el responsable existe.
+async function exigirVinculos(pool, expedienteId, datos) {
+  if (datos.salida_id) {
+    const salida = await salidasDisenoRepositorio.obtenerPorId(pool, datos.salida_id);
+    if (!salida || Number(salida.expediente_id) !== Number(expedienteId)) {
+      throw new ErrorSalidaInvalida();
+    }
+  }
+  if (
+    datos.responsable_id &&
+    !(await usuariosRepositorio.buscarPorId(pool, datos.responsable_id))
+  ) {
+    throw new ErrorResponsableNoExiste();
+  }
+}
+
 // La verificación se liga a un requisito de este expediente por su id (Fase 3b); su nombre
 // queda en requisito_verificado.
 async function conRequisito(pool, expedienteId, datos) {
+  await exigirVinculos(pool, expedienteId, datos);
   if (!datos.requisito_id) return datos;
   const requisito = await requisitosEntradaRepositorio.obtenerPorId(pool, datos.requisito_id);
   if (!requisito || Number(requisito.expediente_id) !== Number(expedienteId)) {

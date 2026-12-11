@@ -29,6 +29,7 @@ const path = require("path");
 const dotenv = require("dotenv");
 const entorno = require("./evaluacion/entorno");
 const { completarGestionRiesgos } = require("./evaluacion/gestionRiesgos");
+const { completarPlanificacionYModulo } = require("./evaluacion/controlDiseno");
 const { crearCambioAprobado } = require("./evaluacion/impactoCambio");
 const { hoyEnColombia } = require("../src/dominio/fechaColombia");
 const { PREFIJO, CATALOGO } = require("./datos-ficticios/catalogo");
@@ -175,6 +176,8 @@ function lineaBom(linea, items) {
 
 // Los registros que pide la liberación sin restricciones (src/dominio/liberacionExpediente.js).
 async function completarExpediente(api, exp, modelo, yo) {
+  // Planificación y módulo lógico (Fase 6d).
+  await completarPlanificacionYModulo(api, exp, yo, hoy());
   const requisitoIds = [];
   for (const [requisito, valor] of modelo.requisitos) {
     const { principal } = await api.post(`${exp}/requisitos-entrada`, {
@@ -223,13 +226,19 @@ async function completarExpediente(api, exp, modelo, yo) {
       criterio: "Según requisito",
       resultado: "Conforme",
       evidencia: "Protocolo de prueba",
+      responsable_id: yo, // Fase 6d
+      fecha: hoy(),
     });
   }
   await api.post(`${exp}/validaciones`, {
     aspecto_validado: "Operación continua 24 h",
     metodo: "Prueba FAT",
     condicion_prueba: "Carga nominal",
+    criterio_aceptacion: "Sin fallas críticas en 24 h", // Fase 6d
     resultado: "Conforme",
+    evidencia: "Protocolo FAT",
+    responsable_id: yo,
+    fecha: hoy(),
   });
   await api.post(`${exp}/transferencias`, {
     elemento_transferido: "Planos y BOM rev A",

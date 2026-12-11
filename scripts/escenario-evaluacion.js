@@ -16,6 +16,7 @@ const path = require("path");
 const crypto = require("crypto");
 const entorno = require("./evaluacion/entorno");
 const { completarGestionRiesgos } = require("./evaluacion/gestionRiesgos");
+const { completarPlanificacionYModulo } = require("./evaluacion/controlDiseno");
 const { crearCambioAprobado } = require("./evaluacion/impactoCambio");
 const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 
@@ -228,6 +229,8 @@ async function recorrer(api, s, evidencia) {
   );
   // Plan FO-ID-009 aprobado y lista FO-ID-010 "aprobada" (Fase 6a).
   await completarGestionRiesgos(api, exp, yo, hoy());
+  // Planificación y módulo lógico (Fase 6d).
+  await completarPlanificacionYModulo(api, exp, yo, hoy());
   // La verificación se liga al requisito por su id (Fase 3b), no por el nombre.
   for (const requisitoId of requisitoIds) {
     await api.post(
@@ -238,6 +241,8 @@ async function recorrer(api, s, evidencia) {
         criterio: "Según requisito",
         resultado: "Conforme",
         evidencia: "Protocolo de prueba",
+        responsable_id: yo, // Fase 6d
+        fecha: hoy(),
       },
       "Expediente: verificaciones"
     );
@@ -248,7 +253,11 @@ async function recorrer(api, s, evidencia) {
       aspecto_validado: "Operación continua 24 h",
       metodo: "Prueba FAT",
       condicion_prueba: "Carga nominal",
+      criterio_aceptacion: "Sin fallas críticas en 24 h", // Fase 6d
       resultado: "Conforme",
+      evidencia: "Protocolo FAT",
+      responsable_id: yo,
+      fecha: hoy(),
     },
     "Expediente: validación"
   );
@@ -460,6 +469,14 @@ async function recorrer(api, s, evidencia) {
     ...sinRestricciones,
     ok: sinRestricciones.estado === 400,
   });
+  // Fase 6d: las filas del FO-ID-001 solo se cargan en una sección vacía.
+  await intento(
+    "Cargar las filas del FO-ID-001 en una sección que ya tiene registros",
+    "FO-ID-001",
+    `${exp}/plantilla/salidas`,
+    undefined,
+    409
+  );
   // Fase 6c: aprobar un cambio exige su evaluación de impacto (no queda nada creado).
   await intento(
     "Cambio de diseño aprobado sin evaluación de impacto",

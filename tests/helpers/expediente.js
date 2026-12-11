@@ -1,4 +1,5 @@
 const { sufijoUnico } = require("./unico");
+const { PLANIFICACION } = require("../../src/dominio/plantillaFoId001");
 
 // Un registro por paso con todos los datos que exige la liberación. Los pasos
 // que el expediente ya tenga no se tocan.
@@ -42,12 +43,18 @@ const REGISTROS = (usuarioId) => ({
     criterio: "≥ 5 L/s",
     resultado: "conforme",
     evidencia: "Registro 2",
+    responsable_id: usuarioId, // Fase 6d
+    fecha: "2026-11-02",
   },
   validaciones: {
     aspecto_validado: "Uso en clínica",
     metodo: "fat",
     condicion_prueba: "Nominal",
+    criterio_aceptacion: "Pureza 93 ± 3 %", // Fase 6d
     resultado: "conforme",
+    evidencia: "Protocolo 1",
+    responsable_id: usuarioId,
+    fecha: "2026-11-02",
   },
   transferencias: {
     elemento_transferido: "Planos",
@@ -106,6 +113,25 @@ async function completarGestionRiesgos(pool, expedienteId, usuarioId) {
   );
 }
 
+// Planificación completa y sin módulo lógico (Fase 6d).
+async function completarPlanificacionYModulo(pool, expedienteId, usuarioId) {
+  await pool.query(
+    `UPDATE expedientes_diseno
+        SET responsable_planificacion_id = ?, fecha_inicio_documentacion = '2026-11-01',
+            motivo_documentacion = COALESCE(motivo_documentacion, ?),
+            etapas_aplicables = COALESCE(etapas_aplicables, ?),
+            recursos_requeridos = COALESCE(recursos_requeridos, ?),
+            criterios_aceptacion_generales = COALESCE(criterios_aceptacion_generales, ?)
+      WHERE id = ?`,
+    [usuarioId, ...Object.values(PLANIFICACION), expedienteId]
+  );
+  await pool.query(
+    `INSERT INTO configuraciones_modulo_logico (expediente_id, aplica, created_by)
+     VALUES (?, 'no', ?) ON DUPLICATE KEY UPDATE aplica = 'no'`,
+    [expedienteId, usuarioId]
+  );
+}
+
 // Deja un expediente pendiente sin registros listo para aprobar. Desde la Fase 3a solo
 // exige el modelo (único: se crea uno de prueba si no lo tiene).
 async function completarExpediente(pool, expedienteId, usuarioId) {
@@ -113,6 +139,7 @@ async function completarExpediente(pool, expedienteId, usuarioId) {
     `UPDATE expedientes_diseno SET modelo = COALESCE(NULLIF(modelo, ''), ?) WHERE id = ?`,
     [`M-${sufijoUnico()}`, expedienteId]
   );
+  await completarPlanificacionYModulo(pool, expedienteId, usuarioId);
   let requisitoId = null;
   for (const [tabla, datos] of Object.entries(REGISTROS(usuarioId))) {
     const fila = { expediente_id: expedienteId, ...datos };
@@ -129,6 +156,7 @@ async function borrarSecciones(pool, expedienteId) {
   const tablas = [
     "planes_gestion_riesgos",
     "preliberacion_criterios",
+    "configuraciones_modulo_logico",
     "cambios_diseno",
     ...Object.keys(REGISTROS(0)).reverse(),
   ];
@@ -137,4 +165,9 @@ async function borrarSecciones(pool, expedienteId) {
   }
 }
 
-module.exports = { completarExpediente, completarGestionRiesgos, borrarSecciones };
+module.exports = {
+  completarExpediente,
+  completarGestionRiesgos,
+  completarPlanificacionYModulo,
+  borrarSecciones,
+};
