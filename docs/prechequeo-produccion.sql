@@ -184,3 +184,25 @@ SELECT e.codigo_expediente, e.modelo,
 FROM expedientes_diseno e
 WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'aprobado'
 ORDER BY e.codigo_expediente;
+
+-- ---------------------------------------------------------------------------
+-- Fase 6c: evaluación de impacto de los cambios (migraciones 109 y 110).
+-- No bloquean el despliegue. Usan el esquema de hoy, antes de las migraciones.
+-- ---------------------------------------------------------------------------
+
+-- 17) Cambios pendientes. Desde la 6c, para aprobarlos hay que llenar antes su
+--     evaluación de impacto (preguntas del FO-ID-001, documentos afectados y si
+--     requiere verificación y validación). Rechazarlos sigue igual.
+SELECT e.codigo_expediente, e.estado_liberacion, c.numero, c.fecha
+FROM cambios_diseno c
+JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
+WHERE c.deleted_at IS NULL AND c.estado = 'pendiente'
+ORDER BY e.codigo_expediente, c.numero;
+
+-- 18) Cambios ya aprobados (D17 del auditor): no tienen evaluación de impacto
+--     porque son de antes. No se tocan; quedan por revisar.
+SELECT e.codigo_expediente, c.numero, c.version_nueva, c.aprobado_en
+FROM cambios_diseno c
+JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
+WHERE c.deleted_at IS NULL AND c.estado = 'aprobado'
+ORDER BY e.codigo_expediente, c.numero;

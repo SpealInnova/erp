@@ -5,6 +5,7 @@ const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { CLAVES } = require("../../src/dominio/permisos");
 const { sufijoUnico } = require("../helpers/unico");
+const { impactoCompleto } = require("../helpers/impacto");
 const { borrarSecciones, completarExpediente } = require("../helpers/expediente");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
 const { documentosHasta, borrarDocumentos } = require("../helpers/fase");
@@ -142,6 +143,11 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
     await q("DELETE FROM ordenes_compra WHERE requisicion_id = ?", [ids.requisicion]);
     await q("DELETE FROM requisiciones WHERE id = ?", [ids.requisicion]);
     await q("DELETE FROM proveedores WHERE id = ?", [ids.proveedor]);
+    await q(
+      `DELETE i FROM cambios_diseno_impacto i JOIN cambios_diseno c ON c.id = i.cambio_id
+        JOIN expedientes_diseno e ON e.id = c.expediente_id WHERE e.proyecto_id = ?`,
+      [ids.proyecto]
+    );
     await q(
       "DELETE c FROM cambios_diseno c JOIN expedientes_diseno e ON e.id = c.expediente_id WHERE e.proyecto_id = ?",
       [ids.proyecto]
@@ -325,6 +331,8 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       });
       expect(creado.status).toBe(201);
       const id = creado.body.cambio.id;
+      // la evaluación de impacto la llena cualquiera con sesión (Fase 6c)
+      expect((await put("tecnico", `${base}/${id}/impacto`, impactoCompleto())).status).toBe(200);
 
       expect((await put("tecnico", `${base}/${id}`, { estado: "aprobado" })).status).toBe(403);
       const propio = await put("disenador", `${base}/${id}`, { estado: "aprobado" });
@@ -350,16 +358,17 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       expect(rechazado.body.cambio.aprobado_en).toBeNull();
     });
 
-    test("crear un cambio ya aprobado solo lo puede el Gerente General o admin", async () => {
+    test("crear un cambio ya aprobado: sin el cargo, 403; con él, 409 por la evaluación de impacto", async () => {
       const exp = await ids.nuevoExpediente();
       const base = `/expedientes-diseno/${exp}/cambios-diseno`;
       expect((await post("disenador", base, { descripcion: "x", estado: "aprobado" })).status).toBe(
         403
       );
       expect((await post("tecnico", base, { descripcion: "x" })).status).toBe(201);
-      expect((await post("gerente", base, { descripcion: "y", estado: "aprobado" })).status).toBe(
-        201
-      );
+      // Fase 6c: un cambio nuevo no tiene evaluación de impacto; se crea pendiente y se evalúa
+      const gerente = await post("gerente", base, { descripcion: "y", estado: "aprobado" });
+      expect(gerente.status).toBe(409);
+      expect(gerente.body.detalle.faltan).toContain("responder 11 preguntas");
     });
   });
 

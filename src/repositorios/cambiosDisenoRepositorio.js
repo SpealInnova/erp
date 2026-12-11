@@ -38,18 +38,30 @@ async function obtenerPorId(pool, id) {
   return filas[0] || null;
 }
 
+// Fase 6c: el cambio bloqueado (FOR UPDATE) mientras se decide o se edita su evaluación de
+// impacto, para que las dos cosas no se crucen.
+async function bloquear(conexion, id) {
+  const [filas] = await conexion.query(
+    "SELECT * FROM cambios_diseno WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+    [id]
+  );
+  return filas[0] || null;
+}
+
 // Fase 3b: la versión del diseño que dejó el cambio al aprobarse.
 async function fijarVersion(conexion, id, version) {
   await conexion.query("UPDATE cambios_diseno SET version_nueva = ? WHERE id = ?", [version, id]);
 }
 
-// Con el número del reporte de servicio de origen (falla en campo, Fase 4) y cuántos archivos
-// tiene (Fase 6b).
+// Con el número del reporte de servicio de origen (falla en campo, Fase 4), cuántos archivos
+// tiene (Fase 6b) y el peligro del riesgo afectado (Fase 6c).
 async function listarPorExpediente(pool, expedienteId) {
   const [filas] = await pool.query(
-    `SELECT c.*, r.numero_reporte AS reporte_numero, ${contarArchivos("cambios_diseno", "c")}
+    `SELECT c.*, r.numero_reporte AS reporte_numero, rd.peligro AS riesgo_peligro,
+       ${contarArchivos("cambios_diseno", "c")}
      FROM cambios_diseno c
      LEFT JOIN reportes_servicio_tecnico r ON r.id = c.reporte_servicio_id
+     LEFT JOIN riesgos_diseno rd ON rd.id = c.riesgo_id
      WHERE c.expediente_id = ? AND c.deleted_at IS NULL ORDER BY c.numero`,
     [expedienteId]
   );
@@ -87,6 +99,7 @@ module.exports = {
   contarPorExpediente,
   crear,
   obtenerPorId,
+  bloquear,
   fijarVersion,
   listarPorExpediente,
   buscarPorReporte,

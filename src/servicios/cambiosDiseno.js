@@ -2,9 +2,11 @@ const cambiosDisenoRepositorio = require("../repositorios/cambiosDisenoRepositor
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
 const requisicionItemsRepositorio = require("../repositorios/requisicionItemsRepositorio");
 const equiposRepositorio = require("../repositorios/equiposRepositorio");
+const impactoCambioRepositorio = require("../repositorios/impactoCambioRepositorio");
 const auditoria = require("./auditoria");
 const { enTransaccion } = require("./transaccion");
 const trazabilidad = require("../dominio/trazabilidadDiseno");
+const impacto = require("../dominio/impactoCambio");
 const { exigirPermiso, exigirOtroAprobador } = require("./autorizacion");
 const { ESTADOS } = require("../dominio/estadoExpedienteDiseno");
 const {
@@ -12,6 +14,7 @@ const {
   ErrorExpedienteNoEditable,
 } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorCambioNoEncontrado } = require("../dominio/erroresCambiosDiseno");
+const { ErrorImpactoIncompleto } = require("../dominio/erroresImpactoCambio");
 
 const TABLA = "cambios_diseno";
 
@@ -70,15 +73,29 @@ function conAprobacionAutomatica(datos, usuarioId, estadoAnterior = null) {
   return { ...datos, aprobado_por: null, aprobado_en: null };
 }
 
-// Escribe el cambio (escribir(conexion) devuelve su id) y, si pasa a "aprobado", sube la
-// versión del diseño (Fase 3b, dominio/trazabilidadDiseno.js). Todo en una transacción con
-// el expediente bloqueado: dos aprobaciones a la vez no dejan la misma versión y la misma
-// aprobación no la sube dos veces. Devuelve { id, version } (version: la nueva o null).
+// Fase 6c: aprobar exige la evaluación de impacto completa (dominio/impactoCambio.js). Se lee
+// dentro de la transacción, con el cambio bloqueado: no se cruza con una edición de la
+// evaluación (src/servicios/impactoCambio.js también lo bloquea).
+async function exigirImpactoCompleto(conexion, cambioId) {
+  const cambio = await cambiosDisenoRepositorio.obtenerPorId(conexion, cambioId);
+  const respuestas = await impactoCambioRepositorio.listarPorCambio(conexion, cambioId);
+  const { completo, faltan } = impacto.evaluar(cambio, respuestas);
+  if (!completo) throw new ErrorImpactoIncompleto(faltan);
+}
+
+// Escribe el cambio (escribir(conexion) devuelve su id) y, si pasa a "aprobado", exige la
+// evaluación de impacto (Fase 6c) y sube la versión del diseño (Fase 3b,
+// dominio/trazabilidadDiseno.js). Todo en una transacción con el expediente y el cambio
+// bloqueados: dos aprobaciones a la vez no dejan la misma versión y la misma aprobación no la
+// sube dos veces. Devuelve { id, version } (version: la nueva o null).
 async function escribirConVersion(pool, expedienteId, estadoNuevo, escribir, cambioId = null) {
   return enTransaccion(pool, async (conexion) => {
     const expediente = await expedientesDisenoRepositorio.bloquear(conexion, expedienteId);
-    const antes = cambioId ? await cambiosDisenoRepositorio.obtenerPorId(conexion, cambioId) : null;
+    const antes = cambioId ? await cambiosDisenoRepositorio.bloquear(conexion, cambioId) : null;
     const id = await escribir(conexion);
+    if (impacto.exigeEvaluacion(antes ? antes.estado : null, estadoNuevo)) {
+      await exigirImpactoCompleto(conexion, id);
+    }
     const version = trazabilidad.versionAlDecidir({
       estadoAnterior: antes ? antes.estado : null,
       estadoNuevo,
@@ -137,11 +154,23 @@ async function crearCambio(pool, expedienteId, datos, usuarioId) {
   return cambio;
 }
 
-// Cada cambio aprobado con versión dice qué quedó con la versión anterior (Fase 3b):
+// Cada cambio trae cómo va su evaluación de impacto (Fase 6c: completo, faltan y si se puede
+// editar). Cada cambio aprobado con versión dice qué quedó con la versión anterior (Fase 3b):
 // requisiciones (por sus líneas de la BOM) y equipos hechos antes de esa versión.
 async function listarCambios(pool, expedienteId) {
-  await obtenerExpediente(pool, expedienteId);
-  const cambios = await cambiosDisenoRepositorio.listarPorExpediente(pool, expedienteId);
+  const expediente = await obtenerExpediente(pool, expedienteId);
+  const filas = await cambiosDisenoRepositorio.listarPorExpediente(pool, expedienteId);
+  const respuestas = await impactoCambioRepositorio.listarPorExpediente(pool, expedienteId);
+  const cambios = filas.map((c) => ({
+    ...c,
+    impacto: {
+      ...impacto.evaluar(
+        c,
+        respuestas.filter((r) => r.cambio_id === c.id)
+      ),
+      editable: !impacto.motivoNoEditable(c, expediente),
+    },
+  }));
   if (!cambios.some((c) => c.version_nueva)) return cambios;
   const [lineas, equipos] = await Promise.all([
     requisicionItemsRepositorio.listarDeBomExpediente(pool, expedienteId),

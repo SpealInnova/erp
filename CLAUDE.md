@@ -141,6 +141,21 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     (`src/servicios/expedienteCarpetaDrive.js`).
   - Las listas de salidas, verificaciones, validaciones y cambios traen `archivos` (cuántos tiene
     cada registro).
+  6c, evaluación de impacto de los cambios: `src/dominio/impactoCambio.js` es la única fuente (las
+  preguntas del FO-ID-001, hoja Cambios, qué exige aprobar y cuándo se edita).
+  - Son 11 preguntas (`cambios_diseno_impacto`, una fila por pregunta, Sí/No y observaciones); la
+    última del formato, "¿Requiere nueva validación?", es `requiere_validacion` del cambio. El
+    cambio guarda además `documentos_afectados`, `requiere_verificacion` y `riesgo_id` (opcional,
+    un riesgo del mismo expediente; si no, 400).
+  - Pasar un cambio a `aprobado` (también al crearlo) exige la evaluación completa: las 11
+    respondidas, los documentos afectados (puede ser "Ninguno") y los dos "requiere" (409,
+    `ErrorImpactoIncompleto`, con `detalle.faltan`). Rechazar no la pide.
+  - `GET` y `PUT /expedientes-diseno/:id/cambios-diseno/:cambioId/impacto`
+    (`src/servicios/impactoCambio.js`): la edita cualquiera con sesión, por partes, mientras el
+    cambio está pendiente (también en un expediente liberado); decidido o con el expediente
+    rechazado, 409. Aprobar y editar la evaluación bloquean el cambio (`FOR UPDATE`): no se
+    cruzan. La lista de cambios trae `impacto` (`completo`, `faltan`, `editable`).
+  - Los cambios aprobados antes no se tocan: el auditor los muestra en D17.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -305,7 +320,8 @@ una copia de producción; nunca directo a `main`.
 - Secciones del expediente (`renderSeccionSubrecurso`, `expedientes.js`): un campo puede traer
   `mostrar(registro)` (texto o `{ texto, tipo }`) y `ligar` (elegirlo de la lista aunque la sección
   no sea editable, solo si falta: "por revisar"); una calculada puede dar `elemento(registro,
-  { base, recargar, mensaje })`, p. ej. "Confirmar recibido".
+  { base, recargar, mensaje })`, p. ej. "Confirmar recibido". La tabla lleva `tabla-subrecurso`
+  (6c): cada columna toma el ancho de su contenido y, si no caben, la tarjeta se desplaza.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
   `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).
 - Almacén (`almacen.js`, carga con los módulos en IIFE): `#/almacen` (Inventario, filas
@@ -330,6 +346,9 @@ una copia de producción; nunca directo a `main`.
   Verificaciones, Validaciones y Cambios (abre un diálogo) y `bloqueArchivos`, "Archivos del
   expediente" en el paso Liberación. Los dos usan `contenidoEvidencias(tabla, id, alCargar,
   { archivos: true })` (`proyectosComun.js`), que toma del servidor qué acepta y si es editable.
+- Evaluación de impacto (Fase 6c, `impactoCambio.js`, IIFE `window.impactoCambio`, carga después
+  de `archivosExpediente.js`): `celdaImpacto` es la columna "Impacto" de Cambios (Completo o Falta
+  y el botón "Evaluar impacto" o "Ver impacto", que abre el diálogo con las preguntas).
 - "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
   de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,

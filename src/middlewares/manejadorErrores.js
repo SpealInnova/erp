@@ -72,6 +72,11 @@ const {
   ErrorCriterioInvalido,
   ErrorPreliberacionIncompleta,
 } = require("../dominio/erroresGestionRiesgos");
+const {
+  ErrorImpactoIncompleto,
+  ErrorImpactoNoEditable,
+  ErrorRiesgoAfectadoInvalido,
+} = require("../dominio/erroresImpactoCambio");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
 const { ErrorVerificacionNoEncontrada } = require("../dominio/erroresVerificaciones");
@@ -312,6 +317,15 @@ function manejadorErrores(error, req, res, next) {
     return res.status(409).json({ error: error.message, detalle: error.detalle });
   }
   if (error instanceof ErrorCriterioInvalido) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (error instanceof ErrorImpactoIncompleto) {
+    return res.status(409).json({ error: error.message, detalle: error.detalle });
+  }
+  if (error instanceof ErrorImpactoNoEditable) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorRiesgoAfectadoInvalido) {
     return res.status(400).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {

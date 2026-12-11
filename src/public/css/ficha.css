@@ -1054,3 +1054,53 @@ td.celda-acciones .boton + .boton {
 .exp-archivos h4 {
   margin: 0 0 6px;
 }
+
+/* Evaluación de impacto de un cambio (Fase 6c, impactoCambio.js). */
+.celda-impacto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dialogo.dialogo-impacto {
+  width: min(920px, calc(100vw - 32px));
+}
+
+.dialogo-impacto .impacto-estado {
+  margin-bottom: 12px;
+}
+
+.dialogo.dialogo-impacto .tabla-impacto td:first-child {
+  min-width: 240px;
+}
+
+.dialogo.dialogo-impacto .tabla-impacto select,
+.dialogo.dialogo-impacto .tabla-impacto input {
+  width: 100%;
+  min-width: 120px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.dialogo-impacto .impacto-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 16px;
+}
+
+.dialogo-impacto .impacto-datos .campo:first-child {
+  grid-column: 1 / -1;
+}
+
+.dialogo-impacto .etiqueta-dato {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.dialogo-impacto .impacto-datos p {
+  margin: 0;
+}

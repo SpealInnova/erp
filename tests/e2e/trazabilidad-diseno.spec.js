@@ -2,6 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo } = require("./helpers");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
+const { impactoCompleto } = require("../helpers/impacto");
 
 // Fase 3b: restricciones al liberar, "Confirmar recibido" de una transferencia y la versión del
 // diseño que sube al aprobar un cambio, con lo que quedó en la versión anterior.
@@ -69,6 +70,8 @@ test("liberar con restricciones, confirmar recibido y aprobar un cambio que sube
     { descripcion: "Válvula de mayor caudal", motivo: "Pedido del cliente" },
     201
   );
+  // Aprobarlo exige la evaluación de impacto (Fase 6c; su pantalla, en impacto-cambio.spec.js).
+  await pedir("PUT", `${base}/cambios-diseno/${cambio.id}/impacto`, impactoCompleto(), 200);
 
   // Liberación: aprobar con restricciones pide escribirlas.
   await page.goto(`/inicio#/expedientes-diseno/${expediente.id}?paso=liberacion`);

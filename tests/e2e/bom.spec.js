@@ -2,6 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { PASSWORD, USUARIO_PRINCIPAL } = require("./fixtures");
 const { iniciarSesionComo, responderProximoDialogo } = require("./helpers");
 const { DATOS_CLIENTE } = require("../helpers/cliente");
+const { impactoCompleto } = require("../helpers/impacto");
 const { crearPool } = require("../../src/config/db");
 
 // Lista de materiales (Fase 2c): BOM con un ítem del inventario y un material
@@ -138,13 +139,12 @@ test("BOM del expediente, requisición desde la BOM y cambio de diseño", async 
   await expect(filaExtra.getByLabel("Descripción")).toHaveValue("Cinta E2E");
   await expect(filaExtra.getByLabel("Motivo fuera de la BOM")).toHaveValue("Consumible de montaje");
 
-  // La BOM muestra lo pedido y lo que falta; con un cambio aprobado se agrega una línea
-  await pedir(
-    "POST",
-    `/expedientes-diseno/${expediente.id}/cambios-diseno`,
-    { descripcion: "Agregar sensor E2E", estado: "aprobado" },
-    201
-  );
+  // La BOM muestra lo pedido y lo que falta; con un cambio aprobado se agrega una línea. Aprobar
+  // el cambio exige su evaluación de impacto (Fase 6c).
+  const rutaCambios = `/expedientes-diseno/${expediente.id}/cambios-diseno`;
+  const { cambio } = await pedir("POST", rutaCambios, { descripcion: "Agregar sensor E2E" }, 201);
+  await pedir("PUT", `${rutaCambios}/${cambio.id}/impacto`, impactoCompleto(), 200);
+  await pedir("PUT", `${rutaCambios}/${cambio.id}`, { estado: "aprobado" }, 200);
   bom = await abrirBom();
   const filaTamiz = bom.locator("tbody tr", { hasText: codigo });
   await expect(filaTamiz.locator("td").nth(2)).toHaveText(/^150/);

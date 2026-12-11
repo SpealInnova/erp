@@ -16,6 +16,7 @@ const path = require("path");
 const crypto = require("crypto");
 const entorno = require("./evaluacion/entorno");
 const { completarGestionRiesgos } = require("./evaluacion/gestionRiesgos");
+const { crearCambioAprobado } = require("./evaluacion/impactoCambio");
 const { actividadConDocumento } = require("../src/dominio/requisitosDeFase");
 
 // Lo que hoy no se puede registrar en el ERP (se anota, no se inventa un atajo).
@@ -277,19 +278,18 @@ async function recorrer(api, s, evidencia) {
   });
   await api.patch(`${exp}/estado`, { estado: "aprobado" }, "Expediente: liberar");
   // Un cambio aprobado antes de comprar sube el diseño a la versión 2 (Fase 3b): lo que se
-  // pide y se fabrica después queda con la v2, sin nada en la versión anterior.
-  const cambio = (
-    await api.post(
-      `${exp}/cambios-diseno`,
-      {
-        fecha: hoy(),
-        descripcion: "Manómetro con escala 0-10 bar",
-        motivo: "Revisión con el cliente",
-        estado: "aprobado",
-      },
-      "Cambio de diseño aprobado"
-    )
-  ).principal;
+  // pide y se fabrica después queda con la v2, sin nada en la versión anterior. Aprobarlo
+  // exige su evaluación de impacto (Fase 6c).
+  const cambio = await crearCambioAprobado(
+    api,
+    exp,
+    {
+      fecha: hoy(),
+      descripcion: "Manómetro con escala 0-10 bar",
+      motivo: "Revisión con el cliente",
+    },
+    { afecta: ["presion", "documentacion_cliente"], documentos: "Plano P&ID y manual de operación" }
+  );
   const { cambios } = (await api.get(`${exp}/cambios-diseno`)).datos;
   const aprobado = cambios.find((c) => c.id === cambio.id);
   codigos.version = {
@@ -460,6 +460,14 @@ async function recorrer(api, s, evidencia) {
     ...sinRestricciones,
     ok: sinRestricciones.estado === 400,
   });
+  // Fase 6c: aprobar un cambio exige su evaluación de impacto (no queda nada creado).
+  await intento(
+    "Cambio de diseño aprobado sin evaluación de impacto",
+    "D17.a",
+    `${exp}/cambios-diseno`,
+    { descripcion: "Cambio sin evaluar", estado: "aprobado" },
+    409
+  );
   await intento(
     "OC con el ítem descrito distinto y sin enlace a la requisición",
     "D4.a",

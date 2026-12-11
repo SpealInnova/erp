@@ -946,6 +946,17 @@ body.app-body::before {
   width: 34%;
 }
 
+/* Secciones de registros del expediente (renderSeccionSubrecurso): muchas columnas cortas.
+   Cada una toma el ancho de su contenido; si no caben, la tarjeta se desplaza a lo ancho. */
+.tabla-items.tabla-subrecurso {
+  table-layout: auto;
+}
+
+.tabla-items.tabla-subrecurso th:first-child,
+.tabla-items.tabla-subrecurso td:first-child {
+  width: auto;
+}
+
 /* Líneas de requisición y OC (Fase 2b): más columnas; la del ítem es la ancha. */
 .tabla-items.tabla-lineas {
   min-width: 760px;

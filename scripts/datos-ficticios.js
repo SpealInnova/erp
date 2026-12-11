@@ -29,6 +29,7 @@ const path = require("path");
 const dotenv = require("dotenv");
 const entorno = require("./evaluacion/entorno");
 const { completarGestionRiesgos } = require("./evaluacion/gestionRiesgos");
+const { crearCambioAprobado } = require("./evaluacion/impactoCambio");
 const { hoyEnColombia } = require("../src/dominio/fechaColombia");
 const { PREFIJO, CATALOGO } = require("./datos-ficticios/catalogo");
 const { MODELOS } = require("./datos-ficticios/modelos");
@@ -328,14 +329,17 @@ async function cargar(api) {
       });
     }
     if (plan.conCambio) {
-      const cambio = (
-        await api.post(`${exp}/cambios-diseno`, {
+      // Aprobar el cambio exige su evaluación de impacto (Fase 6c).
+      const cambio = await crearCambioAprobado(
+        api,
+        exp,
+        {
           fecha: hoy(),
           descripcion: "Agregar medición de caudal a la salida",
           motivo: `${MARCA} Cambio para probar la BOM de un expediente liberado`,
-          estado: "aprobado",
-        })
-      ).principal;
+        },
+        { afecta: ["caudal", "componentes"], documentos: "Lista de materiales (BOM)" }
+      );
       await api.post(`${exp}/bom`, { ...lineaBom(modelo.porCambio, items), cambio_id: cambio.id });
       lineas += 1;
     }
@@ -362,14 +366,12 @@ async function borrarBom(api, expediente) {
     const { cambios } = (await api.get(`${exp}/cambios-diseno`)).datos;
     let aprobado = cambios.find((c) => c.estado === "aprobado");
     if (!aprobado) {
-      aprobado = (
-        await api.post(`${exp}/cambios-diseno`, {
-          fecha: hoy(),
-          descripcion: RETIRO,
-          motivo: RETIRO,
-          estado: "aprobado",
-        })
-      ).principal;
+      aprobado = await crearCambioAprobado(
+        api,
+        exp,
+        { fecha: hoy(), descripcion: RETIRO, motivo: RETIRO },
+        { afecta: ["componentes"], documentos: "Lista de materiales (BOM)" }
+      );
     }
     cambio = `?cambio_id=${aprobado.id}`;
   }

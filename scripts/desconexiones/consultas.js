@@ -1,6 +1,6 @@
 // Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), más las de la
-// Fase 6 (D16), cada una con las consultas que la miden. Solo lectura: cada consulta pasa por
-// leer() (ver lectura.js).
+// Fase 6 (D16 y D17), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
+// por leer() (ver lectura.js).
 //
 // Cada desconexión devuelve indicadores { texto, casos, total?, estructural? }:
 //  - casos: códigos de los registros afectados (PRY-, COT-, REQ-...), sin datos personales;
@@ -12,6 +12,7 @@ const { ESTADOS: FASES, TEXTO_ESTADO } = require("../../src/dominio/estadoProyec
 const { normal } = require("../../src/dominio/liberacionExpediente");
 const { estadoDeModelos, claveModelo } = require("../../src/dominio/modelosProyecto");
 const { esVersionAnterior } = require("../../src/dominio/trazabilidadDiseno");
+const impactoCambio = require("../../src/dominio/impactoCambio");
 const { costoRealDe } = require("../../src/repositorios/costoProyecto");
 const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
 const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
@@ -804,6 +805,41 @@ const DESCONEXIONES = [
         {
           texto: 'Expedientes aprobados con riesgos sin verificación del control o sin "aceptable"',
           casos: codigos(riesgos),
+          total: aprobados.length,
+        },
+      ];
+    },
+  },
+  {
+    clave: "D17",
+    titulo: "Cambios de diseño",
+    // Desde la Fase 6c, aprobar un cambio exige su evaluación de impacto completa
+    // (src/dominio/impactoCambio.js). Lo que quede aquí son cambios aprobados antes: quedan por
+    // revisar.
+    async medir(leer) {
+      const aprobados = await leer(
+        `SELECT c.id, CONCAT(e.codigo_expediente, ' cambio N.° ', c.numero) AS codigo,
+                c.documentos_afectados, c.requiere_verificacion, c.requiere_validacion
+         FROM cambios_diseno c
+         JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
+         WHERE c.deleted_at IS NULL AND c.estado = 'aprobado'`
+      );
+      const respuestas = await leer(
+        `SELECT i.cambio_id, i.pregunta, i.respuesta FROM cambios_diseno_impacto i
+         JOIN cambios_diseno c ON c.id = i.cambio_id
+         WHERE i.deleted_at IS NULL AND c.deleted_at IS NULL AND c.estado = 'aprobado'`
+      );
+      const incompletos = aprobados.filter(
+        (c) =>
+          !impactoCambio.evaluar(
+            c,
+            respuestas.filter((r) => r.cambio_id === c.id)
+          ).completo
+      );
+      return [
+        {
+          texto: "Cambios aprobados sin la evaluación de impacto completa",
+          casos: codigos(incompletos),
           total: aprobados.length,
         },
       ];

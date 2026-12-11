@@ -691,8 +691,10 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Cambios de diseño",
       nombreSingular: "cambio",
       ayuda:
-        "Cambios al diseño ya aprobado. Los decide la Dirección de Operaciones o el Jefe de I+D+i; quien propone un cambio no lo aprueba. Al aprobarlo sube la versión del diseño.",
+        "Cambios al diseño ya aprobado. Antes de aprobarlo, evalúa su impacto (FO-ID-001): las preguntas, los documentos afectados y si requiere verificación y validación. Lo decide la Dirección de Operaciones o el Jefe de I+D+i; quien propone un cambio no lo aprueba. Al aprobarlo sube la versión del diseño.",
       calculadas: [
+        // Fase 6c: aprobar exige la evaluación de impacto completa (impactoCambio.js).
+        { etiqueta: "Impacto", elemento: (registro, contexto) => window.impactoCambio.celdaImpacto(registro, contexto) },
         {
           etiqueta: "Versión",
           valor: (registro) => (registro.version_nueva ? { texto: `v${registro.version_nueva}`, tipo: "good" } : null),
@@ -834,7 +836,7 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
   const calculadas = config.calculadas || [];
 
   const tabla = document.createElement("table");
-  tabla.className = "tabla-items";
+  tabla.className = "tabla-items tabla-subrecurso";
   const thead = document.createElement("thead");
   const filaCabecera = document.createElement("tr");
   [...config.campos, ...calculadas].forEach((c) => {

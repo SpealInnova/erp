@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { impactoCompleto, borrarImpacto } = require("../helpers/impacto");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -89,6 +90,7 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
     await pool.query("DELETE FROM requisiciones WHERE id = ?", [requisicionId]);
     await pool.query("DELETE FROM bom_items WHERE expediente_id = ?", [expedienteId]);
     await pool.query("DELETE FROM equipos WHERE id = ?", [equipoId]);
+    await borrarImpacto(pool, expedienteId);
     await pool.query("DELETE FROM cambios_diseno WHERE expediente_id = ?", [expedienteId]);
     await pool.query("DELETE FROM expedientes_diseno WHERE id = ?", [expedienteId]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
@@ -99,6 +101,14 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
 
   const autorizacion = () => ({ Authorization: `Bearer ${token}` });
   let cambioId;
+  // Aprobar exige la evaluación de impacto completa (Fase 6c).
+  const evaluarImpacto = async (id) => {
+    const respuesta = await request(app)
+      .put(`/expedientes-diseno/${expedienteId}/cambios-diseno/${id}/impacto`)
+      .set(autorizacion())
+      .send(impactoCompleto());
+    expect(respuesta.status).toBe(200);
+  };
 
   test("rechaza crear en un expediente inexistente", async () => {
     const respuesta = await request(app)
@@ -138,6 +148,7 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
   });
 
   test("al marcar un cambio como aprobado, aprobado_por y aprobado_en se llenan solos", async () => {
+    await evaluarImpacto(cambioId);
     const respuesta = await request(app)
       .put(`/expedientes-diseno/${expedienteId}/cambios-diseno/${cambioId}`)
       .set(autorizacion())
@@ -209,6 +220,7 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
       .set(autorizacion())
       .send({ descripcion: "Cambio C" });
     const ids = [lista[0].id, otro.body.cambio.id];
+    for (const id of ids) await evaluarImpacto(id);
     const respuestas = await Promise.all(
       ids.map((id) =>
         request(app).put(`${base}/${id}`).set(autorizacion()).send({ estado: "aprobado" })
@@ -237,6 +249,7 @@ describirSiHayBD("Cambios de diseño (integración contra BD real)", () => {
       .send({ descripcion: "Otro cambio" });
     expect(nuevo.status).toBe(201);
     const ruta = `${base}/cambios-diseno/${nuevo.body.cambio.id}`;
+    await evaluarImpacto(nuevo.body.cambio.id);
 
     const decidir = await request(app).put(ruta).set(autorizacion()).send({ estado: "aprobado" });
     expect(decidir.status).toBe(200);

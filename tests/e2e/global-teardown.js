@@ -170,14 +170,20 @@ module.exports = async function globalTeardown() {
     // Expedientes de diseño de las pruebas y sus secciones (antes que los proyectos). La
     // verificación apunta a su requisito (Fase 3b): se borra antes.
     const expedientesE2E = `SELECT id FROM expedientes_diseno WHERE proyecto_id IN (${proyectosE2E})`;
+    // La evaluación de impacto apunta a su cambio, y el cambio a su riesgo (Fase 6c).
+    await pool.query(
+      `DELETE i FROM cambios_diseno_impacto i JOIN cambios_diseno c ON c.id = i.cambio_id
+        WHERE c.expediente_id IN (${expedientesE2E})`,
+      parametrosE2E
+    );
     for (const seccion of [
       "verificaciones",
       "requisitos_entrada",
       "salidas_diseno",
       "validaciones",
       "revisiones_diseno",
-      "riesgos_diseno",
       "cambios_diseno",
+      "riesgos_diseno",
       "transferencias",
       "planes_gestion_riesgos",
       "preliberacion_criterios",

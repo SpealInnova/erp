@@ -4,6 +4,7 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+const { impactoCompleto, borrarImpacto } = require("../helpers/impacto");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -62,8 +63,9 @@ describirSiHayBD(
 
     afterAll(async () => {
       await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [usuarioId]);
-      await pool.query("DELETE FROM riesgos_diseno WHERE expediente_id = ?", [expedienteId]);
+      await borrarImpacto(pool, expedienteId);
       await pool.query("DELETE FROM cambios_diseno WHERE expediente_id = ?", [expedienteId]);
+      await pool.query("DELETE FROM riesgos_diseno WHERE expediente_id = ?", [expedienteId]);
       await pool.query("DELETE FROM transferencias WHERE expediente_id = ?", [expedienteId]);
       await pool.query("DELETE FROM expedientes_diseno WHERE id = ?", [expedienteId]);
       await pool.query("DELETE FROM proyectos WHERE id = ?", [proyectoId]);
@@ -114,6 +116,10 @@ describirSiHayBD(
         .set(autorizacion())
         .send({ descripcion: "Segundo cambio" });
       const cambioId = crear.body.cambio.id;
+      await request(app)
+        .put(`/expedientes-diseno/${expedienteId}/cambios-diseno/${cambioId}/impacto`)
+        .set(autorizacion())
+        .send(impactoCompleto());
 
       const aprobar = await request(app)
         .put(`/expedientes-diseno/${expedienteId}/cambios-diseno/${cambioId}`)

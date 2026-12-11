@@ -12,7 +12,7 @@ vacía en cada corrida). Llevan conteos y códigos
 
 | Comando | Dónde corre | Qué hace |
 |---|---|---|
-| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D16 (solo lectura) |
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D17 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
@@ -108,6 +108,7 @@ cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** s
 | D14 Personas | a. Proyectos activos con responsable inactivo (hasta la 5: filas en el "equipo del proyecto" oculto) · b. Tareas sin proyecto, **[I]** desde la 5 · c. Actividades de la fase actual sin responsable ni responsable de etapa (desde la 5 solo los datos anteriores) |
 | D15 Datos eliminados | a. Documentos de un proyecto eliminado (desde la 5 también cotizaciones) · b. Proyectos de un cliente eliminado |
 | D16 Gestión de riesgos | a. Expediente aprobado sin plan FO-ID-009 aprobado o sin la lista FO-ID-010 "aprobada" · b. Expediente aprobado con riesgos sin verificación del control o sin "aceptable" (desde la 6a solo los datos anteriores) |
+| D17 Cambios de diseño | a. Cambio aprobado sin la evaluación de impacto completa (desde la 6c solo los datos anteriores) |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -522,6 +523,32 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
 - **Medición (2026-12-11, `erp_eval`):** escenario igual que en la 6a (no sube archivos);
   revisión de sitio local 65 de 65 (visita Salidas, Gestión de riesgos y Liberación).
 
+## Fase 6c: evaluación de impacto de los cambios (2026-12-11)
+
+- **Regla única:** `src/dominio/impactoCambio.js` (las preguntas del FO-ID-001, hoja Cambios; qué
+  exige aprobar un cambio y cuándo se edita la evaluación).
+- **Las preguntas:** el formato trae 12. Las 11 primeras van en `cambios_diseno_impacto`; la
+  última, "¿Requiere nueva validación?", es el dato "Requiere validación" del cambio, para no
+  preguntarla dos veces.
+- **Migraciones 109 y 110** (aditivas, se pueden repetir): documentos afectados, riesgo afectado y
+  si requiere verificación y validación en `cambios_diseno`; tabla `cambios_diseno_impacto`. No
+  cambian datos: los cambios aprobados antes quedan en D17 por revisar.
+  `docs/prechequeo-produccion.sql`, secciones 17 y 18.
+- **Aprobar exige la evaluación:** se revisa dentro de la transacción que aprueba, con el cambio
+  bloqueado; editar la evaluación también lo bloquea. Una prueba de integración aprueba y borra
+  una respuesta a la vez: nunca queda un cambio aprobado con la evaluación incompleta.
+- **Escenario y datos ficticios:** crean el cambio pendiente, llenan su evaluación y lo aprueban
+  (`scripts/evaluacion/impactoCambio.js`). El escenario prueba además que crear un cambio ya
+  aprobado sin evaluación da 409 (D17.a, prevenida). La revisión de sitio visita el paso Cambios.
+- **Tablas de las secciones del expediente:** pasaron a ancho por contenido (`tabla-subrecurso`).
+  Con la columna Impacto, la tabla de Cambios ya no cabía con columnas de ancho fijo.
+- **Medición (2026-12-11, `erp_eval`):**
+  - escenario: 4 provocadas, 16 prevenidas; 81 peticiones, 266 campos digitados y 120 elegidos
+    (79, 230 y 119 en la 6b: la evaluación agrega 2 peticiones y 36 campos);
+  - auditor: D17 en 136 de 138 cambios aprobados, todos anteriores a la 6c (los 2 completos son
+    de las corridas del escenario);
+  - revisión de sitio local: 66 de 66 pantallas.
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -588,5 +615,11 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   con el cambio decidido, cambio pendiente de un expediente liberado que sí acepta, conteo en las
   listas, auditoría al subir y quitar, y en la pantalla el diálogo de la fila y el bloque de
   Liberación de solo lectura después de liberar).
+- `tests/unit/impactoCambio.test.js`, `tests/integration/impactoCambio.test.js` y
+  `tests/e2e/impacto-cambio.spec.js`: la Fase 6c (las 11 preguntas, aprobar sin la evaluación da
+  409 con lo que falta, se guarda por partes con auditoría, riesgo afectado de otro expediente da
+  400, cambio de otro expediente da 404, decidido o con el expediente rechazado da 409, rechazar
+  no la pide, aprobar y editar a la vez no dejan un aprobado incompleto, y en la pantalla la
+  columna Impacto, el diálogo por partes y de solo lectura después de aprobar).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

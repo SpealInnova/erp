@@ -2,6 +2,7 @@ const { crearPool } = require("../../src/config/db");
 const { auditar } = require("../../scripts/auditar-desconexiones");
 const { conectar, esSoloLectura } = require("../../scripts/desconexiones/lectura");
 const { sufijoUnico } = require("../helpers/unico");
+const { CLAVES: PREGUNTAS_IMPACTO } = require("../../src/dominio/impactoCambio");
 
 // El auditor (Fase 0): cada desconexión armada a propósito aparece en su indicador, y un
 // proyecto con todo en regla no aparece en ninguno.
@@ -337,6 +338,18 @@ describe("auditor de desconexiones", () => {
       estado: "pendiente",
       reporte_servicio_id: rstS,
     });
+    // Cambio aprobado con la evaluación de impacto completa (Fase 6c): no sale en D17.
+    const cambioS = await insertar("cambios_diseno", {
+      expediente_id: expS,
+      numero: 2,
+      estado: "aprobado",
+      documentos_afectados: "Ninguno",
+      requiere_verificacion: "no",
+      requiere_validacion: "no",
+    });
+    for (const pregunta of PREGUNTAS_IMPACTO) {
+      await insertar("cambios_diseno_impacto", { cambio_id: cambioS, pregunta, respuesta: "no" });
+    }
     await insertar("proyecto_actividades", {
       proyecto_id: pryS,
       fase: "diseno",
@@ -594,6 +607,12 @@ describe("auditor de desconexiones", () => {
     ["D16.b", "expF4"],
   ])("%s detecta el caso armado (%s)", (id, caso) => {
     expect(indicador(id).casos).toContain(C[caso]);
+  });
+
+  // Fase 6c: el cambio aprobado de F2 no tiene evaluación de impacto (anterior a la 6c).
+  test("D17.a muestra los cambios aprobados sin la evaluación de impacto completa", () => {
+    expect(indicador("D17.a").casos).toContain(`${C.expF2} cambio N.° 1`);
+    expect(indicador("D17.a").casos.some((c) => c.startsWith(C.expS))).toBe(false);
   });
 
   // Fase 5: las tareas sin proyecto son válidas; D14.b se muestra y no suma.
