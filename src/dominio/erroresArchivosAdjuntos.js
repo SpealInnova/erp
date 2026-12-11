@@ -23,10 +23,16 @@ class ErrorArchivoRequerido extends Error {
 }
 
 class ErrorTipoArchivoNoPermitido extends Error {
-  constructor() {
-    super("Tipo de archivo no permitido. Solo se aceptan imágenes y PDF");
+  constructor(mensaje = "Tipo de archivo no permitido. Solo se aceptan imágenes y PDF") {
+    super(mensaje);
   }
 }
+
+// Fase 6b: el expediente admite hasta 25 MB; los demás documentos, 10 MB.
+class ErrorArchivoMuyGrande extends Error {}
+
+// Fase 6b: el expediente (o el cambio) ya se decidió y sus archivos no cambian (409).
+class ErrorArchivoNoEditable extends Error {}
 
 module.exports = {
   ErrorTablaNoPermitida,
@@ -34,4 +40,6 @@ module.exports = {
   ErrorArchivoNoEncontrado,
   ErrorArchivoRequerido,
   ErrorTipoArchivoNoPermitido,
+  ErrorArchivoMuyGrande,
+  ErrorArchivoNoEditable,
 };

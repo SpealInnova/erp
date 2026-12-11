@@ -1,3 +1,5 @@
+const os = require("os");
+const path = require("path");
 const { defineConfig, devices } = require("@playwright/test");
 
 const PORT = process.env.E2E_PORT || 3100;
@@ -42,6 +44,9 @@ module.exports = defineConfig({
       DB_NAME: process.env.DB_NAME || "erp_test",
       JWT_SECRET: process.env.JWT_SECRET || "qa-local-test-secret",
       APP_ENV: "e2e",
+      // Los archivos que suben las pruebas van a una carpeta local, nunca a Google Drive
+      // (src/servicios/driveLocal.js: solo con una base local).
+      DRIVE_LOCAL_DIR: process.env.DRIVE_LOCAL_DIR || path.join(os.tmpdir(), "erp-e2e-drive-local"),
     },
   },
 });

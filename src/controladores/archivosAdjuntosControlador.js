@@ -21,8 +21,7 @@ function crearArchivosAdjuntosControlador(pool) {
 
   async function listar(req, res) {
     const { tabla, registro_id: registroId } = listarArchivosQuerySchema.parse(req.query);
-    const archivos = await archivosAdjuntosServicio.listarArchivos(pool, tabla, registroId);
-    res.status(200).json({ archivos });
+    res.status(200).json(await archivosAdjuntosServicio.listarArchivos(pool, tabla, registroId));
   }
 
   async function eliminar(req, res) {

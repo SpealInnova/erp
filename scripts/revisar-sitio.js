@@ -87,12 +87,13 @@ const DETALLES = [
   { api: "/requisiciones", ruta: (id) => `requisiciones/${id}` },
   { api: "/ordenes-compra", ruta: (id) => `ordenes-compra/${id}` },
   { api: "/inventario/items", ruta: (id) => `almacen/items/${id}` },
-  // El paso Salidas trae la lista de materiales (BOM, Fase 2c); Gestión de riesgos, el plan
-  // FO-ID-009 y la lista FO-ID-010 (Fase 6a).
+  // El paso Salidas trae la lista de materiales (BOM, Fase 2c) y sus archivos; Gestión de
+  // riesgos, el plan FO-ID-009 y la lista FO-ID-010 (Fase 6a); Liberación, los archivos del
+  // expediente (Fase 6b).
   {
     api: "/expedientes-diseno",
     ruta: (id) => `expedientes-diseno/${id}`,
-    pasos: ["Salidas", "Gestión de riesgos"],
+    pasos: ["Salidas", "Gestión de riesgos", "Liberación"],
   },
   { api: "/reportes-servicio-tecnico", ruta: (id) => `reportes-servicio/${id}` },
   { api: "/equipos", ruta: (id) => `equipos/${id}` },

@@ -140,6 +140,8 @@ const {
   ErrorArchivoNoEncontrado,
   ErrorArchivoRequerido,
   ErrorTipoArchivoNoPermitido,
+  ErrorArchivoMuyGrande,
+  ErrorArchivoNoEditable,
 } = require("../dominio/erroresArchivosAdjuntos");
 const { ErrorSinPermiso, ErrorAutoAprobacion } = require("../dominio/erroresPermisos");
 const {
@@ -458,15 +460,21 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorRegistroNoExiste) {
     return res.status(400).json({ error: error.message });
   }
+  if (error instanceof ErrorArchivoNoEditable) {
+    return res.status(409).json({ error: error.message });
+  }
   if (
     error instanceof ErrorTablaNoPermitida ||
     error instanceof ErrorArchivoRequerido ||
-    error instanceof ErrorTipoArchivoNoPermitido
+    error instanceof ErrorTipoArchivoNoPermitido ||
+    error instanceof ErrorArchivoMuyGrande
   ) {
     return res.status(400).json({ error: error.message });
   }
   if (error instanceof multer.MulterError) {
-    return res.status(400).json({ error: error.message });
+    const mensaje =
+      error.code === "LIMIT_FILE_SIZE" ? "El archivo pesa más de 25 MB, el máximo." : error.message;
+    return res.status(400).json({ error: mensaje });
   }
 
   console.error(error);

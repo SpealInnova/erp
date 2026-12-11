@@ -1,8 +1,11 @@
 const { z } = require("zod");
 
+const { TABLAS_EXPEDIENTE } = require("../dominio/archivosExpediente");
+
 // Documentos que admiten evidencias. Para agregar uno: aquí, en
 // VERIFICADORES_POR_TABLA (servicios/archivosAdjuntos) y en
-// resolverProyectoYFase (servicios/proyectoCarpetasDrive).
+// resolverProyectoYFase (servicios/proyectoCarpetasDrive). Los del expediente de diseño
+// (Fase 6b) van a la carpeta del expediente y siguen dominio/archivosExpediente.js.
 const TABLAS_PERMITIDAS = [
   "proyectos",
   "proyecto_actividades",
@@ -12,6 +15,7 @@ const TABLAS_PERMITIDAS = [
   "actas_entrega_equipos",
   "actas_cierre_satisfaccion",
   "pruebas_fat",
+  ...TABLAS_EXPEDIENTE,
 ];
 
 const subirArchivoSchema = z.object({

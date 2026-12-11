@@ -5,9 +5,12 @@ const {
 } = require("../controladores/archivosAdjuntosControlador");
 const { envolverAsync } = require("../middlewares/envolverAsync");
 
+const { LIMITE_EXPEDIENTE } = require("../dominio/archivosExpediente");
+
+// El mayor límite (25 MB, expediente de diseño); el servicio aplica el de cada documento.
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: LIMITE_EXPEDIENTE },
 });
 
 function crearArchivosAdjuntosRutas(pool) {

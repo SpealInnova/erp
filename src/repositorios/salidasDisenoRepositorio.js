@@ -1,3 +1,5 @@
+const { contarArchivos } = require("./archivosAdjuntosRepositorio");
+
 async function crear(pool, expedienteId, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO salidas_diseno
@@ -24,9 +26,11 @@ async function obtenerPorId(pool, id) {
   return filas[0] || null;
 }
 
+// Con cuántos archivos tiene cada registro (Fase 6b).
 async function listarPorExpediente(pool, expedienteId) {
   const [filas] = await pool.query(
-    "SELECT * FROM salidas_diseno WHERE expediente_id = ? AND deleted_at IS NULL ORDER BY id",
+    `SELECT s.*, ${contarArchivos("salidas_diseno", "s")} FROM salidas_diseno s
+     WHERE s.expediente_id = ? AND s.deleted_at IS NULL ORDER BY s.id`,
     [expedienteId]
   );
   return filas;

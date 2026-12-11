@@ -157,29 +157,49 @@ async function apiSubirArchivo(ruta, formData) {
 
 // alCargar(cantidad), opcional: se llama cada vez que se recarga la lista
 // (al abrir, subir o quitar), p. ej. para un contador.
-function contenidoEvidencias(tabla, registroId, alCargar) {
+// opciones.archivos: habla de "archivos" en lugar de "evidencias" (expediente de diseño).
+// Qué tipos se aceptan y si se puede subir o quitar lo dice el servidor (accept, editable y
+// solo_lectura en la respuesta; Fase 6b).
+function contenidoEvidencias(tabla, registroId, alCargar, opciones = {}) {
+  const t = opciones.archivos
+    ? { singular: "el archivo", plural: "archivos", vacio: "Aún no hay archivos." }
+    : { singular: "la evidencia", plural: "evidencias", vacio: "Aún no hay evidencias cargadas." };
   const contenedor = document.createElement("div");
   const mensaje = document.createElement("div");
+  const nota = document.createElement("div");
   const lista = document.createElement("ul");
   lista.style.listStyle = "none";
   lista.style.margin = "0 0 12px";
   lista.style.padding = "0";
-  contenedor.append(mensaje, lista);
+  contenedor.append(nota, mensaje, lista);
+  let editable = true;
 
   async function cargar() {
     mensaje.replaceChildren();
     lista.replaceChildren();
     const r = await api("GET", `/archivos-adjuntos?tabla=${tabla}&registro_id=${registroId}`);
     if (r.status !== 200) {
-      mensaje.append(alerta("error", "No se pudieron cargar las evidencias."));
+      mensaje.append(alerta("error", `No se pudo cargar la lista de ${t.plural}.`));
       return;
     }
     const archivos = r.cuerpo.archivos;
+    editable = r.cuerpo.editable !== false;
+    if (r.cuerpo.accept) input.accept = r.cuerpo.accept;
+    // El formulario lleva display en línea: "hidden" no lo ocultaría.
+    formSubir.style.display = editable ? "flex" : "none";
+    nota.replaceChildren();
+    if (!editable && r.cuerpo.solo_lectura) nota.append(alerta("aviso", r.cuerpo.solo_lectura));
+    else if (r.cuerpo.limite_mb) {
+      const p = document.createElement("p");
+      p.className = "subtitulo";
+      p.textContent = `Hasta ${r.cuerpo.limite_mb} MB por archivo.`;
+      nota.append(p);
+    }
     if (alCargar) alCargar(archivos.length);
     if (archivos.length === 0) {
       const li = document.createElement("li");
       li.className = "subtitulo";
-      li.textContent = "Aún no hay evidencias cargadas.";
+      li.textContent = t.vacio;
       lista.append(li);
       return;
     }
@@ -197,23 +217,27 @@ function contenidoEvidencias(tabla, registroId, alCargar) {
       enlace.textContent = archivo.nombre_archivo;
       li.append(enlace);
 
-      li.append(
-        boton(
-          "Quitar",
-          async () => {
-            if (!window.confirm(`¿Quitar la evidencia "${archivo.nombre_archivo}"?`)) return;
-            const r2 = await api("DELETE", `/archivos-adjuntos/${archivo.id}`);
-            if (r2.status === 204) {
-              cargar();
-              return;
-            }
-            mensaje.replaceChildren(
-              alerta("error", r2.cuerpo?.error || "No se pudo quitar la evidencia.")
-            );
-          },
-          true
-        )
+      if (!editable) {
+        lista.append(li);
+        return;
+      }
+      const quitar = boton(
+        "Quitar",
+        async () => {
+          if (!window.confirm(`¿Quitar ${t.singular} "${archivo.nombre_archivo}"?`)) return;
+          const r2 = await api("DELETE", `/archivos-adjuntos/${archivo.id}`);
+          if (r2.status === 204) {
+            cargar();
+            return;
+          }
+          mensaje.replaceChildren(
+            alerta("error", r2.cuerpo?.error || `No se pudo quitar ${t.singular}.`)
+          );
+        },
+        true
       );
+      quitar.setAttribute("aria-label", `Quitar ${archivo.nombre_archivo}`);
+      li.append(quitar);
       lista.append(li);
     });
   }
@@ -228,13 +252,13 @@ function contenidoEvidencias(tabla, registroId, alCargar) {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/png,image/jpeg,image/webp,image/gif,application/pdf";
-  input.setAttribute("aria-label", "Archivo de evidencia");
+  input.setAttribute("aria-label", opciones.archivos ? "Archivo" : "Archivo de evidencia");
   formSubir.append(input);
 
   const subirBtn = document.createElement("button");
   subirBtn.type = "submit";
   subirBtn.className = "boton boton-pequeno";
-  subirBtn.textContent = "Subir evidencia";
+  subirBtn.textContent = opciones.archivos ? "Subir archivo" : "Subir evidencia";
   formSubir.append(subirBtn);
 
   formSubir.addEventListener("submit", async (evento) => {
@@ -254,7 +278,7 @@ function contenidoEvidencias(tabla, registroId, alCargar) {
     try {
       const r = await apiSubirArchivo("/archivos-adjuntos", formData);
       if (r.status !== 201) {
-        mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo subir la evidencia."));
+        mensaje.append(alerta("error", r.cuerpo?.error || `No se pudo subir ${t.singular}.`));
         return;
       }
       formSubir.reset();

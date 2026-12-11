@@ -323,6 +323,8 @@
         );
       }
       tarjeta.append(bloqueEstado);
+      // Plan firmado, FO-ID-010, respaldo del programa… (Fase 6b)
+      tarjeta.append(window.archivosExpediente.bloqueArchivos(id));
       centro.replaceChildren(tarjeta);
     }
 

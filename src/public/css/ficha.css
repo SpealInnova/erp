@@ -1043,3 +1043,14 @@ td.celda-acciones .boton + .boton {
   padding-left: 20px;
   color: var(--ink-soft);
 }
+
+/* Archivos del expediente, en el paso Liberación (Fase 6b, archivosExpediente.js). */
+.exp-archivos {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borde-suave);
+}
+
+.exp-archivos h4 {
+  margin: 0 0 6px;
+}

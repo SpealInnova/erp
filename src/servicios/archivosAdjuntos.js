@@ -9,12 +9,21 @@ const reportesServicioTecnicoRepositorio = require("../repositorios/reportesServ
 const actasEntregaRepositorio = require("../repositorios/actasEntregaRepositorio");
 const actasCierreRepositorio = require("../repositorios/actasCierreRepositorio");
 const pruebasFatRepositorio = require("../repositorios/pruebasFatRepositorio");
+const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
+const salidasDisenoRepositorio = require("../repositorios/salidasDisenoRepositorio");
+const verificacionesRepositorio = require("../repositorios/verificacionesRepositorio");
+const validacionesRepositorio = require("../repositorios/validacionesRepositorio");
+const cambiosDisenoRepositorio = require("../repositorios/cambiosDisenoRepositorio");
+const expedienteCarpetaDrive = require("./expedienteCarpetaDrive");
 const auditoria = require("./auditoria");
+const archivosExpediente = require("../dominio/archivosExpediente");
 const {
   ErrorTablaNoPermitida,
   ErrorRegistroNoExiste,
   ErrorArchivoNoEncontrado,
   ErrorTipoArchivoNoPermitido,
+  ErrorArchivoMuyGrande,
+  ErrorArchivoNoEditable,
 } = require("../dominio/erroresArchivosAdjuntos");
 
 const TABLA = "archivos_adjuntos";
@@ -28,15 +37,13 @@ const VERIFICADORES_POR_TABLA = {
   actas_entrega_equipos: actasEntregaRepositorio.obtenerPorId,
   actas_cierre_satisfaccion: actasCierreRepositorio.obtenerPorId,
   pruebas_fat: pruebasFatRepositorio.obtenerPorId,
+  // Fase 6b: el expediente de diseño y sus registros
+  expedientes_diseno: expedientesDisenoRepositorio.obtenerPorId,
+  salidas_diseno: salidasDisenoRepositorio.obtenerPorId,
+  verificaciones: verificacionesRepositorio.obtenerPorId,
+  validaciones: validacionesRepositorio.obtenerPorId,
+  cambios_diseno: cambiosDisenoRepositorio.obtenerPorId,
 };
-
-const MIME_TYPES_PERMITIDOS = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "application/pdf",
-];
 
 async function verificarRegistroExiste(pool, tabla, registroId) {
   const verificador = VERIFICADORES_POR_TABLA[tabla];
@@ -50,18 +57,47 @@ async function verificarRegistroExiste(pool, tabla, registroId) {
   return registroPadre;
 }
 
+// Fase 6b: el expediente del registro y si sus archivos se pueden cambiar
+// (dominio/archivosExpediente.js). Los demás documentos no tienen esa regla.
+async function edicionDe(pool, tabla, registro) {
+  if (!archivosExpediente.esDelExpediente(tabla)) return { expedienteId: null, motivo: null };
+  const expediente =
+    tabla === "expedientes_diseno"
+      ? registro
+      : await expedientesDisenoRepositorio.obtenerPorId(pool, registro.expediente_id);
+  if (!expediente) throw new ErrorRegistroNoExiste();
+  return {
+    expedienteId: expediente.id,
+    motivo: archivosExpediente.motivoSoloLectura(tabla, { registro, expediente }),
+  };
+}
+
+function exigirArchivoValido(tabla, archivo, nombre) {
+  const problema = archivosExpediente.problemaDelArchivo(tabla, {
+    nombre,
+    mimetype: archivo.mimetype,
+    tamano: archivo.size,
+  });
+  if (!problema) return;
+  if (problema.motivo === "tamano") throw new ErrorArchivoMuyGrande(problema.mensaje);
+  throw new ErrorTipoArchivoNoPermitido(problema.mensaje);
+}
+
 async function subirArchivo(pool, { tabla, registroId, archivo }, usuarioId) {
   const registroPadre = await verificarRegistroExiste(pool, tabla, registroId);
-
-  if (!MIME_TYPES_PERMITIDOS.includes(archivo.mimetype)) {
-    throw new ErrorTipoArchivoNoPermitido();
-  }
-
   const nombreArchivo = Buffer.from(archivo.originalname, "latin1").toString("utf8");
-  const carpetaId = await proyectoCarpetasDrive.obtenerCarpetaParaArchivo(pool, {
-    tabla,
-    registro: registroPadre,
-  });
+  exigirArchivoValido(tabla, archivo, nombreArchivo);
+
+  const { expedienteId, motivo } = await edicionDe(pool, tabla, registroPadre);
+  if (motivo) throw new ErrorArchivoNoEditable(motivo);
+
+  // Los del expediente van a su carpeta; los demás, a la de la fase de su proyecto.
+  const carpetaId = expedienteId
+    ? await expedienteCarpetaDrive.carpetaDelExpediente(pool, expedienteId)
+    : await proyectoCarpetasDrive.obtenerCarpetaParaArchivo(pool, {
+        tabla,
+        registro: registroPadre,
+      });
 
   const { driveFileId, driveEnlace } = await archivosDrive.subirArchivo({
     nombre: nombreArchivo,
@@ -94,15 +130,30 @@ async function subirArchivo(pool, { tabla, registroId, archivo }, usuarioId) {
   return registro;
 }
 
+// Con lo que acepta el selector (accept) y si se pueden subir o quitar (Fase 6b).
 async function listarArchivos(pool, tabla, registroId) {
-  await verificarRegistroExiste(pool, tabla, registroId);
-  return archivosAdjuntosRepositorio.listarPorRegistro(pool, tabla, registroId);
+  const registro = await verificarRegistroExiste(pool, tabla, registroId);
+  const { motivo } = await edicionDe(pool, tabla, registro);
+  return {
+    archivos: await archivosAdjuntosRepositorio.listarPorRegistro(pool, tabla, registroId),
+    editable: !motivo,
+    solo_lectura: motivo,
+    accept: archivosExpediente.acceptDe(tabla),
+    limite_mb: archivosExpediente.reglaDeTabla(tabla).limite / (1024 * 1024),
+  };
 }
 
 async function eliminarArchivo(pool, id, usuarioId) {
   const archivo = await archivosAdjuntosRepositorio.obtenerPorId(pool, id);
   if (!archivo) {
     throw new ErrorArchivoNoEncontrado();
+  }
+  if (archivosExpediente.esDelExpediente(archivo.tabla)) {
+    const registro = await VERIFICADORES_POR_TABLA[archivo.tabla](pool, archivo.registro_id);
+    if (registro) {
+      const { motivo } = await edicionDe(pool, archivo.tabla, registro);
+      if (motivo) throw new ErrorArchivoNoEditable(motivo);
+    }
   }
 
   await archivosAdjuntosRepositorio.softDelete(pool, id);

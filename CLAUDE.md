@@ -30,9 +30,10 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
 - Liberación del expediente de diseño: `src/dominio/liberacionExpediente.js` es la única fuente (los
   9 puntos más, desde la 6a, la gestión de riesgos; los datos de cada registro, cómo afecta que
-  falten, qué hace el ERP al completarlos y a quién afecta). La usan el bloqueo, la lista, la ficha y el Resumen de Diseño; la API la devuelve
-  en `pasos` y `faltantes`. Con faltantes solo se bloquea `aprobado` (409,
-  `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado` siguen permitidos. Un
+  falten, qué hace el ERP al completarlos y a quién afecta). La usan el bloqueo, la lista, la ficha
+  y el Resumen de Diseño; la API la devuelve en `pasos` y `faltantes`. Con faltantes solo se
+  bloquea `aprobado` (409, `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado`
+  siguen permitidos. Un
   expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
   solo lectura. El modelo ya guardado no se vacía; el serial ya no vive en el expediente (Fase 3a).
 - Expediente por modelo (Fase 3a, decisiones del 2026-12-09): `src/dominio/modelosProyecto.js` es
@@ -125,6 +126,21 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   - Cambiar el plan, un criterio o un riesgo borra el resultado, con auditoría
     (`invalidarResultado`); editar el plan borra también su aprobación.
   - Los expedientes aprobados antes no se tocan: el auditor los muestra en D16.
+  6b, archivos del expediente: `src/dominio/archivosExpediente.js` es la única fuente (tipos,
+  tamaños y cuándo se suben).
+  - `archivos_adjuntos` acepta además `expedientes_diseno`, `salidas_diseno`, `verificaciones`,
+    `validaciones` y `cambios_diseno`, por las mismas rutas `/archivos-adjuntos`.
+  - Esas tablas aceptan, por extensión y tipo, PDF, imágenes, DOCX, XLSX, DWG, DXF, STEP/STP y ZIP
+    hasta 25 MB; las demás siguen con PDF e imágenes hasta 10 MB (400). `multer` admite 25 MB y el
+    servicio aplica el límite de cada tabla.
+  - Se suben y se quitan solo con el expediente pendiente; en un cambio, con el cambio pendiente
+    (también en un expediente liberado). Si no, 409 (`ErrorArchivoNoEditable`). `GET
+    /archivos-adjuntos` devuelve además `editable`, `solo_lectura`, `accept` y `limite_mb`.
+  - Van a una carpeta de Drive por expediente ("EXP-… modelo", `expedientes_diseno.drive_folder_id`,
+    dentro de `DRIVE_FOLDER_ID`), creada con el primer archivo y el expediente bloqueado
+    (`src/servicios/expedienteCarpetaDrive.js`).
+  - Las listas de salidas, verificaciones, validaciones y cambios traen `archivos` (cuántos tiene
+    cada registro).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -255,7 +271,9 @@ una copia de producción; nunca directo a `main`.
 - Para regenerar el token, el usuario corre `scripts/autorizar-gmail.js` en su equipo y pega el
   token directo en hPanel. El script usa el redirect `http://localhost:53682/callback`, que ya
   está registrado en el cliente OAuth. Un agente nunca debe ver, guardar ni repetir ese token.
-- Las pruebas nunca suben a Drive real (usan Drive simulado).
+- Las pruebas nunca suben a Drive real: Jest usa Drive simulado y Playwright, el Drive local
+  (`DRIVE_LOCAL_DIR` en `playwright.config.js`, carpeta temporal del sistema). Si el puerto 3100
+  está ocupado, las E2E se corren con `E2E_PORT=3101`.
 
 - Copia diaria automática: activa en producción desde el 2026-11-24 (`COPIAS_DIARIAS=1`,
   `COPIAS_HORA=3`, hora de Colombia). En `staging` solo se usa la copia manual.
@@ -307,6 +325,11 @@ una copia de producción; nunca directo a `main`.
   después de `bomExpediente.js`): el expediente guiado la pinta en el paso "Gestión de riesgos"
   (no es una sección de `subrecursosExpediente`); `enfocar(campo)` lleva al bloque del plan, los
   criterios o el resultado desde "Falta por completar".
+- Archivos del expediente (Fase 6b, `archivosExpediente.js`, IIFE `window.archivosExpediente`,
+  carga después de `gestionRiesgos.js`): `botonArchivos` es la columna "Archivos (n)" de Salidas,
+  Verificaciones, Validaciones y Cambios (abre un diálogo) y `bloqueArchivos`, "Archivos del
+  expediente" en el paso Liberación. Los dos usan `contenidoEvidencias(tabla, id, alCargar,
+  { archivos: true })` (`proyectosComun.js`), que toma del servidor qué acepta y si es editable.
 - "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
   de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,

@@ -31,6 +31,8 @@ module.exports = async function globalTeardown() {
       [idsUsuarios, idsUsuarios]
     );
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [idsUsuarios]);
+    // Archivos subidos en las pruebas (Fase 6b; van al Drive local del servidor de pruebas).
+    await pool.query("DELETE FROM archivos_adjuntos WHERE subido_por IN (?)", [idsUsuarios]);
     await pool.query("DELETE FROM documento_versiones WHERE reemplazada_por IN (?)", [idsUsuarios]);
     // Almacén: los ítems de las pruebas con su kardex (antes que los proyectos, a
     // los que apuntan las salidas) y las requisiciones de reposición (sin proyecto).

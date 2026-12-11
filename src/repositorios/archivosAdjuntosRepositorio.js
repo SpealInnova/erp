@@ -32,4 +32,12 @@ async function softDelete(pool, id) {
   await pool.query("UPDATE archivos_adjuntos SET deleted_at = NOW() WHERE id = ?", [id]);
 }
 
-module.exports = { crear, obtenerPorId, listarPorRegistro, softDelete };
+// Columna "archivos": cuántos archivos vivos tiene cada registro de la consulta (Fase 6b). La
+// tabla y el alias son de código (no del usuario).
+function contarArchivos(tabla, alias) {
+  return `(SELECT COUNT(*) FROM archivos_adjuntos aa
+           WHERE aa.tabla = '${tabla}' AND aa.registro_id = ${alias}.id
+             AND aa.deleted_at IS NULL) AS archivos`;
+}
+
+module.exports = { crear, obtenerPorId, listarPorRegistro, softDelete, contarArchivos };

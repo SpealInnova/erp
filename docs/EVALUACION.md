@@ -507,6 +507,21 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   - auditor: D16 en 522 casos, todos expedientes aprobados antes de la 6a (datos anteriores);
   - revisión de sitio local: 64 de 64 pantallas.
 
+## Fase 6b: archivos del expediente (2026-12-11)
+
+- **Regla única:** `src/dominio/archivosExpediente.js` (tipos por extensión y tipo, 25 MB en el
+  expediente y 10 MB en lo demás, y cuándo se pueden subir o quitar).
+- **Migración 108** (aditiva, se puede repetir): `expedientes_diseno.drive_folder_id`. No cambia
+  datos.
+- **Drive:** una carpeta por expediente dentro de `DRIVE_FOLDER_ID`, creada con el primer archivo
+  con el expediente bloqueado: dos archivos a la vez no crean dos carpetas (prueba de integración
+  con Drive simulado).
+- **Pruebas de punta a punta con archivos:** el servidor de Playwright usa el Drive local
+  (`DRIVE_LOCAL_DIR`, carpeta temporal del sistema); `global-teardown` borra los adjuntos de los
+  usuarios de prueba.
+- **Medición (2026-12-11, `erp_eval`):** escenario igual que en la 6a (no sube archivos);
+  revisión de sitio local 65 de 65 (visita Salidas, Gestión de riesgos y Liberación).
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -567,5 +582,11 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   "no aplica" solo en beneficio-riesgo, plan incompleto que no se aprueba, permiso y otra persona
   para aprobar y fijar el resultado, "aprobada" con faltantes da 409, cambiar el plan, un criterio
   o un riesgo borra el resultado con auditoría, y liberar como Aprobado después de completarla).
+- `tests/unit/archivosExpediente.test.js`, `tests/integration/archivosExpediente.test.js` y
+  `tests/e2e/archivos-expediente.spec.js`: la Fase 6b (tipos por extensión y tipo, 25 y 10 MB, una
+  sola carpeta aunque lleguen dos archivos a la vez, 409 con el expediente liberado o rechazado y
+  con el cambio decidido, cambio pendiente de un expediente liberado que sí acepta, conteo en las
+  listas, auditoría al subir y quitar, y en la pantalla el diálogo de la fila y el bloque de
+  Liberación de solo lectura después de liberar).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

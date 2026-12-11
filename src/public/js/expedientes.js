@@ -419,6 +419,12 @@ const CATALOGO_EXPEDIENTE = {
 // Listas del servidor ([{ clave, texto }], dominio/trazabilidadDiseno.js) como opciones.
 const opcionesDe = (lista = []) => [SIN_DATO, ...lista.map((x) => ({ valor: x.clave, texto: x.texto }))];
 
+// "Archivos (n)" de la fila (Fase 6b, archivosExpediente.js): planos, protocolos, fotos…
+const columnaArchivos = (tabla, nombre) => ({
+  etiqueta: "Archivos",
+  elemento: (registro) => window.archivosExpediente.botonArchivos(tabla, registro, nombre(registro)),
+});
+
 // Un registro anterior a la 3b sin dato de la lista: se muestra su texto "por revisar".
 const porRevisar = (texto) => ({ texto: `Por revisar: ${texto}`, tipo: "warn" });
 
@@ -538,7 +544,8 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Salidas de diseño",
       nombreSingular: "salida",
       ayuda:
-        "Lo que produce el diseño: planos, listas de materiales, especificaciones. Deben quedar aprobadas antes de liberar.",
+        "Lo que produce el diseño: planos, listas de materiales, especificaciones. Deben quedar aprobadas antes de liberar. Sube los planos y documentos en Archivos.",
+      calculadas: [columnaArchivos("salidas_diseno", (r) => `Salida: ${r.salida}`)],
       campos: [
         { nombre: "salida", etiqueta: "Salida", requerido: true },
         { nombre: "codigo_version", etiqueta: "Código / versión" },
@@ -565,7 +572,13 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Verificaciones",
       nombreSingular: "verificación",
       ayuda:
-        "Comprueba que cada salida cumple su requisito de entrada. Elige el requisito de la lista: su criterio de aceptación se trae solo.",
+        "Comprueba que cada salida cumple su requisito de entrada. Elige el requisito de la lista: su criterio de aceptación se trae solo. El protocolo o registro de la prueba va en Archivos.",
+      calculadas: [
+        columnaArchivos(
+          "verificaciones",
+          (r) => `Verificación: ${r.requisito_verificado || r.criterio || `N.° ${r.id}`}`
+        ),
+      ],
       // el criterio viene del requisito elegido
       autocompletar: {
         desde: "requisito_id",
@@ -602,7 +615,8 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       titulo: "Validaciones",
       nombreSingular: "validación",
       ayuda:
-        "Comprueba que el equipo sirve para el uso que le dará el cliente: prueba en fábrica (FAT), en sitio o revisión con el cliente.",
+        "Comprueba que el equipo sirve para el uso que le dará el cliente: prueba en fábrica (FAT), en sitio o revisión con el cliente. El protocolo o registro de la prueba va en Archivos.",
+      calculadas: [columnaArchivos("validaciones", (r) => `Validación: ${r.aspecto_validado}`)],
       campos: [
         { nombre: "aspecto_validado", etiqueta: "Aspecto validado", requerido: true },
         { nombre: "metodo", etiqueta: "Método", tipo: "select", opciones: CATALOGO_EXPEDIENTE.metodoValidacion },
@@ -685,6 +699,7 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
         },
         { etiqueta: "Quedaron con la versión anterior", elemento: celdaVersionAnterior },
         { etiqueta: "Origen", elemento: celdaOrigenCambio },
+        columnaArchivos("cambios_diseno", (r) => `Cambio N.° ${r.numero}`),
       ],
       campos: [
         { nombre: "fecha", etiqueta: "Fecha", tipo: "date" },

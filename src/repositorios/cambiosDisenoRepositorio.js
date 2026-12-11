@@ -1,3 +1,5 @@
+const { contarArchivos } = require("./archivosAdjuntosRepositorio");
+
 async function contarPorExpediente(pool, expedienteId) {
   const [filas] = await pool.query(
     "SELECT COUNT(*) AS total FROM cambios_diseno WHERE expediente_id = ?",
@@ -41,10 +43,11 @@ async function fijarVersion(conexion, id, version) {
   await conexion.query("UPDATE cambios_diseno SET version_nueva = ? WHERE id = ?", [version, id]);
 }
 
-// Con el número del reporte de servicio de origen (falla en campo, Fase 4).
+// Con el número del reporte de servicio de origen (falla en campo, Fase 4) y cuántos archivos
+// tiene (Fase 6b).
 async function listarPorExpediente(pool, expedienteId) {
   const [filas] = await pool.query(
-    `SELECT c.*, r.numero_reporte AS reporte_numero
+    `SELECT c.*, r.numero_reporte AS reporte_numero, ${contarArchivos("cambios_diseno", "c")}
      FROM cambios_diseno c
      LEFT JOIN reportes_servicio_tecnico r ON r.id = c.reporte_servicio_id
      WHERE c.expediente_id = ? AND c.deleted_at IS NULL ORDER BY c.numero`,
