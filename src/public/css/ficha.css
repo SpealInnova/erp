@@ -1085,6 +1085,31 @@ td.celda-acciones .boton + .boton {
   color: var(--ink-soft);
 }
 
+/* Pruebas de funciones y aprobación del módulo lógico (Fase 6e). */
+.seccion-control-diseno .cd-pruebas,
+.seccion-control-diseno .cd-aprobacion {
+  grid-column: 1 / -1;
+  margin-top: 12px;
+}
+
+.seccion-control-diseno .cd-pruebas h4,
+.seccion-control-diseno .cd-aprobacion h4 {
+  margin: 0 0 8px;
+}
+
+.seccion-control-diseno .cd-pruebas input {
+  width: 100%;
+  min-width: 200px;
+}
+
+.seccion-control-diseno .cd-pruebas select {
+  min-width: 160px;
+}
+
+.seccion-control-diseno .cd-aprobacion .subtitulo {
+  margin: 8px 0;
+}
+
 /* Archivos del expediente, en el paso Liberación (Fase 6b, archivosExpediente.js). */
 .exp-archivos {
   margin-top: 20px;
@@ -1130,7 +1155,9 @@ td.celda-acciones .boton + .boton {
   gap: 0 16px;
 }
 
-.dialogo-impacto .impacto-datos .campo:first-child {
+/* Documentos afectados, justificación técnica y observaciones (6e) van a todo lo ancho. */
+.dialogo-impacto .impacto-datos .campo:first-child,
+.dialogo-impacto .impacto-datos .campo:nth-child(n + 5) {
   grid-column: 1 / -1;
 }
 

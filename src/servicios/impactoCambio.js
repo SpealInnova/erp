@@ -21,6 +21,8 @@ const DATOS_DEL_CAMBIO = [
   "riesgo_id",
   "requiere_verificacion",
   "requiere_validacion",
+  "justificacion_tecnica",
+  "observaciones",
 ];
 
 async function obtenerExpediente(pool, expedienteId) {

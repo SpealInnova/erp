@@ -117,6 +117,47 @@ test("el expediente se llena por pasos, con listas, criterio automático y lo qu
   await expect(centro).toContainText("No lleva módulo lógico");
   await expect(pasos.locator(".exp-paso--ok")).toHaveCount(5); // y módulo lógico
 
+  // Fase 6e: si lo lleva, las 6 pruebas de funciones y la aprobación del Director
+  await page.selectOption("#mod-aplica", "si");
+  const pruebasModulo = centro.locator(".cd-pruebas tbody tr");
+  await expect(pruebasModulo).toHaveCount(6);
+  await expect(pruebasModulo.first()).toContainText("Secuencia de arranque segura");
+  for (const [campo, valor] of [
+    ["marca_modelo", "Siemens LOGO 8"],
+    ["version_hardware", "0BA8"],
+    ["version_software", "LOGO Soft Comfort 8.3"],
+    ["archivo_programa", "ciclo-psa.lsc"],
+    ["version_programa", "v1"],
+    ["fecha_carga", "2026-11-07"],
+    ["respaldo_ubicacion", "Archivos del expediente"],
+  ]) {
+    await page.fill(`#mod-${campo}`, valor);
+  }
+  await page.selectOption("#mod-responsable_id", String(usuario.id));
+  await page.selectOption("#mod-control_acceso", "no");
+  await page.selectOption("#mod-prueba_secuencia", "si");
+  await page.fill("#mod-prueba_registro", "Registro de secuencia 1");
+  await page.selectOption("#mod-resultado", "conforme");
+  for (const clave of [
+    "arranque",
+    "ciclo_psa",
+    "parada",
+    "falla_alimentacion",
+    "alarmas",
+    "recuperacion",
+  ]) {
+    await page.fill(`#mod-prueba-${clave}-obtenido`, "Conforme");
+    await page.selectOption(`#mod-prueba-${clave}-cumple`, "si");
+  }
+  await page.click('button:has-text("Guardar módulo lógico")');
+  await expect(centro).toContainText("Falta: 1");
+  await expect(centro).toContainText("Aprobación del Director de Operaciones y Producción");
+  await centro.getByRole("button", { name: "Aprobar módulo lógico" }).click();
+  await expect(centro).toContainText("Módulo lógico aprobado.");
+  await expect(centro.locator(".cd-estado")).toContainText("Completo");
+  await expect(centro.locator(".cd-aprobacion")).toContainText("Aprobado por");
+  await expect(pasos.locator(".exp-paso--ok")).toHaveCount(5);
+
   // Liberación: con faltantes no se aprueba, pero sí se puede decidir otra cosa
   await pasos.getByRole("button", { name: /Paso 12: Liberación/ }).click();
   await expect(centro).toContainText("no se puede aprobar");

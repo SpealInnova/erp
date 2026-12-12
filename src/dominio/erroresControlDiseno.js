@@ -16,4 +16,14 @@ class ErrorSalidaInvalida extends Error {
   }
 }
 
-module.exports = { ErrorSeccionConRegistros, ErrorSalidaInvalida };
+// Aprobar el módulo lógico sin todo lo demás completo (Fase 6e): 409, con lo que falta.
+class ErrorModuloIncompleto extends Error {
+  constructor(faltan) {
+    super(
+      `El módulo lógico no se puede aprobar. Falta: ${faltan.map((f) => f.etiqueta).join(", ")}.`
+    );
+    this.detalle = { faltan };
+  }
+}
+
+module.exports = { ErrorSeccionConRegistros, ErrorSalidaInvalida, ErrorModuloIncompleto };

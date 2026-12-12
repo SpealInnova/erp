@@ -1,5 +1,5 @@
 const { z } = require("zod");
-const { SI_NO, RESULTADOS } = require("../dominio/moduloLogico");
+const { SI_NO, RESULTADOS, CLAVES_PRUEBAS } = require("../dominio/moduloLogico");
 
 const texto = (max) => z.string().trim().max(max).optional().nullable();
 const opcion = (valores) =>
@@ -33,6 +33,23 @@ const moduloLogicoSchema = z
     prueba_secuencia: opcion(SI_NO),
     prueba_registro: texto(255),
     resultado: opcion(RESULTADOS),
+    // Pruebas de funciones (Fase 6e): solo las que llegan, cada función una vez.
+    pruebas: z
+      .array(
+        z
+          .object({
+            funcion: z.enum(CLAVES_PRUEBAS),
+            resultado_obtenido: texto(255),
+            cumple: opcion(SI_NO),
+          })
+          .strict()
+      )
+      .max(CLAVES_PRUEBAS.length)
+      .refine(
+        (lista) => new Set(lista.map((p) => p.funcion)).size === lista.length,
+        "Cada función va una sola vez"
+      )
+      .optional(),
   })
   .strict();
 

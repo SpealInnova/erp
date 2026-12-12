@@ -814,12 +814,13 @@ const DESCONEXIONES = [
     clave: "D17",
     titulo: "Cambios de diseño",
     // Desde la Fase 6c, aprobar un cambio exige su evaluación de impacto completa
-    // (src/dominio/impactoCambio.js). Lo que quede aquí son cambios aprobados antes: quedan por
-    // revisar.
+    // (src/dominio/impactoCambio.js; desde la 6e, también la justificación técnica). Lo que quede
+    // aquí son cambios aprobados antes: quedan por revisar.
     async medir(leer) {
       const aprobados = await leer(
         `SELECT c.id, CONCAT(e.codigo_expediente, ' cambio N.° ', c.numero) AS codigo,
-                c.documentos_afectados, c.requiere_verificacion, c.requiere_validacion
+                c.documentos_afectados, c.requiere_verificacion, c.requiere_validacion,
+                c.justificacion_tecnica
          FROM cambios_diseno c
          JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
          WHERE c.deleted_at IS NULL AND c.estado = 'aprobado'`

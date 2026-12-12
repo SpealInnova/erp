@@ -188,6 +188,7 @@ module.exports = async function globalTeardown() {
       "planes_gestion_riesgos",
       "preliberacion_criterios",
       "configuraciones_modulo_logico", // Fase 6d
+      "pruebas_modulo_logico", // Fase 6e
     ]) {
       await pool.query(
         `DELETE FROM ${seccion} WHERE expediente_id IN (${expedientesE2E})`,

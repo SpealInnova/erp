@@ -24,6 +24,10 @@ async function crearCambioAprobado(api, exp, datos, { afecta = [], documentos = 
       documentos_afectados: documentos,
       requiere_verificacion: afecta.length ? "si" : "no",
       requiere_validacion: "no",
+      // Fase 6e: aprobar exige la justificación técnica.
+      justificacion_tecnica: afecta.length
+        ? "El cambio corrige lo encontrado sin alterar la pureza, la presión ni el caudal"
+        : "Cambio de forma, sin efecto en el desempeño del equipo",
     },
     "Cambio de diseño: evaluación de impacto"
   );

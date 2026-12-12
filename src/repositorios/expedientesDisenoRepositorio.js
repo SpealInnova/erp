@@ -52,15 +52,16 @@ const PASOS = {
     "uso_previsto, mal_uso_previsible, fuentes_posproduccion, aprobado_en",
   ],
   criterios: ["preliberacion_criterios", "criterio, cumple, evidencia"],
-  // Módulo lógico (Fase 6d): uno por expediente.
+  // Módulo lógico (Fase 6d): uno por expediente, con sus pruebas de funciones (Fase 6e).
   modulos: ["configuraciones_modulo_logico", "*"],
+  pruebas_modulo: ["pruebas_modulo_logico", "funcion, resultado_obtenido, cumple"],
 };
 
 async function listarPasos(pool, ids) {
   const claves = Object.keys(PASOS);
   if (!ids.length) return Object.fromEntries(claves.map((clave) => [clave, []]));
   // Una consulta tras otra: en paralelo, cada petición tomaba todas las conexiones del pool
-  // (son 12 listas desde la Fase 6d y el pool tiene 10).
+  // (son 13 listas desde la Fase 6e y el pool tiene 10).
   const listas = {};
   for (const clave of claves) {
     const [tabla, columnas] = PASOS[clave];

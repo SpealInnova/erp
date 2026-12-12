@@ -7,6 +7,8 @@
 // - Aprobar un cambio exige la evaluación completa: todas las preguntas respondidas, los
 //   documentos afectados (puede ser "Ninguno") y si requiere verificación y validación. El
 //   riesgo afectado es opcional.
+// - Desde la Fase 6e (decisión del 2026-12-12) pide además la justificación técnica; las
+//   observaciones (registro de la hoja Cambios) son opcionales.
 // - Se edita mientras el cambio está pendiente, también en un expediente liberado. Un cambio
 //   ya decidido o de un expediente rechazado no se toca.
 
@@ -34,12 +36,13 @@ const DATOS = [
   { campo: "documentos_afectados", texto: "documentos afectados (puede ser «Ninguno»)" },
   { campo: "requiere_verificacion", texto: "si requiere verificación" },
   { campo: "requiere_validacion", texto: "si requiere validación" },
+  { campo: "justificacion_tecnica", texto: "la justificación técnica" },
 ];
 
 const vacio = (v) => v === null || v === undefined || String(v).trim() === "";
 
 /**
- * cambio: la fila de cambios_diseno (documentos_afectados, requiere_*).
+ * cambio: la fila de cambios_diseno (documentos_afectados, requiere_*, justificacion_tecnica).
  * respuestas: filas de cambios_diseno_impacto ({ pregunta, respuesta }).
  * Devuelve { completo, respondidas, total, faltan } (faltan: textos de lo que falta).
  */

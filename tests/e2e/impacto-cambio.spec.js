@@ -106,6 +106,9 @@ test("un cambio se evalúa en su diálogo antes de aprobarlo; decidido, se ve de
   }
   await dialogo.getByLabel("Requiere verificación").selectOption("si");
   await dialogo.getByLabel(/Requiere validación/).selectOption("no");
+  // Fase 6e: la justificación técnica es obligatoria; las observaciones, no.
+  await dialogo.getByLabel("Justificación técnica").fill("Mejora la pureza sin cambiar la presión");
+  await dialogo.getByLabel(/Registro \/ observaciones/).fill("Revisado con Calidad");
   await dialogo.getByRole("button", { name: "Guardar evaluación" }).click();
   await expect(dialogo).toHaveCount(0);
   await expect(fila).toContainText("Completo");
@@ -124,6 +127,7 @@ test("un cambio se evalúa en su diálogo antes de aprobarlo; decidido, se ve de
   );
   await expect(dialogo).toContainText("Cambia la pureza");
   await expect(dialogo).toContainText("Sobrepresión E2E");
+  await expect(dialogo).toContainText("Mejora la pureza sin cambiar la presión");
   await expect(dialogo.locator("select")).toHaveCount(0);
   await expect(dialogo.getByRole("button", { name: "Guardar evaluación" })).toHaveCount(0);
   await dialogo.getByRole("button", { name: "Cerrar" }).click();

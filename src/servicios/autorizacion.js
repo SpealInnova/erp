@@ -7,6 +7,7 @@ const ACCIONES = {
   pagar_oc: "Marcar órdenes de compra como pagadas o contabilizadas",
   aprobar_cotizacion: "Decidir cotizaciones en aprobación",
   aprobar_diseno: "Liberar expedientes y aprobar cambios de diseño",
+  aprobar_modulo_logico: "Aprobar la configuración del módulo lógico",
   cancelar_proyecto: "Cancelar o eliminar proyectos",
   versionar_proyecto: "Crear versiones de proyectos",
   versionar_cotizacion: "Crear versiones de cotizaciones",

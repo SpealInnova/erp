@@ -93,7 +93,8 @@
     return envoltura;
   }
 
-  // Documentos afectados, riesgo afectado y si requiere verificación y validación.
+  // Documentos afectados, riesgo afectado, si requiere verificación y validación, y (desde la
+  // 6e) la justificación técnica y el registro de observaciones.
   function datosDelCambio(impacto, editable) {
     const caja = crear("div", "impacto-datos");
     if (!editable) {
@@ -103,6 +104,8 @@
         ["Riesgo afectado", riesgo ? riesgo.peligro : "—"],
         ["Requiere verificación", TEXTO_SI_NO[impacto.requiere_verificacion] || "—"],
         ["Requiere validación", TEXTO_SI_NO[impacto.requiere_validacion] || "—"],
+        ["Justificación técnica", impacto.justificacion_tecnica || "—"],
+        ["Registro / observaciones", impacto.observaciones || "—"],
       ].forEach(([etiqueta, valor]) => {
         const div = crear("div", "campo");
         div.append(crear("span", "etiqueta-dato", etiqueta), crear("p", "", valor));
@@ -132,11 +135,24 @@
     const validacion = crear("select");
     validacion.name = "requiere_validacion";
     llenar(validacion, SI_NO, impacto.requiere_validacion);
+    const justificacion = crear("textarea");
+    justificacion.name = "justificacion_tecnica";
+    justificacion.rows = 3;
+    justificacion.maxLength = 5000;
+    justificacion.placeholder = "Por qué el cambio es técnicamente correcto";
+    justificacion.value = impacto.justificacion_tecnica || "";
+    const observaciones = crear("textarea");
+    observaciones.name = "observaciones";
+    observaciones.rows = 2;
+    observaciones.maxLength = 5000;
+    observaciones.value = impacto.observaciones || "";
     caja.append(
       campo("Documentos afectados", documentos, "impacto-documentos"),
       campo("Riesgo afectado (opcional)", riesgo, "impacto-riesgo"),
       campo("Requiere verificación", verificacion, "impacto-verificacion"),
-      campo("Requiere validación (¿requiere nueva validación?)", validacion, "impacto-validacion")
+      campo("Requiere validación (¿requiere nueva validación?)", validacion, "impacto-validacion"),
+      campo("Justificación técnica", justificacion, "impacto-justificacion"),
+      campo("Registro / observaciones (opcional)", observaciones, "impacto-observaciones")
     );
     return caja;
   }
@@ -153,6 +169,8 @@
       riesgo_id: valor("riesgo_id"),
       requiere_verificacion: valor("requiere_verificacion"),
       requiere_validacion: valor("requiere_validacion"),
+      justificacion_tecnica: valor("justificacion_tecnica").trim(),
+      observaciones: valor("observaciones").trim(),
     };
   }
 

@@ -227,3 +227,29 @@ SELECT e.codigo_expediente, e.modelo,
 FROM expedientes_diseno e
 WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'pendiente'
 ORDER BY e.codigo_expediente;
+
+-- ---------------------------------------------------------------------------
+-- Fase 6e: pruebas de funciones y aprobación del módulo lógico, justificación
+-- técnica de los cambios (migraciones 116 a 118). No bloquean el despliegue.
+-- Usan el esquema de la 6d (corren después de desplegarla).
+-- ---------------------------------------------------------------------------
+
+-- 20) Expedientes pendientes con módulo lógico. Desde la 6e, para liberarlos
+--     como Aprobado piden además las 6 pruebas de funciones con "Cumple: Sí" y
+--     la aprobación del Director de Operaciones y Producción.
+SELECT e.codigo_expediente, e.modelo, m.resultado
+FROM expedientes_diseno e
+JOIN configuraciones_modulo_logico m ON m.expediente_id = e.id AND m.deleted_at IS NULL
+WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'pendiente' AND m.aplica = 'si'
+ORDER BY e.codigo_expediente;
+
+-- 21) Cambios aprobados con la evaluación de impacto de la 6c. Desde la 6e,
+--     aprobar exige además la justificación técnica (los pendientes de la
+--     sección 17 la piden): estos no la tienen porque son de antes y el auditor
+--     los mostrará en D17. No se tocan; quedan por revisar.
+SELECT e.codigo_expediente, c.numero, c.aprobado_en
+FROM cambios_diseno c
+JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
+WHERE c.deleted_at IS NULL AND c.estado = 'aprobado'
+  AND c.documentos_afectados IS NOT NULL
+ORDER BY e.codigo_expediente, c.numero;

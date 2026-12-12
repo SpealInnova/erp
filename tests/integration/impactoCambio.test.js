@@ -110,6 +110,7 @@ describirSiHayBD("Evaluación de impacto de los cambios (integración contra BD 
       "documentos afectados (puede ser «Ninguno»)",
       "si requiere verificación",
       "si requiere validación",
+      "la justificación técnica",
     ]);
     expect(i.riesgos).toEqual([{ id: ids.riesgo, peligro: "Sobrepresión" }]);
   });
@@ -118,7 +119,7 @@ describirSiHayBD("Evaluación de impacto de los cambios (integración contra BD 
     const r = await decidir(ids.cambio, "aprobado");
     expect(r.status).toBe(409);
     expect(r.body.error).toMatch(/evaluación de impacto/);
-    expect(r.body.detalle.faltan).toHaveLength(4);
+    expect(r.body.detalle.faltan).toHaveLength(5);
     const [[fila]] = await pool.query("SELECT estado FROM cambios_diseno WHERE id = ?", [
       ids.cambio,
     ]);
@@ -140,6 +141,7 @@ describirSiHayBD("Evaluación de impacto de los cambios (integración contra BD 
       "responder 9 preguntas",
       "si requiere verificación",
       "si requiere validación",
+      "la justificación técnica",
     ]);
     const [audit] = await pool.query(
       `SELECT datos_anteriores, datos_nuevos FROM auditoria
@@ -151,6 +153,24 @@ describirSiHayBD("Evaluación de impacto de los cambios (integración contra BD 
     expect(json(audit[0].datos_anteriores).impacto).toEqual([]);
     expect(json(audit[0].datos_nuevos).impacto).toHaveLength(2);
     expect(json(audit[0].datos_nuevos).documentos_afectados).toBe("Plano P&ID rev. B");
+  });
+
+  test("la justificación técnica se exige para aprobar; las observaciones no (Fase 6e)", async () => {
+    const id = await crearCambio();
+    expect((await impacto(id, impactoCompleto({ justificacion_tecnica: "" }))).status).toBe(200);
+    const r = await decidir(id, "aprobado");
+    expect(r.status).toBe(409);
+    expect(r.body.detalle.faltan).toEqual(["la justificación técnica"]);
+    const g = await impacto(id, {
+      justificacion_tecnica: "  Reduce el consumo de aire  ",
+      observaciones: "Revisado con producción",
+    });
+    expect(g.status).toBe(200);
+    expect(g.body.impacto.justificacion_tecnica).toBe("Reduce el consumo de aire");
+    expect(g.body.impacto.observaciones).toBe("Revisado con producción");
+    expect(g.body.impacto.completo).toBe(true);
+    expect((await impacto(id, { observaciones: "" })).body.impacto.observaciones).toBeNull();
+    expect((await decidir(id, "aprobado")).status).toBe(200);
   });
 
   test("el riesgo afectado es de este expediente (400 si no) y sale en la lista", async () => {

@@ -35,6 +35,8 @@ const impactoSchema = z
       .nullable(),
     requiere_verificacion: siNo,
     requiere_validacion: siNo,
+    justificacion_tecnica: texto(5000),
+    observaciones: texto(5000),
   })
   .strict();
 

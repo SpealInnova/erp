@@ -3,6 +3,7 @@ const {
   resumirFaltantes,
   EFECTOS_AL_COMPLETAR,
 } = require("../../src/dominio/liberacionExpediente");
+const { CLAVES_PRUEBAS } = require("../../src/dominio/moduloLogico");
 
 const expediente = {
   id: 1,
@@ -391,6 +392,18 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       prueba_registro: "Registro 9",
       resultado: "conforme",
     };
+    // Fase 6e: además, las 6 pruebas de funciones y la aprobación del Director.
+    r = evaluarExpediente(expediente, listas);
+    expect(faltante(r, "modulo_logico", "prueba_ciclo_psa")).toBeTruthy();
+    expect(faltante(r, "modulo_logico", "aprobacion").efecto).toMatch(/Director de Operaciones/);
+    listas.pruebas_modulo = CLAVES_PRUEBAS.map((funcion, i) => ({
+      id: 200 + i,
+      expediente_id: 1,
+      funcion,
+      resultado_obtenido: "Conforme",
+      cumple: "si",
+    }));
+    listas.modulos[0].aprobado_por = 9;
     r = evaluarExpediente(expediente, listas);
     expect(r.faltantes).toEqual([]);
     expect(r.pasos.find((p) => p.clave === "modulo_logico").texto).toBe(

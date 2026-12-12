@@ -587,6 +587,32 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     campos);
   - revisión de sitio local: 68 de 68 pantallas.
 
+## Fase 6e: pruebas y aprobación del módulo lógico, justificación de los cambios (2026-12-12)
+
+- **Reglas:** `src/dominio/moduloLogico.js` (las 6 pruebas de funciones del FO-ID-001 y qué
+  falta para aprobar) e `src/dominio/impactoCambio.js` (la justificación técnica entra en la
+  evaluación de impacto).
+- **Módulo lógico:** si el equipo lo lleva, se piden además las 6 pruebas (arranque, ciclo PSA,
+  parada, falla de alimentación, alarmas y recuperación) con su resultado obtenido y "Cumple:
+  Sí", y la aprobación del Director de Operaciones y Producción (permiso nuevo
+  `aprobar_modulo_logico`), distinto de quien registró la configuración y con todo lo demás
+  completo (409). Cambiar la configuración o una prueba borra la aprobación; guardar lo mismo no.
+- **Cambios:** aprobar exige además la justificación técnica; el registro de observaciones es
+  opcional. Las firmas por cargo del formato no se modelan: cuenta la aprobación del ERP.
+- **Migraciones 116 a 118** (aditivas, se pueden repetir): `pruebas_modulo_logico`, aprobación
+  en `configuraciones_modulo_logico` y justificación y observaciones en `cambios_diseno`. No
+  cambian datos. D17 suma los cambios aprobados con la evaluación de la 6c pero sin
+  justificación (anteriores). `docs/prechequeo-produccion.sql`, secciones 20 y 21.
+- **Escenario y datos ficticios:** llenan las pruebas, aprueban el módulo y escriben la
+  justificación de los cambios (`scripts/evaluacion/controlDiseno.js` e `impactoCambio.js`).
+- **Medición (2026-12-12, `erp_eval`):**
+  - escenario: 4 provocadas, 17 prevenidas; 84 peticiones, 296 campos digitados y 136 elegidos
+    (83, 283 y 130 en la 6d: la aprobación agrega 1 petición y las pruebas y la justificación,
+    19 campos);
+  - auditor: D17 en 141 de 143 cambios aprobados (los 2 completos son de las corridas del
+    escenario y de los datos ficticios);
+  - revisión de sitio local: 68 de 68 pantallas.
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -667,5 +693,13 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   resultado FO-ID-010, salida de otro expediente 400, auditoría escrita, y sin decir si lleva
   módulo lógico o con una verificación sin responsable no se aprueba; en la pantalla, la planificación, la precarga de Salidas, el módulo
   lógico y los 12 pasos).
+- `tests/unit/moduloLogico.test.js`, `tests/unit/impactoCambio.test.js`,
+  `tests/integration/controlDiseno.test.js`, `tests/integration/impactoCambio.test.js`,
+  `tests/e2e/expediente-guiado.spec.js` y `tests/e2e/impacto-cambio.spec.js`: la Fase 6e (las 6
+  pruebas con resultado y "Cumple: Sí", sin módulo no se aprueba, aprobar sin todo lo demás da
+  409, el Jefe de I+D+i no aprueba (403) ni quien registró la configuración, cambiar algo borra
+  la aprobación y guardar lo mismo no, auditoría con las pruebas, justificación obligatoria para
+  aprobar un cambio y observaciones opcionales; en la pantalla, la tabla de pruebas, "Aprobar
+  módulo lógico" y la justificación en el diálogo de impacto).
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

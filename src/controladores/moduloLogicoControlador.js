@@ -14,7 +14,12 @@ function crearModuloLogicoControlador(pool) {
     res.status(200).json({ modulo });
   }
 
-  return { obtener, guardar };
+  async function aprobar(req, res) {
+    const modulo = await moduloLogico.aprobarModulo(pool, expedienteDe(req), req.usuario.id);
+    res.status(200).json({ modulo });
+  }
+
+  return { obtener, guardar, aprobar };
 }
 
 module.exports = { crearModuloLogicoControlador };

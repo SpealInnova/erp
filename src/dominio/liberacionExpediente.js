@@ -12,7 +12,7 @@ const moduloLogico = require("./moduloLogico");
 
 // Listas que no son pasos de registros: la gestión de riesgos (Fase 6a, planes_gestion_riesgos
 // y preliberacion_criterios) y el módulo lógico (Fase 6d, configuraciones_modulo_logico).
-const LISTAS_EXTRA = ["planes", "criterios", "modulos"];
+const LISTAS_EXTRA = ["planes", "criterios", "modulos", "pruebas_modulo"];
 
 const NIVEL_RIESGO_ALTO = 10; // severidad × probabilidad (1 a 5 cada una)
 
@@ -561,9 +561,19 @@ function evaluarPlanificacion(expediente) {
 // dominio/moduloLogico.js; aquí solo se dice qué falta, cómo afecta y a quién.
 const MODULO = { clave: "modulo_logico", titulo: "Módulo lógico" };
 
-function evaluarModuloLogico({ modulos }) {
+function efectoModulo(campo) {
+  if (campo === "aplica") {
+    return "No se sabe si el equipo lleva módulo lógico (FO-ID-001, Configuración módulo).";
+  }
+  if (campo === moduloLogico.APROBACION.campo) {
+    return "La configuración del módulo lógico no tiene la aprobación del Director de Operaciones y Producción (FO-ID-001, Configuración módulo).";
+  }
+  return "La configuración del módulo lógico no queda respaldada y probada (FO-ID-001, Configuración módulo).";
+}
+
+function evaluarModuloLogico({ modulos, pruebas_modulo: pruebas = [] }) {
   const config = modulos[0] || null;
-  const { ok, aplica, faltan } = moduloLogico.evaluar(config);
+  const { ok, aplica, faltan } = moduloLogico.evaluar(config, pruebas);
   let texto = "Módulo lógico respaldado y probado";
   if (aplica === "no") texto = "El equipo no lleva módulo lógico";
   else if (!aplica) texto = "Indicar si el equipo lleva módulo lógico";
@@ -579,10 +589,7 @@ function evaluarModuloLogico({ modulos }) {
       titulo: MODULO.titulo,
       campo,
       etiqueta,
-      efecto:
-        campo === "aplica"
-          ? "No se sabe si el equipo lleva módulo lógico (FO-ID-001, Configuración módulo)."
-          : "La configuración del módulo lógico no queda respaldada y probada (FO-ID-001, Configuración módulo).",
+      efecto: efectoModulo(campo),
       alCompletar: "",
       afecta: [RESPONSABLE, PRODUCCION, SERVICIO],
       registros: [],
@@ -616,7 +623,8 @@ function evaluarEquipo(expediente) {
 /**
  * listas: registros de cada paso (de uno o de varios expedientes, con
  * expediente_id), más planes y criterios de la gestión de riesgos (Fase 6a) y la
- * configuración del módulo lógico (modulos, Fase 6d). El expediente trae
+ * configuración del módulo lógico (modulos, Fase 6d) con sus pruebas de funciones
+ * (pruebas_modulo, Fase 6e). El expediente trae
  * resultado_preliberacion y los datos de la planificación.
  * Los faltantes solo se exigen mientras el expediente está pendiente.
  */

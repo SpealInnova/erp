@@ -5,6 +5,7 @@ const datos = {
   documentos_afectados: "Ninguno",
   requiere_verificacion: "si",
   requiere_validacion: "no",
+  justificacion_tecnica: "Mejora la confiabilidad del ciclo",
 };
 
 describe("impactoCambio (Fase 6c)", () => {
@@ -18,7 +19,7 @@ describe("impactoCambio (Fase 6c)", () => {
     expect(impacto.CLAVES.every((c) => c.length <= 40)).toBe(true);
   });
 
-  test("completa: todas respondidas y los 3 datos", () => {
+  test("completa: todas respondidas y los 4 datos", () => {
     expect(impacto.evaluar(datos, todas("si"))).toEqual({
       completo: true,
       respondidas: 11,
@@ -27,13 +28,21 @@ describe("impactoCambio (Fase 6c)", () => {
     });
   });
 
-  test("sin nada: faltan las preguntas y los 3 datos", () => {
+  test("sin nada: faltan las preguntas y los 4 datos", () => {
     expect(impacto.evaluar({}, []).faltan).toEqual([
       "responder 11 preguntas",
       "documentos afectados (puede ser «Ninguno»)",
       "si requiere verificación",
       "si requiere validación",
+      "la justificación técnica",
     ]);
+  });
+
+  test("la justificación técnica es obligatoria y las observaciones no (Fase 6e)", () => {
+    expect(impacto.evaluar({ ...datos, justificacion_tecnica: " " }, todas()).faltan).toEqual([
+      "la justificación técnica",
+    ]);
+    expect(impacto.evaluar({ ...datos, observaciones: null }, todas()).completo).toBe(true);
   });
 
   test("una sin responder, en singular; vacía, desconocida o repetida no cuentan", () => {

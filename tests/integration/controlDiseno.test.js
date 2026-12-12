@@ -6,6 +6,7 @@ const { crearPool } = require("../../src/config/db");
 const salidasDisenoRepositorio = require("../../src/repositorios/salidasDisenoRepositorio");
 const { sufijoUnico } = require("../helpers/unico");
 const { completarExpediente, borrarSecciones } = require("../helpers/expediente");
+const { PRUEBAS } = require("../../src/dominio/moduloLogico");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -16,10 +17,11 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
   let app;
   let pool;
   let token;
-  const ids = { expedientes: [] };
+  const ids = { expedientes: [], usuarios: [] };
+  const tokens = {};
   const correo = `control-diseno-${Date.now()}@speal.test`;
 
-  const auth = () => ({ Authorization: `Bearer ${token}` });
+  const auth = (quien) => ({ Authorization: `Bearer ${quien ? tokens[quien] : token}` });
   const ruta = (exp, resto = "") => `/expedientes-diseno/${exp}${resto}`;
   const get = (url) => request(app).get(url).set(auth());
   const put = (url, cuerpo) => request(app).put(url).set(auth()).send(cuerpo);
@@ -53,6 +55,24 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
     token = jwt.sign({ id: ids.usuario, correo, rol: "tester" }, process.env.JWT_SECRET, {
       expiresIn: "1h",
     });
+    // Fase 6e: el Director aprueba el módulo lógico; el Jefe de I+D+i libera pero no lo aprueba.
+    for (const [quien, cargo] of [
+      ["director", "Director de Operaciones y Producción"],
+      ["jefe", "Jefe de I+D+i"],
+    ]) {
+      const correoOtro = `control-diseno-${quien}-${Date.now()}@speal.test`;
+      const [otro] = await pool.query(
+        "INSERT INTO usuarios (nombre, correo, password_hash, rol, cargo, activo) VALUES (?, ?, ?, 'tester', ?, 1)",
+        [`Usuario ${quien}`, correoOtro, hash, cargo]
+      );
+      ids[quien] = otro.insertId;
+      ids.usuarios.push(otro.insertId);
+      tokens[quien] = jwt.sign(
+        { id: otro.insertId, correo: correoOtro, rol: "tester" },
+        process.env.JWT_SECRET,
+        { expiresIn: "1h" }
+      );
+    }
     const [cliente] = await pool.query(
       `INSERT INTO clientes (nombre_razon_social, tipo_identificacion, numero_identificacion, created_by)
        VALUES ('Cliente control de diseño', 'NIT', ?, ?)`,
@@ -84,12 +104,14 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
 
   afterAll(async () => {
     jest.restoreAllMocks();
-    await pool.query("DELETE FROM auditoria WHERE usuario_id = ?", [ids.usuario]);
+    await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [
+      [ids.usuario, ...ids.usuarios],
+    ]);
     for (const id of ids.expedientes) await borrarSecciones(pool, id);
     await pool.query("DELETE FROM expedientes_diseno WHERE id IN (?)", [ids.expedientes]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
-    await pool.query("DELETE FROM usuarios WHERE id = ?", [ids.usuario]);
+    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [[ids.usuario, ...ids.usuarios]]);
     await pool.end();
   });
 
@@ -97,12 +119,23 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
     test("sin configuración falta decir si el equipo lo lleva", async () => {
       const r = await get(ruta(ids.exp, "/modulo-logico"));
       expect(r.status).toBe(200);
-      expect(r.body.modulo).toEqual({
+      expect(r.body.modulo).toMatchObject({
         configuracion: null,
         ok: false,
         aplica: null,
         faltan: [{ campo: "aplica", etiqueta: "Indicar si el equipo lleva módulo lógico" }],
+        aprobacion: null,
         editable: true,
+      });
+      // Fase 6e: las 6 pruebas del formato, sin registrar.
+      expect(r.body.modulo.pruebas).toHaveLength(6);
+      expect(r.body.modulo.pruebas[0]).toEqual({
+        clave: "arranque",
+        funcion: "Arranque controlado",
+        metodo: "Simulación / operación real",
+        esperado: "Secuencia de arranque segura",
+        resultado_obtenido: null,
+        cumple: null,
       });
       expect(await paso(ids.exp, "modulo_logico")).toMatchObject({ ok: false, total: 0 });
     });
@@ -134,7 +167,12 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
         resultado: "conforme",
       });
       expect(completo.status).toBe(200);
-      expect(completo.body.modulo).toMatchObject({ ok: true, faltan: [] });
+      // Fase 6e: faltan las 6 pruebas de funciones y la aprobación del Director.
+      expect(completo.body.modulo.ok).toBe(false);
+      expect(completo.body.modulo.faltan.map((f) => f.campo)).toEqual([
+        ...PRUEBAS.map((p) => `prueba_${p.clave}`),
+        "aprobacion",
+      ]);
       expect(completo.body.modulo.configuracion).toMatchObject({
         marca_modelo: "Siemens LOGO 8", // lo anterior se conserva
         fecha_carga: "2026-11-07",
@@ -145,8 +183,8 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
         "actualizar",
       ]);
       expect(await paso(ids.exp, "modulo_logico")).toMatchObject({
-        ok: true,
-        texto: "Módulo lógico respaldado y probado",
+        ok: false,
+        texto: "Módulo lógico: faltan 7 datos",
       });
     });
 
@@ -158,10 +196,145 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
       expect((await put(url, { responsable_id: 999999999 })).status).toBe(400);
     });
 
-    test("con el expediente liberado no se edita (409); inexistente, 404", async () => {
+    test("con el expediente liberado no se edita ni se aprueba (409); inexistente, 404", async () => {
       expect((await put(ruta(ids.liberado, "/modulo-logico"), { aplica: "no" })).status).toBe(409);
+      const aprobar = await request(app)
+        .post(ruta(ids.liberado, "/modulo-logico/aprobacion"))
+        .set(auth("director"));
+      expect(aprobar.status).toBe(409);
       expect((await get(ruta(ids.liberado, "/modulo-logico"))).body.modulo.editable).toBe(false);
       expect((await get(ruta(999999999, "/modulo-logico"))).status).toBe(404);
+    });
+  });
+
+  describe("pruebas de funciones y aprobación del Director (Fase 6e)", () => {
+    const pruebasCompletas = (cambios = {}) =>
+      PRUEBAS.map((p) => ({
+        funcion: p.clave,
+        resultado_obtenido: "Conforme al diseño",
+        cumple: "si",
+        ...(cambios[p.clave] || {}),
+      }));
+    const configCompleta = (responsableId) => ({
+      aplica: "si",
+      marca_modelo: "Siemens LOGO 8",
+      version_hardware: "0BA8",
+      version_software: "LOGO Soft Comfort 8.3",
+      archivo_programa: "psa-250.lsc",
+      version_programa: "v3",
+      responsable_id: responsableId,
+      fecha_carga: "2026-11-07",
+      respaldo: "si",
+      respaldo_ubicacion: "Carpeta del expediente",
+      control_acceso: "no",
+      prueba_secuencia: "si",
+      prueba_registro: "Registro 9",
+      resultado: "conforme",
+    });
+    const aprobar = (exp, quien) =>
+      request(app).post(ruta(exp, "/modulo-logico/aprobacion")).set(auth(quien));
+    const ultimaAuditoria = async (registroId) => {
+      const [[fila]] = await pool.query(
+        `SELECT datos_nuevos FROM auditoria
+          WHERE tabla = 'configuraciones_modulo_logico' AND registro_id = ?
+          ORDER BY id DESC LIMIT 1`,
+        [registroId]
+      );
+      return typeof fila.datos_nuevos === "string"
+        ? JSON.parse(fila.datos_nuevos)
+        : fila.datos_nuevos;
+    };
+
+    test("las pruebas se guardan con la configuración y quedan en la auditoría", async () => {
+      const r = await put(ruta(ids.exp, "/modulo-logico"), {
+        pruebas: pruebasCompletas({ alarmas: { resultado_obtenido: "  Alarma a 2 s  " } }),
+      });
+      expect(r.status).toBe(200);
+      expect(r.body.modulo.faltan).toEqual([
+        { campo: "aprobacion", etiqueta: "Aprobación del Director de Operaciones y Producción" },
+      ]);
+      expect(r.body.modulo.falta_para_aprobar).toEqual([]);
+      expect(r.body.modulo.pruebas.find((p) => p.clave === "alarmas")).toMatchObject({
+        resultado_obtenido: "Alarma a 2 s",
+        cumple: "si",
+      });
+      expect(await contar("pruebas_modulo_logico", ids.exp)).toBe(6);
+      const auditado = await ultimaAuditoria(r.body.modulo.configuracion.id);
+      expect(auditado.pruebas).toHaveLength(6);
+    });
+
+    test("valida las pruebas (400)", async () => {
+      const url = ruta(ids.exp, "/modulo-logico");
+      expect((await put(url, { pruebas: [{ funcion: "otra", cumple: "si" }] })).status).toBe(400);
+      expect(
+        (await put(url, { pruebas: [{ funcion: "parada" }, { funcion: "parada" }] })).status
+      ).toBe(400);
+      expect((await put(url, { pruebas: [{ funcion: "parada", cumple: "tal vez" }] })).status).toBe(
+        400
+      );
+    });
+
+    test("aprobar exige el permiso del Director (403) y todo lo demás completo (409)", async () => {
+      expect((await aprobar(ids.exp, "jefe")).status).toBe(403);
+      expect((await put(ruta(ids.otro, "/modulo-logico"), { aplica: "si" })).status).toBe(200);
+      const incompleto = await aprobar(ids.otro, "director");
+      expect(incompleto.status).toBe(409);
+      expect(incompleto.body.detalle.faltan.map((f) => f.campo)).toContain("marca_modelo");
+      expect((await put(ruta(ids.otro, "/modulo-logico"), { aplica: "no" })).status).toBe(200);
+      const sinModulo = await aprobar(ids.otro, "director");
+      expect(sinModulo.status).toBe(409);
+      expect(sinModulo.body.error).toMatch(/lleva módulo lógico/);
+    });
+
+    test("lo aprueba el Director, distinto de quien registró la configuración", async () => {
+      const r = await aprobar(ids.exp, "director");
+      expect(r.status).toBe(200);
+      expect(r.body.modulo).toMatchObject({ ok: true, faltan: [] });
+      expect(r.body.modulo.aprobacion.por).toBe("Usuario director");
+      expect(await paso(ids.exp, "modulo_logico")).toMatchObject({
+        ok: true,
+        texto: "Módulo lógico respaldado y probado",
+      });
+      const [[auditado]] = await pool.query(
+        `SELECT COUNT(*) AS n FROM auditoria
+          WHERE tabla = 'configuraciones_modulo_logico' AND usuario_id = ?`,
+        [ids.director]
+      );
+      expect(Number(auditado.n)).toBe(1);
+      // Quien registró la configuración no la aprueba (salvo el Gerente General).
+      const otro = ruta(ids.otro, "/modulo-logico");
+      const registrada = await request(app)
+        .put(otro)
+        .set(auth("director"))
+        .send({ ...configCompleta(ids.usuario), pruebas: pruebasCompletas() });
+      expect(registrada.status).toBe(200);
+      await pool.query(
+        "UPDATE configuraciones_modulo_logico SET created_by = ? WHERE expediente_id = ?",
+        [ids.director, ids.otro]
+      );
+      expect((await aprobar(ids.otro, "director")).status).toBe(403);
+    });
+
+    test("cambiar la configuración o una prueba borra la aprobación; guardar igual no", async () => {
+      const url = ruta(ids.exp, "/modulo-logico");
+      // Lo mismo que ya está guardado (la prueba de alarmas quedó con su propio resultado).
+      const igual = await put(url, {
+        marca_modelo: "Siemens LOGO 8",
+        pruebas: pruebasCompletas({ alarmas: { resultado_obtenido: "Alarma a 2 s" } }),
+      });
+      expect(igual.body.modulo.aprobacion).not.toBeNull();
+      const cambio = await put(url, { pruebas: pruebasCompletas({ parada: { cumple: "no" } }) });
+      expect(cambio.status).toBe(200);
+      expect(cambio.body.modulo.aprobacion).toBeNull();
+      expect(cambio.body.modulo.faltan.map((f) => f.campo)).toEqual([
+        "prueba_parada",
+        "aprobacion",
+      ]);
+      expect((await ultimaAuditoria(cambio.body.modulo.configuracion.id)).aprobado_por).toBeNull();
+      await put(url, { pruebas: pruebasCompletas() });
+      expect((await aprobar(ids.exp, "director")).status).toBe(200);
+      const otroDato = await put(url, { version_programa: "v4" });
+      expect(otroDato.body.modulo.aprobacion).toBeNull();
     });
   });
 

@@ -338,7 +338,8 @@ describe("auditor de desconexiones", () => {
       estado: "pendiente",
       reporte_servicio_id: rstS,
     });
-    // Cambio aprobado con la evaluación de impacto completa (Fase 6c): no sale en D17.
+    // Cambio aprobado con la evaluación de impacto completa (Fase 6c; justificación desde la
+    // 6e): no sale en D17.
     const cambioS = await insertar("cambios_diseno", {
       expediente_id: expS,
       numero: 2,
@@ -346,6 +347,7 @@ describe("auditor de desconexiones", () => {
       documentos_afectados: "Ninguno",
       requiere_verificacion: "no",
       requiere_validacion: "no",
+      justificacion_tecnica: "Cambio menor",
     });
     for (const pregunta of PREGUNTAS_IMPACTO) {
       await insertar("cambios_diseno_impacto", { cambio_id: cambioS, pregunta, respuesta: "no" });

@@ -157,6 +157,7 @@ async function borrarSecciones(pool, expedienteId) {
     "planes_gestion_riesgos",
     "preliberacion_criterios",
     "configuraciones_modulo_logico",
+    "pruebas_modulo_logico",
     "cambios_diseno",
     ...Object.keys(REGISTROS(0)).reverse(),
   ];

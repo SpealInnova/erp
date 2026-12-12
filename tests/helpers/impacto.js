@@ -1,4 +1,5 @@
-// Evaluación de impacto de un cambio de diseño (Fase 6c): aprobar un cambio la exige completa.
+// Evaluación de impacto de un cambio de diseño (Fase 6c; justificación técnica desde la 6e):
+// aprobar un cambio la exige completa.
 const { PREGUNTAS } = require("../../src/dominio/impactoCambio");
 
 // Cuerpo de PUT /expedientes-diseno/:id/cambios-diseno/:cambioId/impacto con todo respondido.
@@ -8,6 +9,7 @@ function impactoCompleto(extra = {}) {
     documentos_afectados: "Ninguno",
     requiere_verificacion: "no",
     requiere_validacion: "no",
+    justificacion_tecnica: "Cambio menor, sin efecto en el desempeño del equipo",
     ...extra,
   };
 }

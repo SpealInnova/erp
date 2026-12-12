@@ -6,6 +6,12 @@
 // hay, con su método), la prueba de secuencia hecha (con su registro) y el resultado de la
 // prueba funcional conforme. El FO-ID-001 pide en la liberación la "configuración respaldada y
 // probada".
+//
+// Fase 6e (decisiones del 2026-12-12): si lleva módulo lógico, pide además las 6 pruebas de
+// funciones del formato con su resultado obtenido y "Cumple: Sí" (pruebas_modulo_logico) y la
+// aprobación del Director de Operaciones y Producción (permiso aprobar_modulo_logico, distinto
+// de quien registró la configuración). Cambiar la configuración o las pruebas borra la
+// aprobación.
 
 const SI_NO = ["si", "no"];
 const RESULTADOS = ["conforme", "no_conforme"];
@@ -40,6 +46,51 @@ const CON_DETALLE = [
   ],
 ];
 
+// Pruebas de funciones del FO-ID-001: el método y el resultado esperado son los del formato.
+const PRUEBAS = [
+  {
+    clave: "arranque",
+    funcion: "Arranque controlado",
+    metodo: "Simulación / operación real",
+    esperado: "Secuencia de arranque segura",
+  },
+  {
+    clave: "ciclo_psa",
+    funcion: "Ciclo PSA",
+    metodo: "Prueba funcional",
+    esperado: "Ciclos de válvulas conforme al diseño",
+  },
+  {
+    clave: "parada",
+    funcion: "Parada normal",
+    metodo: "Operación controlada",
+    esperado: "Parada sin condición insegura",
+  },
+  {
+    clave: "falla_alimentacion",
+    funcion: "Respuesta ante falla de alimentación",
+    metodo: "Simulación controlada",
+    esperado: "Estado seguro definido",
+  },
+  {
+    clave: "alarmas",
+    funcion: "Alarmas / señales",
+    metodo: "Simulación de condición",
+    esperado: "Activación según criterio",
+  },
+  {
+    clave: "recuperacion",
+    funcion: "Recuperación posterior a falla",
+    metodo: "Prueba funcional",
+    esperado: "Reinicio bajo condición segura",
+  },
+];
+const CLAVES_PRUEBAS = PRUEBAS.map((p) => p.clave);
+const APROBACION = {
+  campo: "aprobacion",
+  etiqueta: "Aprobación del Director de Operaciones y Producción",
+};
+
 const CAMPOS = [
   "aplica",
   ...DATOS.map(([campo]) => campo),
@@ -51,11 +102,28 @@ function vacio(valor) {
   return valor === null || valor === undefined || String(valor).trim() === "";
 }
 
+// Lo que falta de las pruebas de funciones (filas de pruebas_modulo_logico).
+function faltanPruebas(pruebas) {
+  const porFuncion = new Map(pruebas.map((p) => [p.funcion, p]));
+  const faltan = [];
+  PRUEBAS.forEach(({ clave, funcion }) => {
+    const prueba = porFuncion.get(clave) || {};
+    const campo = `prueba_${clave}`;
+    if (vacio(prueba.resultado_obtenido)) {
+      faltan.push({ campo, etiqueta: `Prueba «${funcion}»: resultado obtenido` });
+    } else if (prueba.cumple !== "si") {
+      faltan.push({ campo, etiqueta: `Prueba «${funcion}»: cumple Sí` });
+    }
+  });
+  return faltan;
+}
+
 /**
  * config: la fila de configuraciones_modulo_logico (o null).
+ * pruebas: filas de pruebas_modulo_logico ({ funcion, resultado_obtenido, cumple }).
  * Devuelve { ok, aplica, faltan: [{ campo, etiqueta }] }.
  */
-function evaluar(config) {
+function evaluar(config, pruebas = []) {
   const c = config || {};
   if (c.aplica === "no") return { ok: true, aplica: "no", faltan: [] };
   if (c.aplica !== "si") {
@@ -79,7 +147,27 @@ function evaluar(config) {
   if (c.resultado !== "conforme") {
     faltan.push({ campo: "resultado", etiqueta: "Resultado de la prueba funcional: conforme" });
   }
+  faltan.push(...faltanPruebas(pruebas));
+  if (!c.aprobado_por) faltan.push(APROBACION);
   return { ok: faltan.length === 0, aplica: "si", faltan };
+}
+
+// Lo que falta para que el Director lo apruebe: todo lo demás (solo si lleva módulo lógico).
+function faltaParaAprobar(config, pruebas = []) {
+  const { aplica, faltan } = evaluar(config, pruebas);
+  if (aplica !== "si") {
+    return [{ campo: "aplica", etiqueta: "Solo se aprueba un equipo que lleva módulo lógico" }];
+  }
+  return faltan.filter((f) => f.campo !== APROBACION.campo);
+}
+
+// Vacío = sin dato; solo las funciones que llegan.
+function normalizarPruebas(pruebas = []) {
+  return pruebas.map((p) => ({
+    funcion: p.funcion,
+    resultado_obtenido: vacio(p.resultado_obtenido) ? null : String(p.resultado_obtenido).trim(),
+    cumple: p.cumple === "" || p.cumple === undefined ? null : p.cumple,
+  }));
 }
 
 // Vacío = sin dato. El detalle de una respuesta que no es "Sí" no se guarda.
@@ -96,4 +184,17 @@ function normalizar(datos) {
   return limpio;
 }
 
-module.exports = { SI_NO, RESULTADOS, DATOS, CON_DETALLE, CAMPOS, evaluar, normalizar };
+module.exports = {
+  SI_NO,
+  RESULTADOS,
+  DATOS,
+  CON_DETALLE,
+  CAMPOS,
+  PRUEBAS,
+  CLAVES_PRUEBAS,
+  APROBACION,
+  evaluar,
+  faltaParaAprobar,
+  normalizar,
+  normalizarPruebas,
+};

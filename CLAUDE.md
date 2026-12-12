@@ -181,6 +181,23 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     como responsable; solo con el expediente pendiente y la sección vacía (409,
     `ErrorSeccionConRegistros`). Cargar riesgos borra el resultado FO-ID-010
     (`invalidarResultado`). Las verificaciones no se precargan.
+  6e, pruebas y aprobación del módulo lógico y justificación de los cambios (decisiones del
+  2026-12-12):
+  - Si el equipo lleva módulo lógico, el paso pide además las 6 pruebas de funciones del formato
+    (`pruebas_modulo_logico`, una fila por función; método y resultado esperado en
+    `moduloLogico.PRUEBAS`) con resultado obtenido y "Cumple: Sí", y la aprobación
+    (`configuraciones_modulo_logico.aprobado_por`/`aprobado_en`). Las pruebas llegan en `pruebas`
+    del mismo `PUT .../modulo-logico`.
+  - `POST /expedientes-diseno/:id/modulo-logico/aprobacion`: permiso `aprobar_modulo_logico`
+    (Director de Operaciones y Producción; admin y Gerente General), distinto de quien registró
+    la configuración (`exigirOtroAprobador`), con el expediente pendiente y todo lo demás
+    completo (409, `ErrorModuloIncompleto`, con `detalle.faltan`). Cambiar la configuración o
+    una prueba borra la aprobación (guardar lo mismo no), con auditoría.
+  - Cambios: aprobar exige además `justificacion_tecnica` (parte de la evaluación de impacto,
+    `impactoCambio.DATOS`); `observaciones` es opcional. Las dos se editan en el diálogo de
+    impacto. D17 muestra los aprobados antes sin ella.
+  - Las firmas por cargo del FO-ID-001 (4 en Cambios, 3 en Liberación) no se modelan: cuenta la
+    aprobación única del ERP (quién y cuándo).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -377,9 +394,11 @@ una copia de producción; nunca directo a `main`.
 - Control de diseño (Fase 6d, `controlDiseno.js`, IIFE `window.controlDiseno`, carga después de
   `impactoCambio.js`): `seccionPlanificacion` y `seccionModuloLogico`, que el expediente guiado
   pinta en sus pasos (`MONTAR_ESPECIAL` en `expedienteGuiado.js`, junto con Gestión de riesgos);
-  los dos exponen `enfocar(campo)`. El botón "Cargar los del FO-ID-001" es la `accionVacia` de
-  `renderSeccionSubrecurso` (`accionPlantillaFoId001` en `expedientes.js`): sale con la sección
-  vacía y editable.
+  los dos exponen `enfocar(campo)` (también `prueba_<función>` y `aprobacion`, 6e). El módulo
+  lógico trae la tabla de pruebas y el botón "Aprobar módulo lógico" (con
+  `puede("aprobar_modulo_logico")` y nada más por completar). El botón "Cargar los del FO-ID-001"
+  es la `accionVacia` de `renderSeccionSubrecurso` (`accionPlantillaFoId001` en `expedientes.js`):
+  sale con la sección vacía y editable.
 - "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
   de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,

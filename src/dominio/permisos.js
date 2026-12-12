@@ -23,6 +23,9 @@ const PERMISOS = {
   aprobar_cotizacion: ["Gerente Comercial"],
   // Liberar un expediente de diseño y aprobar o rechazar cambios de diseño.
   aprobar_diseno: [DIR_OPERACIONES, "Jefe de I+D+i"],
+  // Aprobar la configuración del módulo lógico (FO-ID-001, hoja Configuración módulo; Fase 6e,
+  // decisión del usuario, 2026-12-12).
+  aprobar_modulo_logico: [DIR_OPERACIONES],
   // Cancelar un proyecto o eliminarlo (si no tiene documentos).
   cancelar_proyecto: [DIR_OPERACIONES, JEFE_PROYECTOS],
   // Nuevas versiones de documentos ya emitidos.
