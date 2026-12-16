@@ -76,13 +76,27 @@ describirSiHayBD("Modelos del proyecto, equipos y FAT (integración)", () => {
     if (r.status === 201) ids.equipos.push(r.body.equipo.id);
     return r;
   }
-  const registrarFat = (equipoId, resultado, datos = {}) =>
-    api.post(`/equipos/${equipoId}/fat`, {
+  // Fase 7b: la FAT se registra con el protocolo del expediente y el ERP calcula el resultado:
+  // "conforme" responde todo "si"; "no_conforme" deja el primer criterio en "no". Sin protocolo
+  // (equipo inexistente o histórico) se manda un criterio cualquiera para llegar al servicio.
+  async function registrarFat(equipoId, resultado, datos = {}) {
+    const protocolo = await api.get(`/equipos/${equipoId}/fat/protocolo`);
+    const criterios =
+      protocolo.status === 200
+        ? protocolo.body.criterios.map((c, i) => ({
+            origen: c.origen,
+            origen_id: c.origen_id,
+            valor_medido: "Medido",
+            cumple: resultado === "no_conforme" && i === 0 ? "no" : "si",
+          }))
+        : [{ origen: "requisito", origen_id: 1, valor_medido: "Medido", cumple: "si" }];
+    return api.post(`/equipos/${equipoId}/fat`, {
       fecha: "2026-12-05",
-      resultado,
       responsable_id: u.proyectos,
+      criterios,
       ...datos,
     });
+  }
 
   beforeAll(async () => {
     process.env.JWT_SECRET = process.env.JWT_SECRET || "secreto-de-pruebas";
@@ -133,12 +147,23 @@ describirSiHayBD("Modelos del proyecto, equipos y FAT (integración)", () => {
     const proyectos = [ids.proyectoA, ids.proyectoB, ids.cerrado];
     await borrarCompras(pool, ids.requisiciones, []);
     if (ids.equipos.length) {
+      await pool.query(
+        `DELETE c FROM pruebas_fat_criterios c JOIN pruebas_fat f ON f.id = c.prueba_fat_id
+          WHERE f.equipo_id IN (?)`,
+        [ids.equipos]
+      );
       await pool.query("DELETE FROM pruebas_fat WHERE equipo_id IN (?)", [ids.equipos]);
     }
     await pool.query("DELETE FROM equipos WHERE proyecto_id IN (?)", [proyectos]);
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id IN (?)", [proyectos]);
     await pool.query("DELETE FROM transiciones_estado WHERE proyecto_id IN (?)", [proyectos]);
     await pool.query("DELETE FROM proyecto_modelos WHERE proyecto_id IN (?)", [proyectos]);
+    if (ids.expedientes.length) {
+      await pool.query("DELETE FROM requisitos_entrada WHERE expediente_id IN (?)", [
+        ids.expedientes,
+      ]);
+      await pool.query("DELETE FROM validaciones WHERE expediente_id IN (?)", [ids.expedientes]);
+    }
     await borrarBom(pool, ids.expedientes);
     await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [usuarios]);
     await pool.query("DELETE FROM proyecto_fase_responsables WHERE proyecto_id IN (?)", [
@@ -361,8 +386,20 @@ describirSiHayBD("Modelos del proyecto, equipos y FAT (integración)", () => {
 
     test("la FAT se registra por equipo; cuenta la última", async () => {
       const [uno, dos] = ids.equipos;
+      // Fase 7b: el protocolo sale de los requisitos y las validaciones del expediente (el de
+      // la prueba se liberó con restricciones, sin ellos).
+      await pool.query(
+        `INSERT INTO requisitos_entrada (expediente_id, requisito, valor, criterio_aceptacion)
+         VALUES (?, 'Pureza de oxígeno', '93 %', 'Entre 90 y 96 %')`,
+        [ids.expediente]
+      );
+      await pool.query(
+        `INSERT INTO validaciones (expediente_id, aspecto_validado, criterio_aceptacion)
+         VALUES (?, 'Operación continua 24 h', 'Sin fallas')`,
+        [ids.expediente]
+      );
       expect((await registrarFat(uno, "conforme", { responsable_id: 999999999 })).status).toBe(400);
-      expect((await registrarFat(uno, "aprobada")).status).toBe(400);
+      expect((await registrarFat(uno, "conforme", { criterios: [] })).status).toBe(400);
       expect((await registrarFat(999999999, "conforme")).status).toBe(404);
 
       const r = await registrarFat(uno, "conforme", { observaciones: "Caudal y pureza OK" });

@@ -67,6 +67,7 @@ describirSiHayBD("Comercial, entrega y servicio (Fase 4, integración)", () => {
     for (const [clave, cargo] of Object.entries({
       proyectos: "Jefe de Proyectos",
       comercial: "Gerente Comercial",
+      soporte: "Jefe de Soporte Tecnico y mantenimiento", // evalúa fallas (Fase 7b)
     })) {
       u[clave] = (
         await q(
@@ -323,37 +324,74 @@ describirSiHayBD("Comercial, entrega y servicio (Fase 4, integración)", () => {
       fecha_servicio: "2026-12-10",
       ...extra,
     });
+    const crearReporte = async (extra) => {
+      const r = await api.post("/reportes-servicio-tecnico", reporte(extra));
+      expect(r.status).toBe(201);
+      ids.reportes.push(r.body.reporte.id);
+      return r.body.reporte;
+    };
+    // Fase 7b: la falla se evalúa (causa y análisis) con el permiso evaluar_falla.
+    const evaluar = (id, causa, perfil = "soporte", analisis = "El manifold no deja espacio") =>
+      api.post(
+        `/reportes-servicio-tecnico/${id}/evaluacion`,
+        { causa_falla: causa, analisis_falla: analisis },
+        perfil
+      );
+    const cambiosDe = async (reporteId) =>
+      (
+        await q("SELECT COUNT(*) AS n FROM cambios_diseno WHERE reporte_servicio_id = ?", [
+          reporteId,
+        ])
+      )[0].n;
 
-    test("sin expediente o sin hallazgos da 400 y no crea el reporte", async () => {
-      const [[antes]] = await pool.query(
-        "SELECT COUNT(*) AS n FROM reportes_servicio_tecnico WHERE proyecto_id = ?",
-        [ids.proyecto]
-      );
-      const sinExpediente = await api.post(
-        "/reportes-servicio-tecnico",
-        reporte({ equipo_numero_serie: SERIAL_SIN_EXP, afecta_diseno: true })
-      );
-      expect(sinExpediente.status).toBe(400);
-      expect(sinExpediente.body.error).toMatch(/no tiene expediente/);
-      const sinHallazgos = await api.post(
-        "/reportes-servicio-tecnico",
-        reporte({ hallazgos: "", afecta_diseno: true })
-      );
-      expect(sinHallazgos.status).toBe(400);
-      const [[despues]] = await pool.query(
-        "SELECT COUNT(*) AS n FROM reportes_servicio_tecnico WHERE proyecto_id = ?",
-        [ids.proyecto]
-      );
-      expect(despues.n).toBe(antes.n);
+    test("la falla ya no se marca a mano: afecta_diseno al crear o editar no hace nada", async () => {
+      const creado = await crearReporte({ afecta_diseno: true });
+      expect(creado.afecta_diseno).toBeNull();
+      expect(creado.cambio_diseno).toBeNull();
+      expect(creado.evaluacion).toBeNull();
+      const editado = await api.put(`/reportes-servicio-tecnico/${creado.id}`, {
+        afecta_diseno: true,
+      });
+      expect(editado.status).toBe(200);
+      expect(editado.body.reporte.afecta_diseno).toBeNull();
+      expect(await cambiosDe(creado.id)).toBe(0);
     });
 
-    test("crea un cambio propuesto ligado al reporte, una sola vez", async () => {
-      const r = await api.post("/reportes-servicio-tecnico", reporte({ afecta_diseno: true }));
-      expect(r.status).toBe(201);
-      ids.reporte = r.body.reporte.id;
-      ids.reportes.push(ids.reporte);
-      expect(r.body.reporte.afecta_diseno).toBe(1);
-      expect(r.body.reporte.cambio_diseno).toMatchObject({
+    test("evaluar pide el permiso, los hallazgos, el análisis y, si es de diseño, un expediente", async () => {
+      const r = await crearReporte();
+      expect((await evaluar(r.id, "diseno", "proyectos")).status).toBe(403);
+      expect((await evaluar(r.id, "diseno", "soporte", "")).status).toBe(400);
+      expect((await evaluar(r.id, "magia")).status).toBe(400);
+      const sinHallazgos = await crearReporte({ hallazgos: "" });
+      expect((await evaluar(sinHallazgos.id, "fabricacion")).status).toBe(400);
+      const historico = await crearReporte({ equipo_numero_serie: SERIAL_SIN_EXP });
+      const aDiseno = await evaluar(historico.id, "diseno");
+      expect(aDiseno.status).toBe(400);
+      expect(aDiseno.body.error).toMatch(/no tiene expediente/);
+      // otra causa sí se registra en un equipo histórico
+      const instalacion = await evaluar(historico.id, "instalacion");
+      expect(instalacion.status).toBe(200);
+      expect(instalacion.body.reporte).toMatchObject({ afecta_diseno: 0, cambio_diseno: null });
+      expect(instalacion.body.reporte.evaluacion).toMatchObject({
+        causa: "instalacion",
+        texto: "Instalación",
+        evaluado_por: u.soporte,
+      });
+    });
+
+    test("la causa diseño crea un cambio propuesto ligado al reporte, una sola vez", async () => {
+      const r = await crearReporte();
+      ids.reporte = r.id;
+      const evaluado = await evaluar(r.id, "diseno");
+      expect(evaluado.status).toBe(200);
+      expect(evaluado.body.reporte.afecta_diseno).toBe(1);
+      expect(evaluado.body.reporte.evaluacion).toMatchObject({
+        causa: "diseno",
+        texto: "Diseño",
+        analisis: "El manifold no deja espacio",
+        evaluado_por_nombre: `F4 soporte ${s}`,
+      });
+      expect(evaluado.body.reporte.cambio_diseno).toMatchObject({
         estado: "pendiente",
         expediente_id: ids.expediente,
         codigo_expediente: `EXP-F4-${s}`,
@@ -362,46 +400,47 @@ describirSiHayBD("Comercial, entrega y servicio (Fase 4, integración)", () => {
       const cambios = await api.get(`/expedientes-diseno/${ids.expediente}/cambios-diseno`);
       expect(cambios.status).toBe(200);
       const lista = cambios.body.cambios || cambios.body;
-      const delReporte = lista.filter((c) => c.reporte_servicio_id === ids.reporte);
+      const delReporte = lista.filter((c) => c.reporte_servicio_id === r.id);
       expect(delReporte).toHaveLength(1);
       expect(delReporte[0]).toMatchObject({
         descripcion: "La válvula V-3 no conmuta",
-        reporte_numero: r.body.reporte.numero_reporte,
+        reporte_numero: r.numero_reporte,
       });
-      expect(delReporte[0].motivo).toBe(`Falla en campo ${r.body.reporte.numero_reporte}: Baja pureza`);
+      expect(delReporte[0].motivo).toBe(
+        `Falla en campo ${r.numero_reporte}: Baja pureza. Análisis técnico: El manifold no deja espacio`
+      );
 
-      // guardar otra vez no crea otro
-      const otraVez = await api.put(`/reportes-servicio-tecnico/${ids.reporte}`, {
-        afecta_diseno: true,
+      // corregir el análisis o editar el reporte no crea otro
+      expect((await evaluar(r.id, "diseno", "soporte", "Revisado: manifold")).status).toBe(200);
+      const otraVez = await api.put(`/reportes-servicio-tecnico/${r.id}`, {
         recomendaciones: "Cambiar la válvula",
       });
       expect(otraVez.status).toBe(200);
-      const [[n]] = await pool.query(
-        "SELECT COUNT(*) AS n FROM cambios_diseno WHERE reporte_servicio_id = ?",
-        [ids.reporte]
+      expect(await cambiosDe(r.id)).toBe(1);
+      const [[auditada]] = await pool.query(
+        `SELECT COUNT(*) AS n FROM auditoria
+          WHERE tabla = 'reportes_servicio_tecnico' AND registro_id = ? AND accion = 'actualizar'
+            AND usuario_id = ?`,
+        [r.id, u.soporte]
       );
-      expect(n.n).toBe(1);
+      expect(auditada.n).toBe(2);
     });
 
-    test("ya llevada al expediente, la falla no se desmarca", async () => {
-      const r = await api.put(`/reportes-servicio-tecnico/${ids.reporte}`, {
-        afecta_diseno: false,
-      });
-      expect(r.status).toBe(400);
+    test("con el cambio creado, la causa sigue siendo diseño (409)", async () => {
+      const r = await evaluar(ids.reporte, "fabricacion");
+      expect(r.status).toBe(409);
       expect(r.body.error).toMatch(/cambio N°/);
     });
 
-    test("marcar después un reporte sin decidir crea el cambio", async () => {
-      const r = await api.post("/reportes-servicio-tecnico", reporte({ hallazgos: "Fuga en el manifold" }));
-      expect(r.status).toBe(201);
-      ids.reportes.push(r.body.reporte.id);
-      expect(r.body.reporte.afecta_diseno).toBeNull();
-      expect(r.body.reporte.cambio_diseno).toBeNull();
-      const marcar = await api.put(`/reportes-servicio-tecnico/${r.body.reporte.id}`, {
-        afecta_diseno: true,
-      });
-      expect(marcar.status).toBe(200);
-      expect(marcar.body.reporte.cambio_diseno).toMatchObject({ estado: "pendiente" });
+    test("otra causa no crea el cambio; corregirla a diseño antes del cambio sí lo crea", async () => {
+      const r = await crearReporte({ hallazgos: "Fuga en el manifold" });
+      const fabricacion = await evaluar(r.id, "fabricacion");
+      expect(fabricacion.status).toBe(200);
+      expect(fabricacion.body.reporte).toMatchObject({ afecta_diseno: 0, cambio_diseno: null });
+      const diseno = await evaluar(r.id, "diseno");
+      expect(diseno.status).toBe(200);
+      expect(diseno.body.reporte.cambio_diseno).toMatchObject({ estado: "pendiente" });
+      expect(await cambiosDe(r.id)).toBe(1);
     });
   });
 });

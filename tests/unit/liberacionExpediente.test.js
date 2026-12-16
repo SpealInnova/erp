@@ -1,5 +1,6 @@
 const {
   evaluarExpediente,
+  incumplimientosCriticos,
   resumirFaltantes,
   EFECTOS_AL_COMPLETAR,
 } = require("../../src/dominio/liberacionExpediente");
@@ -9,6 +10,7 @@ const expediente = {
   id: 1,
   estado_liberacion: "pendiente",
   modelo: "PSA-250",
+  codigo_diseno: "SP-PSA-250", // Fase 7b: identificación del diseño
   resultado_preliberacion: "aprobada", // Fase 6a: resultado de la lista FO-ID-010
   // Fase 6d: planificación (FO-ID-001)
   responsable_planificacion_id: 5,
@@ -154,7 +156,13 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
   // Fase 3a: el expediente es del modelo; el serial va en el registro de equipos.
   test("un expediente sin nada: falta cada punto y el modelo", () => {
     const r = evaluarExpediente(
-      { ...expediente, ...sinPlanificacion, modelo: " ", resultado_preliberacion: null },
+      {
+        ...expediente,
+        ...sinPlanificacion,
+        modelo: " ",
+        codigo_diseno: null,
+        resultado_preliberacion: null,
+      },
       vacias()
     );
     expect(r.pasos_listos).toBe(1); // sin cambios por decidir ya cuenta como listo
@@ -170,11 +178,11 @@ describe("evaluarExpediente (qué falta para liberar)", () => {
       "Validación conforme",
       "Módulo lógico",
       "Transferencia a producción",
-      "Modelo",
+      "Código del diseño y Modelo",
     ]);
     // 7 puntos, el modelo, 3 de la gestión de riesgos (plan, criterios y resultado), los 6
-    // datos de la planificación y si lleva módulo lógico (Fase 6d)
-    expect(r.faltantes).toHaveLength(18);
+    // datos de la planificación, si lleva módulo lógico (Fase 6d) y el código del diseño (7b)
+    expect(r.faltantes).toHaveLength(19);
     expect(r.faltantes.some((f) => f.campo === "numero_serie")).toBe(false);
     r.faltantes.forEach((f) => {
       expect(f.efecto).not.toBe("");
@@ -440,4 +448,69 @@ test("los efectos al completar traen paso, campo y texto", () => {
   expect(de("equipo", "numero_serie")).toBeUndefined();
   expect(de("requisitos", "criterio_aceptacion")).toContain("verificación");
   expect(de("validaciones", "metodo")).toBeUndefined(); // no pasa nada automático
+});
+
+// Fase 7b (fila 4.7): incumplimientos críticos, que impiden liberar aun con restricciones.
+describe("incumplimientosCriticos", () => {
+  const listas = (extra = {}) => ({
+    riesgos: [{ id: 1, expediente_id: 1, peligro: "Sobrepresión", aceptable: "si" }],
+    validaciones: [{ id: 2, expediente_id: 1, aspecto_validado: "Pureza", resultado: "Conforme" }],
+    modulos: [{ id: 3, expediente_id: 1, aplica: "si", resultado: "conforme" }],
+    pruebas_modulo: [{ id: 4, expediente_id: 1, funcion: "arranque", cumple: "si" }],
+    ...extra,
+  });
+  const claves = (exp, l) => incumplimientosCriticos(exp, l).map((i) => i.clave);
+
+  test("un expediente sin incumplimientos no tiene ninguno (también lo trae evaluarExpediente)", () => {
+    expect(claves(expediente, listas())).toEqual([]);
+    expect(evaluarExpediente(expediente, completas()).incumplimientos_criticos).toEqual([]);
+  });
+
+  test("riesgo no aceptable, validación no conforme, módulo y pre-liberación no aprobada", () => {
+    const l = listas({
+      riesgos: [
+        { id: 1, expediente_id: 1, peligro: "Sobrepresión", aceptable: "no" },
+        { id: 5, expediente_id: 2, peligro: "De otro expediente", aceptable: "no" },
+      ],
+      validaciones: [
+        { id: 2, expediente_id: 1, aspecto_validado: "Pureza", resultado: "no_conforme" },
+      ],
+      pruebas_modulo: [{ id: 4, expediente_id: 1, funcion: "arranque", cumple: "no" }],
+    });
+    const r = incumplimientosCriticos({ ...expediente, resultado_preliberacion: "no_aprobada" }, l);
+    expect(r.map((i) => i.clave)).toEqual([
+      "riesgo_no_aceptable",
+      "validacion_no_conforme",
+      "modulo_no_conforme",
+      "preliberacion_no_aprobada",
+    ]);
+    expect(r[0].registros).toEqual([1]);
+    expect(r[0].etiqueta).toContain("Sobrepresión");
+    expect(r[1].etiqueta).toContain("Pureza");
+  });
+
+  test("lo que falta no es un incumplimiento: validación pendiente, riesgo sin decidir, módulo que no aplica", () => {
+    const l = listas({
+      riesgos: [{ id: 1, expediente_id: 1, peligro: "Sobrepresión", aceptable: null }],
+      validaciones: [
+        { id: 2, expediente_id: 1, aspecto_validado: "Pureza", resultado: "pendiente" },
+      ],
+      modulos: [{ id: 3, expediente_id: 1, aplica: "no", resultado: "no_conforme" }],
+    });
+    expect(claves({ ...expediente, resultado_preliberacion: "requiere_acciones" }, l)).toEqual([]);
+  });
+
+  test("el módulo lógico que aplica con resultado no conforme también cuenta", () => {
+    const l = listas({
+      modulos: [{ id: 3, expediente_id: 1, aplica: "si", resultado: "no_conforme" }],
+    });
+    expect(claves(expediente, l)).toEqual(["modulo_no_conforme"]);
+  });
+});
+
+test("el código del diseño falta para liberar y el paso muestra código · modelo · Rev. N", () => {
+  const sin = evaluarExpediente({ ...expediente, codigo_diseno: "" }, completas());
+  expect(faltante(sin, "equipo", "codigo_diseno").etiqueta).toBe("Código del diseño");
+  const con = evaluarExpediente({ ...expediente, version_diseno: 2 }, completas());
+  expect(con.pasos.find((p) => p.clave === "equipo").texto).toBe("SP-PSA-250 · PSA-250 · Rev. 2");
 });

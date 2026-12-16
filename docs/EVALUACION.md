@@ -12,7 +12,7 @@ vacía en cada corrida). Llevan conteos y códigos
 
 | Comando | Dónde corre | Qué hace |
 |---|---|---|
-| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D18 (solo lectura) |
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D20 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
@@ -110,6 +110,8 @@ cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** s
 | D16 Gestión de riesgos | a. Expediente aprobado sin plan FO-ID-009 aprobado o sin la lista FO-ID-010 "aprobada" · b. Expediente aprobado con riesgos sin verificación del control o sin "aceptable" (desde la 6a solo los datos anteriores) |
 | D17 Cambios de diseño | a. Cambio aprobado sin la evaluación de impacto completa (desde la 6c solo los datos anteriores) |
 | D18 Cierre verificado | Proyecto cerrado sin lo a. técnico (FAT conforme y acta de entrega), b. documental (críticas aprobadas), c. administrativo (OC pagadas y requisiciones cerradas) o d. contractual (acta de cierre) del cierre (desde la 7a solo los datos anteriores) |
+| D19 Identificación y liberación del diseño | a. Expediente liberado sin código del diseño · b. Expediente liberado con un incumplimiento crítico: riesgo no aceptable, validación o módulo lógico no conforme, o pre-liberación "no aprobada" (desde la 7b solo los datos anteriores) |
+| D20 Fallas en campo | a. Falla llevada a diseño sin evaluación técnica (causa y análisis) (desde la 7b solo los datos anteriores) |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -644,6 +646,42 @@ Primera etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 3.4 y 6.8).
   - auditor: D18 en 0 (no hay proyectos cerrados en `erp_eval`);
   - revisión de sitio local: 68 de 68 pantallas.
 
+## Fase 7b: diseño, FAT y fallas en campo (2026-12-16)
+
+Segunda etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 4.2, 4.7, 6.3 y 6.5).
+
+- **Liberación con incumplimientos críticos (4.7):** `incumplimientosCriticos` en
+  `src/dominio/liberacionExpediente.js`. Un riesgo no aceptable, una validación no conforme, el
+  módulo lógico no conforme (o una prueba de función que no cumple) o el resultado del FO-ID-010
+  "no aprobada" impiden "Aprobado" y también "Aprobado con restricciones" (409 con
+  `incumplimientos`); rechazar sigue permitido. La lista y la ficha los muestran.
+- **Código del diseño (4.2):** `expedientes_diseno.codigo_diseno`, único sin distinguir
+  mayúsculas, texto libre mientras SPEAL define el esquema. Es un dato de "Datos del modelo" y se
+  exige para aprobar. Un expediente ya liberado sin código lo recibe una vez. La lista, los
+  equipos, la BOM y las requisiciones muestran "código · modelo · Rev. N".
+- **FAT por criterios (6.3):** `src/dominio/fatCriterios.js`. El protocolo sale de los requisitos
+  de entrada y las validaciones del expediente (`GET /equipos/:id/fat/protocolo`). Cada FAT guarda
+  sus criterios (`pruebas_fat_criterios`) con el valor medido y si cumple; "no aplica" pide decir
+  por qué. El resultado lo calcula el ERP (no conforme si alguno no cumple); sin criterios, 409.
+  Las FAT anteriores no se tocan.
+- **Falla evaluada (6.5):** `src/dominio/evaluacionFalla.js`. `POST
+  /reportes-servicio-tecnico/:id/evaluacion` con la causa y el análisis, permiso nuevo
+  `evaluar_falla` (Jefe de Soporte Técnico y mantenimiento y Jefe de I+D+i). Solo la causa
+  "diseño" crea el cambio de diseño (la casilla `afecta_diseno` ya no se marca a mano). Se corrige
+  hasta que exista el cambio; con él, la causa ya no deja de ser el diseño (409).
+- **Migraciones 121 a 123:** aditivas y repetibles (columna con índice único, tabla nueva y 4
+  columnas en los reportes). `docs/prechequeo-produccion.sql`, secciones 26 a 29.
+- **Escenario:** el expediente lleva su código; prueba la liberación con una validación no
+  conforme (409), la FAT con el resultado elegido a mano (400) y la causa de una falla que ya es
+  un cambio (409). La FAT se registra con el protocolo y la falla se evalúa. Los datos ficticios
+  traen el código del diseño.
+- **Medición (2026-12-16, `erp_eval`):**
+  - escenario: 4 provocadas, 21 prevenidas (18 en la 7a); 85 peticiones, 302 campos digitados y
+    147 elegidos (84, 296 y 136 en la 7a: el protocolo, sus 4 criterios y la evaluación);
+  - auditor: D19.a en 274 de 277 expedientes liberados, D19.b en 0, D20.a en 112 de 115 fallas
+    llevadas a diseño;
+  - revisión de sitio local: 68 de 68 pantallas.
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -742,5 +780,17 @@ Primera etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 3.4 y 6.8).
   contractual; en la pantalla, el diálogo de la causa, "Por aprobar" y "✓ Aprobar"). D18 en
   `tests/integration/auditoriaDesconexiones.test.js` y "Retrasos por causa" en
   `tests/unit/tiemposProcesos.test.js`.
+- `tests/unit/fatCriterios.test.js`, `tests/unit/evaluacionFalla.test.js`,
+  `tests/unit/liberacionExpediente.test.js`, `tests/unit/trazabilidadDiseno.test.js`,
+  `tests/unit/codigoUnico.test.js`, `tests/integration/calidadDiseno.test.js`,
+  `tests/integration/comercialEntrega.test.js`, `tests/e2e/equipos-a-fabricar.spec.js` y
+  `tests/e2e/comercial-entrega.spec.js`: la Fase 7b (código único sin mayúsculas ni espacios,
+  caracteres no válidos 400, repetido 409, una vez en un expediente liberado y libre al eliminar;
+  los 4 incumplimientos críticos bloquean también con restricciones y rechazar sí se puede;
+  protocolo con la identificación, resultado calculado, 400 por cada problema, "no aplica"
+  justificado y sin criterios 409; evaluación con permiso, hallazgos y análisis, el cambio una
+  sola vez con el análisis en el motivo, 409 después del cambio; en la pantalla, el diálogo de la
+  FAT por criterios y el bloque "Evaluación de la falla"). D19 y D20 en
+  `tests/integration/auditoriaDesconexiones.test.js`.
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

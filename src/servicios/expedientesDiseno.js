@@ -4,7 +4,7 @@ const { exigirProyectoActivo } = require("./coherenciaProyecto");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
-const { insertarConCodigoUnico } = require("./codigoUnico");
+const { insertarConCodigoUnico, indiceDuplicado } = require("./codigoUnico");
 const equiposRepositorio = require("../repositorios/equiposRepositorio");
 const proyectoModelosRepositorio = require("../repositorios/proyectoModelosRepositorio");
 const { claveModelo } = require("../dominio/modelosProyecto");
@@ -22,6 +22,8 @@ const {
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorExpedienteIncompleto,
+  ErrorIncumplimientoCritico,
+  ErrorCodigoDisenoRepetido,
 } = require("../dominio/erroresExpedientesDiseno");
 const proyectoActividades = require("./proyectoActividades");
 
@@ -55,6 +57,28 @@ async function exigirModeloLibre(pool, modelo, excluirId = null) {
   }
 }
 
+// El código del diseño no se repite (Fase 7b), ni con un expediente eliminado (el índice único
+// lo cuenta).
+async function exigirCodigoLibre(pool, codigo, excluirId = null) {
+  const clave = trazabilidad.claveCodigoDiseno(codigo);
+  const existente = (await expedientesDisenoRepositorio.listarCodigosDiseno(pool, excluirId)).find(
+    (e) => trazabilidad.claveCodigoDiseno(e.codigo_diseno) === clave
+  );
+  if (existente) throw new ErrorCodigoDisenoRepetido(existente);
+}
+
+// Dos personas guardando el mismo código a la vez: el índice único rechaza a la segunda.
+async function conCodigoUnico(accion) {
+  try {
+    return await accion();
+  } catch (error) {
+    if (indiceDuplicado(error) === "uq_expedientes_codigo_diseno") {
+      throw new ErrorCodigoDisenoRepetido(null);
+    }
+    throw error;
+  }
+}
+
 async function crearExpediente(pool, datos, usuarioId) {
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
   if (!proyecto) {
@@ -66,19 +90,22 @@ async function crearExpediente(pool, datos, usuarioId) {
     throw new ErrorResponsableNoExiste();
   }
   await exigirModeloLibre(pool, datos.modelo);
+  if (datos.codigo_diseno) await exigirCodigoLibre(pool, datos.codigo_diseno);
 
-  const id = await insertarConCodigoUnico(
-    "uq_expedientes_codigo",
-    () => generarCodigoExpediente(pool),
-    (codigo) =>
-      expedientesDisenoRepositorio.crear(pool, {
-        ...datos,
-        // Fase 6d: la planificación llega con los textos del FO-ID-001.
-        ...plantilla.PLANIFICACION,
-        codigo_expediente: codigo,
-        estado_liberacion: ESTADOS.PENDIENTE,
-        created_by: usuarioId,
-      })
+  const id = await conCodigoUnico(() =>
+    insertarConCodigoUnico(
+      "uq_expedientes_codigo",
+      () => generarCodigoExpediente(pool),
+      (codigo) =>
+        expedientesDisenoRepositorio.crear(pool, {
+          ...datos,
+          // Fase 6d: la planificación llega con los textos del FO-ID-001.
+          ...plantilla.PLANIFICACION,
+          codigo_expediente: codigo,
+          estado_liberacion: ESTADOS.PENDIENTE,
+          created_by: usuarioId,
+        })
+    )
   );
   const expediente = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
 
@@ -205,8 +232,20 @@ async function listarExpedientes(pool, { pagina, tamanoPagina, q, estado, faltan
 
 async function actualizarExpediente(pool, id, datos, usuarioId) {
   const anterior = await obtenerExpediente(pool, id);
-  if (anterior.estado_liberacion !== ESTADOS.PENDIENTE) {
+  // Un expediente ya liberado sin código del diseño (anterior a la 7b) puede recibirlo una vez,
+  // solo ese dato.
+  const soloCodigo =
+    anterior.estado_liberacion !== ESTADOS.RECHAZADO &&
+    trazabilidad.soloLigaPorRevisar(datos, anterior, "codigo_diseno");
+  if (anterior.estado_liberacion !== ESTADOS.PENDIENTE && !soloCodigo) {
     throw new ErrorExpedienteNoEditable();
+  }
+  if (
+    datos.codigo_diseno &&
+    trazabilidad.claveCodigoDiseno(datos.codigo_diseno) !==
+      trazabilidad.claveCodigoDiseno(anterior.codigo_diseno)
+  ) {
+    await exigirCodigoLibre(pool, datos.codigo_diseno, id);
   }
 
   for (const campo of ["responsable_diseno_id", "responsable_planificacion_id"]) {
@@ -218,7 +257,7 @@ async function actualizarExpediente(pool, id, datos, usuarioId) {
     await exigirModeloLibre(pool, datos.modelo, id);
   }
 
-  await expedientesDisenoRepositorio.actualizar(pool, id, sinVacios(datos));
+  await conCodigoUnico(() => expedientesDisenoRepositorio.actualizar(pool, id, sinVacios(datos)));
   const actualizado = await expedientesDisenoRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -240,10 +279,14 @@ async function cambiarEstadoExpediente(pool, id, estadoDestino, usuarioId, restr
   // Toda transición sale de "pendiente" hacia una decisión final (liberar o rechazar).
   await exigirPermiso(pool, usuarioId, "aprobar_diseno");
   const textoRestricciones = trazabilidad.restriccionesPara(estadoDestino, restricciones);
-  // Incompleto solo puede quedar aprobado con restricciones o rechazado.
-  if (estadoDestino === ESTADOS.APROBADO) {
-    const [{ faltantes }] = await conFaltantes(pool, [anterior]);
-    if (faltantes.length > 0) {
+  // Con un incumplimiento crítico no se libera, ni con restricciones (Fase 7b); incompleto
+  // solo puede quedar aprobado con restricciones o rechazado.
+  if (estadoDestino !== ESTADOS.RECHAZADO) {
+    const [{ faltantes, incumplimientos_criticos: criticos }] = await conFaltantes(pool, [
+      anterior,
+    ]);
+    if (criticos.length > 0) throw new ErrorIncumplimientoCritico(criticos);
+    if (estadoDestino === ESTADOS.APROBADO && faltantes.length > 0) {
       throw new ErrorExpedienteIncompleto(faltantes);
     }
   }

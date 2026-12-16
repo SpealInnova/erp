@@ -9,6 +9,7 @@
 const { ESTADOS } = require("./estadoExpedienteDiseno");
 const { evaluarGestion } = require("./gestionRiesgos");
 const moduloLogico = require("./moduloLogico");
+const { identificacionDiseno } = require("./trazabilidadDiseno");
 
 // Listas que no son pasos de registros: la gestión de riesgos (Fase 6a, planes_gestion_riesgos
 // y preliberacion_criterios) y el módulo lógico (Fase 6d, configuraciones_modulo_logico).
@@ -288,6 +289,16 @@ const EQUIPO = {
   clave: "equipo",
   titulo: "Datos del modelo",
   datos: [
+    // Fase 7b (fila 4.2): el diseño se identifica por código, modelo y versión.
+    {
+      campo: "codigo_diseno",
+      etiqueta: "Código del diseño",
+      efecto:
+        "El diseño se identifica solo por su nombre: no se distingue de otro parecido en los equipos, la BOM y las requisiciones (FO-ID-001, Identificación).",
+      alCompletar:
+        "Los equipos, la BOM y las requisiciones muestran el diseño como código · modelo · Rev. N.",
+      afecta: [PRODUCCION, COMPRAS, SERVICIO],
+    },
     {
       campo: "modelo",
       etiqueta: "Modelo",
@@ -312,6 +323,7 @@ function normal(texto) {
     .trim();
 }
 const esConforme = (v) => ["conforme", "si", "ok", "cumple"].includes(normal(v));
+const esNoConforme = (v) => ["no_conforme", "no conforme", "no cumple", "no"].includes(normal(v));
 const esAprobada = (v) => ["aprobada", "aprobado"].includes(normal(v));
 const ids = (lista) => lista.map((x) => x.id);
 
@@ -604,7 +616,7 @@ function evaluarEquipo(expediente) {
     ok: sinDato.length === 0,
     texto: sinDato.length
       ? `Completar ${sinDato.map((d) => d.etiqueta.toLowerCase()).join(" y ")}`
-      : `Modelo ${expediente.modelo}`,
+      : identificacionDiseno(expediente),
     total: 1,
     corto: sinDato.map((d) => d.etiqueta).join(" y "),
     faltantes: sinDato.map((d) => ({
@@ -659,8 +671,60 @@ function evaluarExpediente(expediente, listas) {
     faltan: evaluados.filter((p) => !p.ok).map((p) => p.corto),
     faltantes: pendiente ? evaluados.flatMap((p) => p.faltantes) : [],
     riesgos_altos: riesgosAltos,
+    incumplimientos_criticos: incumplimientosCriticos(expediente, listas),
     cambios_pendientes: propias.cambios.filter((c) => c.estado === "pendiente").length,
   };
+}
+
+// Fase 7b (fila 4.7): incumplimientos críticos. Con uno el expediente no se libera, ni con
+// restricciones (sí se puede rechazar). Son hechos registrados, no datos que faltan: un riesgo
+// no aceptable, una validación no conforme, el módulo lógico no conforme (o una prueba de
+// función que no cumple) y el resultado del FO-ID-010 "no aprobada".
+// Devuelve [{ clave, paso, etiqueta, registros }].
+function incumplimientosCriticos(expediente, listas) {
+  const propias = (clave) => (listas[clave] || []).filter((x) => x.expediente_id === expediente.id);
+  const lista = [];
+  const riesgos = propias("riesgos").filter((r) => r.aceptable === "no");
+  if (riesgos.length) {
+    lista.push({
+      clave: "riesgo_no_aceptable",
+      paso: "riesgos",
+      etiqueta: `${riesgos.length} ${riesgos.length === 1 ? "riesgo no aceptable" : "riesgos no aceptables"}: ${riesgos.map((r) => r.peligro).join("; ")}`,
+      registros: ids(riesgos),
+    });
+  }
+  const validaciones = propias("validaciones").filter((v) => esNoConforme(v.resultado));
+  if (validaciones.length) {
+    lista.push({
+      clave: "validacion_no_conforme",
+      paso: "validaciones",
+      etiqueta: `${validaciones.length} ${validaciones.length === 1 ? "validación no conforme" : "validaciones no conformes"}: ${validaciones.map((v) => v.aspecto_validado).join("; ")}`,
+      registros: ids(validaciones),
+    });
+  }
+  const config = propias("modulos")[0];
+  if (config && config.aplica === "si") {
+    const fallidas = propias("pruebas_modulo").filter((p) => p.cumple === "no");
+    if (config.resultado === "no_conforme" || fallidas.length) {
+      lista.push({
+        clave: "modulo_no_conforme",
+        paso: MODULO.clave,
+        etiqueta: fallidas.length
+          ? `Módulo lógico: ${fallidas.length} ${fallidas.length === 1 ? "prueba de función no cumple" : "pruebas de funciones no cumplen"}`
+          : "Módulo lógico no conforme",
+        registros: [],
+      });
+    }
+  }
+  if (expediente.resultado_preliberacion === "no_aprobada") {
+    lista.push({
+      clave: "preliberacion_no_aprobada",
+      paso: GESTION.clave,
+      etiqueta: "Resultado de la preliberación (FO-ID-010): no aprobada",
+      registros: [],
+    });
+  }
+  return lista;
 }
 
 // Campos que, al completarlos, cambian algo en el ERP: { paso, campo, texto }.
@@ -678,4 +742,12 @@ function resumirFaltantes(faltantes) {
   return [...porPaso].map(([titulo, n]) => `${titulo} (${n})`).join(", ");
 }
 
-module.exports = { evaluarExpediente, resumirFaltantes, EFECTOS_AL_COMPLETAR, normal, esConforme };
+module.exports = {
+  evaluarExpediente,
+  incumplimientosCriticos,
+  resumirFaltantes,
+  EFECTOS_AL_COMPLETAR,
+  normal,
+  esConforme,
+  esNoConforme,
+};

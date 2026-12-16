@@ -1,5 +1,5 @@
 // Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), más las de la
-// Fase 6 (D16 y D17) y la 7a (D18), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
+// Fase 6 (D16 y D17), la 7a (D18) y la 7b (D19 y D20), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
 // por leer() (ver lectura.js).
 //
 // Cada desconexión devuelve indicadores { texto, casos, total?, estructural? }:
@@ -9,7 +9,7 @@
 // Donde ya hay una regla en el código, se reutiliza (no se repite en SQL).
 
 const { ESTADOS: FASES, TEXTO_ESTADO } = require("../../src/dominio/estadoProyecto");
-const { normal } = require("../../src/dominio/liberacionExpediente");
+const { normal, incumplimientosCriticos } = require("../../src/dominio/liberacionExpediente");
 const { estadoDeModelos, claveModelo } = require("../../src/dominio/modelosProyecto");
 const { esVersionAnterior } = require("../../src/dominio/trazabilidadDiseno");
 const impactoCambio = require("../../src/dominio/impactoCambio");
@@ -899,6 +899,71 @@ const D18 = {
   },
 };
 DESCONEXIONES.push(D18);
+
+// D19 (Fase 7b): expedientes liberados antes de la 7b sin código del diseño o con un
+// incumplimiento crítico (misma regla que la aplicación, src/dominio/liberacionExpediente.js).
+// No se tocan: quedan por revisar.
+const D19 = {
+  clave: "D19",
+  titulo: "Identificación y liberación del diseño",
+  async medir(leer) {
+    const liberados = await leer(
+      `SELECT id, codigo_expediente AS codigo, codigo_diseno, resultado_preliberacion
+       FROM expedientes_diseno WHERE deleted_at IS NULL AND estado_liberacion IN (?)`,
+      [LIBERADOS]
+    );
+    const ids = liberados.map((e) => e.id);
+    const listas = { riesgos: [], validaciones: [], modulos: [], pruebas_modulo: [] };
+    if (ids.length) {
+      const de = (tabla, columnas) =>
+        leer(
+          `SELECT id, expediente_id, ${columnas} FROM ${tabla}
+           WHERE deleted_at IS NULL AND expediente_id IN (?)`,
+          [ids]
+        );
+      listas.riesgos = await de("riesgos_diseno", "peligro, aceptable");
+      listas.validaciones = await de("validaciones", "aspecto_validado, resultado");
+      listas.modulos = await de("configuraciones_modulo_logico", "aplica, resultado");
+      listas.pruebas_modulo = await de("pruebas_modulo_logico", "funcion, cumple");
+    }
+    const vacio = (v) => v === null || v === undefined || String(v).trim() === "";
+    return [
+      {
+        texto: "Expedientes liberados sin código del diseño",
+        casos: codigos(liberados.filter((e) => vacio(e.codigo_diseno))),
+        total: liberados.length,
+      },
+      {
+        texto:
+          "Expedientes liberados con un incumplimiento crítico (riesgo no aceptable, validación o módulo lógico no conforme, pre-liberación no aprobada)",
+        casos: codigos(liberados.filter((e) => incumplimientosCriticos(e, listas).length > 0)),
+        total: liberados.length,
+      },
+    ];
+  },
+};
+DESCONEXIONES.push(D19);
+
+// D20 (Fase 7b): fallas en campo llevadas a diseño antes de la evaluación técnica (causa y
+// análisis, src/dominio/evaluacionFalla.js). No se tocan: quedan por revisar.
+const D20 = {
+  clave: "D20",
+  titulo: "Fallas en campo",
+  async medir(leer) {
+    const llevadas = await leer(
+      `SELECT numero_reporte AS codigo, causa_falla FROM reportes_servicio_tecnico
+       WHERE deleted_at IS NULL AND afecta_diseno = 1`
+    );
+    return [
+      {
+        texto: "Fallas llevadas a diseño sin evaluación técnica (causa y análisis)",
+        casos: codigos(llevadas.filter((r) => !r.causa_falla)),
+        total: llevadas.length,
+      },
+    ];
+  },
+};
+DESCONEXIONES.push(D20);
 
 // Cuántos registros vivos hay de cada tipo (para comparar staging con producción).
 const TABLAS_CONTEO = [

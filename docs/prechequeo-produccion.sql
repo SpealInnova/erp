@@ -320,3 +320,79 @@ ORDER BY p.codigo_pry;
 SELECT COUNT(*) AS proyectos_cerrados
 FROM proyectos
 WHERE deleted_at IS NULL AND estado = 'cerrado';
+
+-- ---------------------------------------------------------------------------
+-- Fase 7b: liberación con incumplimientos críticos, código del diseño, FAT por
+-- criterios y falla evaluada (migraciones 121 a 123). No bloquean el
+-- despliegue. Usan el esquema de la 7a (corren antes de las migraciones 121 a
+-- 123).
+-- ---------------------------------------------------------------------------
+
+-- 26) Expedientes pendientes con un incumplimiento crítico: desde la 7b no se
+--     liberan ni con restricciones (sí se pueden rechazar). Riesgos no
+--     aceptables, validaciones no conformes, módulo lógico no conforme (o una
+--     prueba de función que no cumple) y pre-liberación "no aprobada".
+SELECT e.codigo_expediente, e.modelo, e.resultado_preliberacion,
+       (SELECT COUNT(*) FROM riesgos_diseno r
+        WHERE r.expediente_id = e.id AND r.deleted_at IS NULL
+          AND r.aceptable = 'no') AS riesgos_no_aceptables,
+       (SELECT COUNT(*) FROM validaciones v
+        WHERE v.expediente_id = e.id AND v.deleted_at IS NULL
+          AND LOWER(TRIM(v.resultado)) IN ('no_conforme', 'no conforme', 'no cumple', 'no'))
+         AS validaciones_no_conformes,
+       (SELECT COUNT(*) FROM configuraciones_modulo_logico m
+        WHERE m.expediente_id = e.id AND m.deleted_at IS NULL AND m.aplica = 'si'
+          AND (m.resultado = 'no_conforme'
+               OR EXISTS (SELECT 1 FROM pruebas_modulo_logico pm
+                          WHERE pm.expediente_id = e.id AND pm.deleted_at IS NULL
+                            AND pm.cumple = 'no'))) AS modulo_no_conforme
+FROM expedientes_diseno e
+WHERE e.deleted_at IS NULL AND e.estado_liberacion = 'pendiente'
+HAVING riesgos_no_aceptables > 0 OR validaciones_no_conformes > 0
+    OR modulo_no_conforme > 0 OR e.resultado_preliberacion = 'no_aprobada'
+ORDER BY e.codigo_expediente;
+
+-- 27) Expedientes sin código del diseño: desde la 7b, liberarlos lo pide (los
+--     pendientes). A los ya liberados se les puede poner una vez; el auditor los
+--     muestra en D19. Conteo por estado.
+SELECT estado_liberacion, COUNT(*) AS expedientes
+FROM expedientes_diseno
+WHERE deleted_at IS NULL
+GROUP BY estado_liberacion
+ORDER BY estado_liberacion;
+
+-- 28) Equipos fabricados sin FAT conforme en proyectos activos: desde la 7b su
+--     FAT se registra criterio por criterio con el protocolo del expediente
+--     (requisitos de entrada y validaciones). Si el expediente no tiene ninguno,
+--     la FAT no se puede registrar (409): aquí sale en 0.
+SELECT p.codigo_pry, q.numero_serie, e.codigo_expediente,
+       (SELECT COUNT(*) FROM requisitos_entrada r
+        WHERE r.expediente_id = e.id AND r.deleted_at IS NULL)
+       + (SELECT COUNT(*) FROM validaciones v
+          WHERE v.expediente_id = e.id AND v.deleted_at IS NULL) AS criterios_del_protocolo
+FROM equipos q
+JOIN expedientes_diseno e ON e.id = q.expediente_id AND e.deleted_at IS NULL
+JOIN proyectos p ON p.id = q.proyecto_id AND p.deleted_at IS NULL
+WHERE q.deleted_at IS NULL
+  AND p.estado NOT IN ('cerrado', 'cancelado')
+  AND NOT EXISTS (
+    SELECT 1 FROM pruebas_fat f
+    WHERE f.equipo_id = q.id AND f.deleted_at IS NULL AND f.resultado = 'conforme'
+      AND f.id = (SELECT MAX(f2.id) FROM pruebas_fat f2
+                  WHERE f2.equipo_id = q.id AND f2.deleted_at IS NULL))
+ORDER BY p.codigo_pry, q.numero_serie;
+
+-- 29) Fallas ya llevadas a diseño (Fase 4): desde la 7b la falla se evalúa
+--     (causa y análisis) antes de ir a diseño, con el permiso evaluar_falla.
+--     Estas no tienen evaluación y no se tocan; el auditor las muestra en D20.
+--     Y quién podrá evaluar: usuarios activos con el cargo exacto (además del
+--     Gerente General y el rol admin).
+SELECT COUNT(*) AS fallas_llevadas_a_diseno
+FROM reportes_servicio_tecnico
+WHERE deleted_at IS NULL AND afecta_diseno = 1;
+
+SELECT id, nombre, cargo
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo IN ('Jefe de Soporte Tecnico y mantenimiento', 'Jefe de I+D+i')
+ORDER BY cargo, nombre;

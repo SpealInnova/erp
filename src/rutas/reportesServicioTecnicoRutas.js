@@ -13,6 +13,7 @@ function crearReportesServicioTecnicoRutas(pool) {
   router.get("/:id", envolverAsync(controlador.obtener));
   router.put("/:id", envolverAsync(controlador.actualizar));
   router.post("/:id/versiones", envolverAsync(controlador.crearVersion));
+  router.post("/:id/evaluacion", envolverAsync(controlador.evaluarFalla));
   router.delete("/:id", envolverAsync(controlador.eliminar));
 
   return router;

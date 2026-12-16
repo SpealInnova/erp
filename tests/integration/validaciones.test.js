@@ -112,10 +112,21 @@ describirSiHayBD("Validaciones (integración contra BD real)", () => {
   });
 
   test("al liberar el expediente, ya no se pueden agregar validaciones", async () => {
-    await request(app)
+    // Fase 7b: con la validación "No cumple" no se libera, ni con restricciones.
+    const bloqueado = await request(app)
       .patch(`/expedientes-diseno/${expedienteId}/estado`)
       .set(autorizacion())
       .send({ estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" });
+    expect(bloqueado.status).toBe(409);
+    expect(bloqueado.body.incumplimientos[0].clave).toBe("validacion_no_conforme");
+    await pool.query("UPDATE validaciones SET resultado = 'Cumple' WHERE expediente_id = ?", [
+      expedienteId,
+    ]);
+    const liberado = await request(app)
+      .patch(`/expedientes-diseno/${expedienteId}/estado`)
+      .set(autorizacion())
+      .send({ estado: "aprobado_con_restricciones", restricciones_liberacion: "Restricción de prueba" });
+    expect(liberado.status).toBe(200);
 
     const respuesta = await request(app)
       .post(`/expedientes-diseno/${expedienteId}/validaciones`)

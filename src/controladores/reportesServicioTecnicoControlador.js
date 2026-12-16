@@ -3,8 +3,10 @@ const {
   crearReporteSchema,
   actualizarReporteSchema,
   listarReportesQuerySchema,
+  evaluarFallaSchema,
 } = require("../validaciones/reportesServicioTecnicoSchemas");
 const { conMotivo } = require("../validaciones/versionesSchemas");
+const { CAUSAS_FALLA } = require("../dominio/evaluacionFalla");
 
 function crearReportesServicioTecnicoControlador(pool) {
   async function crear(req, res) {
@@ -27,7 +29,8 @@ function crearReportesServicioTecnicoControlador(pool) {
   async function obtener(req, res) {
     const id = Number(req.params.id);
     const reporte = await reportesServicioTecnicoServicio.obtenerReporte(pool, id);
-    res.status(200).json({ reporte });
+    // Fase 7b: las causas de la evaluación de la falla, para el formulario.
+    res.status(200).json({ reporte, catalogos: { causas_falla: CAUSAS_FALLA } });
   }
 
   async function actualizar(req, res) {
@@ -60,7 +63,19 @@ function crearReportesServicioTecnicoControlador(pool) {
     res.status(200).json({ reporte });
   }
 
-  return { crear, listar, obtener, actualizar, eliminar, crearVersion };
+  // Evaluación técnica de la falla (Fase 7b).
+  async function evaluarFalla(req, res) {
+    const datos = evaluarFallaSchema.parse(req.body);
+    const reporte = await reportesServicioTecnicoServicio.evaluarFalla(
+      pool,
+      Number(req.params.id),
+      datos,
+      req.usuario.id
+    );
+    res.status(200).json({ reporte });
+  }
+
+  return { crear, listar, obtener, actualizar, eliminar, crearVersion, evaluarFalla };
 }
 
 module.exports = { crearReportesServicioTecnicoControlador };

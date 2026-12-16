@@ -4,8 +4,9 @@
    mostrarErroresValidacion, normalizarOpciones, notaSinPermisoEstado, obtenerProyectos,
    obtenerUsuarios, opcionesSegunPermiso, pill, puede */
 /* exported
-   bloqueEstadoExpediente, formularioExpediente, renderSeccionSubrecurso, subrecursosExpediente,
-   textoEstadoExpediente, tipoPillExpediente, vistaExpedienteForm, vistaExpedientes */
+   bloqueEstadoExpediente, formularioExpediente, identificacionDiseno, renderSeccionSubrecurso,
+   subrecursosExpediente, textoEstadoExpediente, tipoPillExpediente, vistaExpedienteForm,
+   vistaExpedientes */
 // Expedientes de diseño: lista, formulario y sus secciones (requisitos, salidas, verificaciones…
 // con renderSeccionSubrecurso).
 
@@ -19,6 +20,18 @@ const ESTADOS_EXPEDIENTE = [
 function textoEstadoExpediente(valor) {
   const encontrado = ESTADOS_EXPEDIENTE.find((e) => e.valor === valor);
   return encontrado ? encontrado.texto : valor;
+}
+
+// Fase 7b (FO-ID-001, Identificación): "código · modelo · Rev. N", sin lo que falte. Misma
+// regla que identificacionDiseno de src/dominio/trazabilidadDiseno.js. Sirve para el
+// expediente, la línea de la BOM ({ codigo_diseno, modelo, version_diseno }) o la línea de
+// requisición (con el prefijo "bom_").
+function identificacionDiseno(x = {}, prefijo = "") {
+  const version = x[`${prefijo}version_diseno`] ?? x.version_vigente;
+  return [x[`${prefijo}codigo_diseno`], x[`${prefijo}modelo`], version ? `Rev. ${version}` : null]
+    .filter((v) => v !== null && v !== undefined && String(v).trim() !== "")
+    .map((v) => String(v).trim())
+    .join(" · ");
 }
 
 function tipoPillExpediente(valor) {
@@ -68,10 +81,12 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, cat
   // El expediente es del modelo (Fase 3a): el modelo es obligatorio y no se repite; los
   // seriales van en "Equipos a fabricar" de cada proyecto.
   // Capacidad nominal y tecnología (FO-ID-001, Fase 3b) son opcionales; la tecnología trae
-  // sugerencias del listado maestro de seriales.
+  // sugerencias del listado maestro de seriales. El código del diseño (Fase 7b) no se repite,
+  // no se vacía y hace falta para liberar.
   const camposBase = [
     { nombre: "producto_nombre", etiqueta: "Nombre del producto", requerido: true },
     { nombre: "modelo", etiqueta: "Modelo", requerido: !id },
+    { nombre: "codigo_diseno", etiqueta: "Código del diseño" },
     { nombre: "capacidad_nominal", etiqueta: "Capacidad nominal", opcional: true },
     { nombre: "tecnologia", etiqueta: "Tecnología", opcional: true, sugerencias: "tecnologias" },
   ];
@@ -125,13 +140,42 @@ function formularioExpediente({ expediente = null, proyectos = [], usuarios, cat
     grid.append(campo);
   });
 
+  // Fase 7b: un expediente liberado sin código del diseño (anterior a la 7b) lo recibe una vez.
+  const ponerCodigo =
+    id && !editable && !expediente.codigo_diseno && expediente.estado_liberacion !== "rechazado";
   if (!editable || !id) {
     const aviso = document.createElement("p");
     aviso.className = "subtitulo";
     aviso.textContent = id
-      ? "Solo se puede editar un expediente en estado pendiente."
-      : "Un expediente por modelo: si el modelo ya tiene expediente, agrégalo al proyecto en Equipos a fabricar. Para aprobarlo hará falta el control de diseño completo.";
+      ? `Solo se puede editar un expediente en estado pendiente.${ponerCodigo ? " Le falta el código del diseño: se le puede poner una vez." : ""}`
+      : "Un expediente por modelo: si el modelo ya tiene expediente, agrégalo al proyecto en Equipos a fabricar. Para aprobarlo hará falta el control de diseño completo, con su código.";
     grid.append(aviso);
+  }
+  if (ponerCodigo) {
+    const guardarCodigo = boton("Guardar el código del diseño", async () => {
+      mensaje.replaceChildren();
+      const valor = form.elements.codigo_diseno.value.trim();
+      if (!valor) {
+        mensaje.append(alerta("error", "Escribe el código del diseño."));
+        return;
+      }
+      guardarCodigo.disabled = true;
+      try {
+        const r = await api("PUT", `/expedientes-diseno/${id}`, { codigo_diseno: valor });
+        if (r.status === 200) {
+          await alGuardar();
+          return;
+        }
+        mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar el código."));
+      } catch (error) {
+        if (error.message !== "sesion-expirada") {
+          mensaje.append(alerta("error", "No hay conexión con el servidor."));
+        }
+      } finally {
+        guardarCodigo.disabled = false;
+      }
+    });
+    grid.append(guardarCodigo);
   }
 
   const guardar = document.createElement("button");
@@ -229,6 +273,24 @@ function bloqueEstadoExpediente(expediente, { alCambiar }) {
   subtitulo.className = "subtitulo";
   subtitulo.textContent = `Estado actual: ${textoEstadoExpediente(expediente.estado_liberacion)}`;
   bloque.append(subtitulo);
+  // Fase 7b (src/dominio/liberacionExpediente.js): con un incumplimiento crítico no se libera,
+  // ni con restricciones; rechazar sí se puede.
+  const criticos =
+    expediente.estado_liberacion === "pendiente" ? expediente.incumplimientos_criticos || [] : [];
+  if (criticos.length) {
+    const aviso = alerta(
+      "error",
+      "Incumplimientos críticos: el expediente no se libera, ni con restricciones, hasta corregirlos (sí se puede rechazar)."
+    );
+    const lista = document.createElement("ul");
+    criticos.forEach((i) => {
+      const item = document.createElement("li");
+      item.textContent = i.etiqueta;
+      lista.append(item);
+    });
+    aviso.append(lista);
+    bloque.append(aviso);
+  }
 
   // Liberar o rechazar el expediente es una decisión de diseño.
   const opcionesEstado = opcionesSegunPermiso(ESTADOS_EXPEDIENTE, expediente.estado_liberacion, () =>

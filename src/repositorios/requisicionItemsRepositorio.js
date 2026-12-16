@@ -42,6 +42,7 @@ const ENTREGADO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimien
 const COLUMNAS = `ri.*, ii.codigo, ii.tipo AS tipo_item, ii.cantidad AS en_almacen,
   ii.deleted_at AS item_eliminado, ${COMPRADO} AS comprado, ${RECIBIDO} AS recibido,
   ${ENTREGADO} AS entregado, be.codigo_expediente AS bom_expediente,
+  be.codigo_diseno AS bom_codigo_diseno, be.modelo AS bom_modelo,
   be.version_diseno AS version_vigente`;
 
 const aNumeros = (f) => ({

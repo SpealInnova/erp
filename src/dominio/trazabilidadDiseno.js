@@ -5,7 +5,8 @@
 //  - las listas cerradas del FO-ID-001 (áreas y métodos de transferencia, etapas revisadas)
 //    y las tecnologías sugeridas (FO-PR-XXX, listado maestro de seriales);
 //  - las restricciones obligatorias al aprobar con restricciones;
-//  - el "recibido" de una transferencia (lo confirma cualquiera con sesión, una vez).
+//  - el "recibido" de una transferencia (lo confirma cualquiera con sesión, una vez);
+//  - la identificación del diseño (Fase 7b, fila 4.2): "código · modelo · Rev. N".
 const { ESTADOS } = require("./estadoExpedienteDiseno");
 const { ErrorRestriccionesFaltantes, ErrorTransferenciaYaRecibida } = require("./erroresTrazabilidad");
 
@@ -117,6 +118,25 @@ function conVersionAnterior(versionNueva, { lineas = [], equipos = [] }) {
   };
 }
 
+// Fase 7b: cómo se muestra un diseño en la lista, los equipos, la BOM y las requisiciones.
+// Omite lo que falte (un expediente anterior sin código muestra "modelo · Rev. N").
+function identificacionDiseno({ codigo_diseno: codigo, modelo, version_diseno: version } = {}) {
+  return [codigo, modelo, version ? `Rev. ${version}` : null]
+    .filter((x) => !vacio(x))
+    .map((x) => String(x).trim())
+    .join(" · ");
+}
+
+// El código del diseño no se repite: se compara sin mayúsculas, tildes ni espacios de más.
+function claveCodigoDiseno(codigo) {
+  return String(codigo || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 // El "recibido" se confirma una vez (409 si ya está).
 function exigirSinRecibir(transferencia) {
   if (transferencia.recibido_en) throw new ErrorTransferenciaYaRecibida(transferencia);
@@ -146,4 +166,6 @@ module.exports = {
   conVersionAnterior,
   exigirSinRecibir,
   soloLigaPorRevisar,
+  identificacionDiseno,
+  claveCodigoDiseno,
 };

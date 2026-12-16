@@ -58,12 +58,16 @@ const {
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorExpedienteIncompleto,
+  ErrorIncumplimientoCritico,
+  ErrorCodigoDisenoRepetido,
 } = require("../dominio/erroresExpedientesDiseno");
 const {
   ErrorLineaModeloNoEncontrada,
   ErrorModeloNoCabe,
   ErrorModeloRepetido,
   ErrorResponsableFatInvalido,
+  ErrorFatCriterios,
+  ErrorFatSinCriterios,
 } = require("../dominio/erroresModelos");
 const {
   ErrorRestriccionesFaltantes,
@@ -136,6 +140,7 @@ const {
   ErrorEquipoRepetidoEnActa,
   ErrorFallaSinDatos,
   ErrorFallaExpedienteRechazado,
+  ErrorFallaYaEnDiseno,
 } = require("../dominio/erroresComercialEntrega");
 const {
   ErrorEliminacionBloqueada,
@@ -321,6 +326,12 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorResponsableFatInvalido) {
     return res.status(400).json({ error: error.message });
   }
+  if (error instanceof ErrorFatCriterios) {
+    return res.status(400).json({ error: error.message, problemas: error.problemas });
+  }
+  if (error instanceof ErrorFatSinCriterios) {
+    return res.status(409).json({ error: error.message });
+  }
   if (error instanceof ErrorRestriccionesFaltantes || error instanceof ErrorRequisitoInvalido) {
     return res.status(400).json({ error: error.message });
   }
@@ -347,6 +358,12 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorModuloIncompleto) {
     return res.status(409).json({ error: error.message, detalle: error.detalle });
+  }
+  if (error instanceof ErrorIncumplimientoCritico) {
+    return res.status(409).json({ error: error.message, incumplimientos: error.incumplimientos });
+  }
+  if (error instanceof ErrorCodigoDisenoRepetido) {
+    return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorExpedienteIncompleto) {
     return res.status(409).json({ error: error.message, faltantes: error.faltantes });
@@ -419,7 +436,8 @@ function manejadorErrores(error, req, res, next) {
     error instanceof ErrorCotizacionOrigen ||
     error instanceof ErrorSerialDesconocido ||
     error instanceof ErrorEquipoRepetidoEnActa ||
-    error instanceof ErrorFallaExpedienteRechazado
+    error instanceof ErrorFallaExpedienteRechazado ||
+    error instanceof ErrorFallaYaEnDiseno
   ) {
     return res.status(409).json({ error: error.message });
   }

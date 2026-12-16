@@ -34,10 +34,35 @@ class ErrorExpedienteIncompleto extends Error {
   }
 }
 
+// Fase 7b (fila 4.7): con un incumplimiento crítico no se libera, ni con restricciones.
+class ErrorIncumplimientoCritico extends Error {
+  constructor(incumplimientos) {
+    super(
+      `No se puede liberar el expediente, ni con restricciones, con incumplimientos críticos: ${incumplimientos
+        .map((i) => i.etiqueta)
+        .join(". ")}. Corrígelos o rechaza el expediente.`
+    );
+    this.incumplimientos = incumplimientos;
+  }
+}
+
+// Fase 7b (fila 4.2): el código del diseño no se repite.
+class ErrorCodigoDisenoRepetido extends Error {
+  constructor(existente) {
+    super(
+      existente
+        ? `El código de diseño ${existente.codigo_diseno} ya es del expediente ${existente.codigo_expediente}${existente.deleted_at ? " (eliminado)" : ""}.`
+        : "Ese código de diseño ya está en otro expediente."
+    );
+  }
+}
+
 module.exports = {
   ErrorExpedienteNoEncontrado,
   ErrorProyectoNoExiste,
   ErrorResponsableNoExiste,
   ErrorExpedienteNoEditable,
   ErrorExpedienteIncompleto,
+  ErrorIncumplimientoCritico,
+  ErrorCodigoDisenoRepetido,
 };

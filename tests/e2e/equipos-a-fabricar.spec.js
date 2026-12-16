@@ -68,6 +68,19 @@ test("agregar un modelo ya diseñado, registrar 2 equipos con su FAT y pasar a L
     },
     201
   );
+  // Fase 7b: el protocolo FAT sale de los requisitos de entrada del expediente.
+  await pedir(
+    "POST",
+    `/expedientes-diseno/${expediente.id}/requisitos-entrada`,
+    {
+      requisito: "Pureza de O2",
+      fuente: "cliente",
+      criterio_aceptacion: "93 ± 3 %",
+      evidencia: "Registro 1",
+      cumple: "si",
+    },
+    201
+  );
   await pedir(
     "PATCH",
     `/expedientes-diseno/${expediente.id}/estado`,
@@ -126,18 +139,25 @@ test("agregar un modelo ya diseñado, registrar 2 equipos con su FAT y pasar a L
   await expect(bloque.getByRole("button", { name: "Registrar equipo" })).toHaveCount(0);
   await cambiarFase("calidad_fat", 200);
 
-  // FAT de cada equipo: la segunda sale no conforme y no deja pasar a Logística.
-  const registrarFat = async (serie, resultado) => {
+  // FAT de cada equipo, criterio por criterio (Fase 7b): el resultado lo calcula el ERP. La
+  // segunda sale no conforme y no deja pasar a Logística.
+  const registrarFat = async (serie, cumple, medido) => {
     await bloque.getByRole("button", { name: `Registrar FAT del equipo ${serie}` }).click();
     const dialogo = page.getByRole("dialog", { name: `Registrar FAT del equipo ${serie}` });
-    await dialogo.getByLabel("Resultado").selectOption(resultado);
+    await expect(dialogo).toContainText(`${modelo} · Rev. 1`);
+    await expect(dialogo.getByLabel("Resultado")).toHaveCount(0);
     await dialogo.getByLabel("Responsable").selectOption(String(perfil.usuario.id));
-    await dialogo.getByLabel("Observaciones y hallazgos").fill(`Prueba ${resultado}`);
+    await dialogo.getByLabel("Valor medido: Pureza de O2").fill(medido);
+    await dialogo.getByLabel("¿Cumple? Pureza de O2").selectOption(cumple);
+    await expect(dialogo.locator("[data-resultado-fat]")).toContainText(
+      cumple === "si" ? "Conforme" : "No conforme"
+    );
+    await dialogo.getByLabel("Observaciones y hallazgos").fill(`Prueba ${cumple}`);
     await dialogo.getByRole("button", { name: "Registrar FAT" }).click();
     await expect(dialogo).toHaveCount(0);
   };
-  await registrarFat(series[0], "conforme");
-  await registrarFat(series[1], "no_conforme");
+  await registrarFat(series[0], "si", "94 %");
+  await registrarFat(series[1], "no", "85 %");
   const fila = (serie) => bloque.locator("tbody tr", { hasText: serie });
   await expect(fila(series[0])).toContainText("Conforme");
   await expect(fila(series[1])).toContainText("No conforme");
@@ -148,7 +168,7 @@ test("agregar un modelo ya diseñado, registrar 2 equipos con su FAT y pasar a L
   await expect(
     fila(series[1]).getByRole("button", { name: `Registrar FAT del equipo ${series[1]}` })
   ).toHaveText("Repetir prueba");
-  await registrarFat(series[1], "conforme");
+  await registrarFat(series[1], "si", "93 %");
   await expect(fila(series[1])).toContainText("2 pruebas");
   await expect(bloque).toContainText("2 con FAT conforme");
   await page.screenshot({ path: "test-results/equipos-a-fabricar.png" });

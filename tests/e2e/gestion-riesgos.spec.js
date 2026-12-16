@@ -37,6 +37,7 @@ test("plan, criterios y resultado de la gestión de riesgos, y luego se libera",
     proyecto_id: proyecto.id,
     producto_nombre: "Planta de prueba",
     modelo: `E2E-GR-${sufijo}`,
+    codigo_diseno: `SP-GR-${sufijo}`, // Fase 7b: se exige para liberar
     responsable_diseno_id: usuario.id,
   });
 

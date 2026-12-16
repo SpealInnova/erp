@@ -7,6 +7,7 @@ const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoR
 const cambiosDisenoRepositorio = require("../repositorios/cambiosDisenoRepositorio");
 const cambiosDiseno = require("./cambiosDiseno");
 const comercial = require("../dominio/comercialEntrega");
+const evaluacionFalla = require("../dominio/evaluacionFalla");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
@@ -111,11 +112,11 @@ async function llevarFallaAlExpediente(pool, reporte, usuarioId) {
   await cambiosDiseno.crearCambio(pool, expediente.id, comercial.cambioPorFalla(reporte), usuarioId);
 }
 
+// Desde la 7b la falla no se marca al crear ni al editar: se evalúa (evaluarFalla).
 async function crearReporte(pool, datos, usuarioId) {
   const proyectoId = await resolverReferencias(pool, datos);
   const tecnicoId = datos.tecnico_responsable_id || usuarioId;
   if (datos.tecnico_responsable_id) await exigirTecnico(pool, tecnicoId);
-  if (datos.afecta_diseno) await exigirFallaLlevable(pool, datos);
 
   const id = await insertarConCodigoUnico(
     "uq_reportes_servicio_numero",
@@ -144,11 +145,25 @@ async function crearReporte(pool, datos, usuarioId) {
   return conCambio(pool, reporte);
 }
 
-// El cambio propuesto que nació del reporte (Fase 4), o null.
+// El cambio propuesto que nació del reporte (Fase 4), o null, y la evaluación de la falla
+// (Fase 7b), o null si no se ha evaluado.
 async function conCambio(pool, reporte) {
+  const evaluador = reporte.evaluado_por
+    ? await usuariosRepositorio.buscarPorId(pool, reporte.evaluado_por)
+    : null;
   return {
     ...reporte,
     cambio_diseno: await cambiosDisenoRepositorio.buscarPorReporte(pool, reporte.id),
+    evaluacion: reporte.causa_falla
+      ? {
+          causa: reporte.causa_falla,
+          texto: evaluacionFalla.textoCausa(reporte.causa_falla),
+          analisis: reporte.analisis_falla,
+          evaluado_por: reporte.evaluado_por,
+          evaluado_por_nombre: evaluador ? evaluador.nombre : null,
+          evaluado_en: reporte.evaluado_en,
+        }
+      : null,
   };
 }
 
@@ -179,15 +194,6 @@ async function listarReportes(pool, { pagina, tamanoPagina, q, estado }) {
 // crea después (crearCambio abre su propia transacción).
 async function actualizarReporte(pool, id, datos, usuarioId, opciones = {}) {
   const anterior = await obtenerFila(pool, id);
-  // Ya llevada al expediente, la falla no se desmarca: el cambio se decide allá.
-  if (datos.afecta_diseno === false) {
-    const cambio = await cambiosDisenoRepositorio.buscarPorReporte(pool, id);
-    if (cambio) {
-      throw new ErrorEnlaceInconsistente(
-        `La falla de este reporte ya es el cambio N° ${cambio.numero} del expediente ${cambio.codigo_expediente}: decídelo allá.`
-      );
-    }
-  }
   if (
     datos.tecnico_responsable_id &&
     datos.tecnico_responsable_id !== anterior.tecnico_responsable_id
@@ -214,8 +220,9 @@ async function actualizarReporte(pool, id, datos, usuarioId, opciones = {}) {
     );
     cambios = { ...datos, proyecto_id: proyectoId };
   }
-  const quedaMarcado = datos.afecta_diseno ?? Boolean(anterior.afecta_diseno);
-  if (quedaMarcado && !(await cambiosDisenoRepositorio.buscarPorReporte(pool, id))) {
+  // Una falla que va a diseño y aún no llegó al expediente sigue pidiendo un equipo con
+  // expediente y hallazgos.
+  if (anterior.afecta_diseno && !(await cambiosDisenoRepositorio.buscarPorReporte(pool, id))) {
     await exigirFallaLlevable(pool, { ...anterior, ...cambios });
   }
 
@@ -232,6 +239,38 @@ async function actualizarReporte(pool, id, datos, usuarioId, opciones = {}) {
   });
   if (!opciones.enVersion) await llevarFallaAlExpediente(pool, actualizado, usuarioId);
 
+  return conCambio(pool, actualizado);
+}
+
+// Evaluación técnica de la falla (Fase 7b, dominio/evaluacionFalla.js): la hace quien tiene
+// evaluar_falla, sobre los hallazgos del reporte. Solo la causa "diseño" lleva la falla al
+// expediente; con el cambio ya creado, la causa no deja de ser "diseño" (409).
+async function evaluarFalla(pool, id, { causa_falla: causa, analisis_falla: analisis }, usuarioId) {
+  await exigirPermiso(pool, usuarioId, evaluacionFalla.PERMISO_EVALUAR);
+  const anterior = await obtenerFila(pool, id);
+  evaluacionFalla.exigirEvaluable(anterior);
+  const cambio = await cambiosDisenoRepositorio.buscarPorReporte(pool, id);
+  evaluacionFalla.exigirCausaCambiable(cambio, causa);
+  const afecta = evaluacionFalla.afectaDiseno(causa);
+  if (afecta && !cambio) await exigirFallaLlevable(pool, anterior);
+
+  await reportesServicioTecnicoRepositorio.actualizar(pool, id, {
+    causa_falla: causa,
+    analisis_falla: analisis,
+    afecta_diseno: afecta,
+    evaluado_por: usuarioId,
+    evaluado_en: new Date(),
+  });
+  const actualizado = await obtenerFila(pool, id);
+  await auditoria.registrar(pool, {
+    tabla: TABLA,
+    registroId: id,
+    accion: "actualizar",
+    usuarioId,
+    datosAnteriores: anterior,
+    datosNuevos: actualizado,
+  });
+  await llevarFallaAlExpediente(pool, actualizado, usuarioId);
   return conCambio(pool, actualizado);
 }
 
@@ -265,5 +304,6 @@ module.exports = {
   obtenerReporte,
   listarReportes,
   actualizarReporte,
+  evaluarFalla,
   eliminarReporte,
 };

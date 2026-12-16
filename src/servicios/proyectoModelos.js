@@ -3,6 +3,7 @@ const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const expedientesDisenoRepositorio = require("../repositorios/expedientesDisenoRepositorio");
 const equiposRepositorio = require("../repositorios/equiposRepositorio");
 const pruebasFatRepositorio = require("../repositorios/pruebasFatRepositorio");
+const pruebasFatCriteriosRepositorio = require("../repositorios/pruebasFatCriteriosRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
 const coherencia = require("./coherenciaProyecto");
@@ -10,6 +11,8 @@ const equiposServicio = require("./equipos");
 const proyectoActividades = require("./proyectoActividades");
 const { enTransaccion } = require("./transaccion");
 const modelos = require("../dominio/modelosProyecto");
+const fatCriterios = require("../dominio/fatCriterios");
+const { identificacionDiseno } = require("../dominio/trazabilidadDiseno");
 const { ErrorProyectoNoEncontrado } = require("../dominio/erroresProyectos");
 const { ErrorExpedienteNoEncontrado } = require("../dominio/erroresExpedientesDiseno");
 const { ErrorEquipoNoEncontrado } = require("../dominio/erroresEquipos");
@@ -197,9 +200,8 @@ async function registrarEquipo(pool, proyectoId, lineaId, datos, usuarioId) {
   return equipo;
 }
 
-// Registra una prueba FAT de un equipo fabricado. Repetir la prueba es otra FAT; cuenta la
-// última (dominio/modelosProyecto.js).
-async function registrarFat(pool, equipoId, datos, usuarioId) {
+// Un equipo fabricado (con expediente) para su prueba FAT.
+async function equipoFabricado(pool, equipoId) {
   const equipo = await equiposRepositorio.obtenerPorId(pool, equipoId);
   if (!equipo) throw new ErrorEquipoNoEncontrado();
   if (!equipo.expediente_id) {
@@ -207,15 +209,68 @@ async function registrarFat(pool, equipoId, datos, usuarioId) {
       `El equipo ${equipo.numero_serie} es histórico (sin expediente): la prueba FAT es de los equipos fabricados.`
     );
   }
+  return equipo;
+}
+
+// El protocolo FAT del equipo (Fase 7b): los requisitos y las validaciones del expediente de
+// su modelo, con su identificación (código · modelo · Rev. N).
+async function protocoloFat(pool, equipoId) {
+  const equipo = await equipoFabricado(pool, equipoId);
+  const expediente = await expedientesDisenoRepositorio.obtenerPorId(pool, equipo.expediente_id);
+  if (!expediente) throw new ErrorExpedienteNoEncontrado();
+  const criterios = fatCriterios.protocoloFat(
+    await pruebasFatCriteriosRepositorio.fuentesDelProtocolo(pool, expediente.id)
+  );
+  return {
+    equipo: { id: equipo.id, numero_serie: equipo.numero_serie, proyecto_id: equipo.proyecto_id },
+    expediente: {
+      id: expediente.id,
+      codigo_expediente: expediente.codigo_expediente,
+      identificacion: identificacionDiseno(expediente),
+    },
+    criterios,
+  };
+}
+
+// Las pruebas FAT de un equipo, de la más reciente a la más antigua, con sus criterios (las
+// anteriores a la 7b no tienen).
+async function listarFat(pool, equipoId) {
+  const equipo = await equipoFabricado(pool, equipoId);
+  const pruebas = await pruebasFatRepositorio.listarPorEquipos(pool, [equipo.id]);
+  const criterios = await pruebasFatCriteriosRepositorio.listarPorPruebas(
+    pool,
+    pruebas.map((p) => p.id)
+  );
+  return pruebas.map((p) => ({
+    ...p,
+    criterios: criterios.filter((c) => Number(c.prueba_fat_id) === Number(p.id)),
+  }));
+}
+
+// Registra una prueba FAT de un equipo fabricado. Repetir la prueba es otra FAT; cuenta la
+// última (dominio/modelosProyecto.js). Desde la 7b se registra criterio por criterio y el
+// resultado lo calcula el ERP (dominio/fatCriterios.js); la FAT y sus criterios se guardan
+// juntos o nada.
+async function registrarFat(pool, equipoId, { criterios: respuestas, ...datos }, usuarioId) {
+  const equipo = await equipoFabricado(pool, equipoId);
   const proyecto = await obtenerProyecto(pool, equipo.proyecto_id);
   coherencia.exigirProyectoActivo(proyecto);
   const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
   if (!responsable || !responsable.activo) throw new ErrorResponsableFatInvalido();
+  const { expediente, criterios: protocolo } = await protocoloFat(pool, equipo.id);
+  fatCriterios.exigirProtocolo(protocolo, expediente.codigo_expediente);
+  const filas = fatCriterios.armarCriterios(protocolo, respuestas);
+  const resultado = fatCriterios.resultadoFat(filas);
 
-  const id = await pruebasFatRepositorio.crear(pool, {
-    ...datos,
-    equipo_id: equipo.id,
-    created_by: usuarioId,
+  const id = await enTransaccion(pool, async (conexion) => {
+    const nuevo = await pruebasFatRepositorio.crear(conexion, {
+      ...datos,
+      resultado,
+      equipo_id: equipo.id,
+      created_by: usuarioId,
+    });
+    await pruebasFatCriteriosRepositorio.crearMuchos(conexion, nuevo, filas, usuarioId);
+    return nuevo;
   });
   const fat = await pruebasFatRepositorio.obtenerPorId(pool, id);
   await auditoria.registrar(pool, {
@@ -224,10 +279,10 @@ async function registrarFat(pool, equipoId, datos, usuarioId) {
     accion: "crear",
     usuarioId,
     datosAnteriores: null,
-    datosNuevos: fat,
+    datosNuevos: { ...fat, criterios: filas },
   });
   await sincronizar(pool, equipo.proyecto_id, usuarioId);
-  return fat;
+  return { ...fat, criterios: filas };
 }
 
 module.exports = {
@@ -237,4 +292,6 @@ module.exports = {
   quitarModelo,
   registrarEquipo,
   registrarFat,
+  protocoloFat,
+  listarFat,
 };

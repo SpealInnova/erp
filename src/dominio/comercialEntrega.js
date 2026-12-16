@@ -130,7 +130,11 @@ function cambioPorFalla(reporte) {
   return {
     fecha: reporte.fecha_servicio || hoyEnColombia(),
     descripcion: reporte.hallazgos,
-    motivo: `Falla en campo ${reporte.numero_reporte}${motivo ? `: ${motivo}` : ""}`,
+    motivo: `Falla en campo ${reporte.numero_reporte}${motivo ? `: ${motivo}` : ""}${
+      textoSerial(reporte.analisis_falla)
+        ? `. Análisis técnico: ${textoSerial(reporte.analisis_falla)}`
+        : ""
+    }`,
     estado: "pendiente",
     reporte_servicio_id: reporte.id,
   };

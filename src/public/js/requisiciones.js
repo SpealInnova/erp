@@ -1,7 +1,7 @@
 /* global
    alerta, api, boton, botonCancelar, celda, confirmarCreacion, construirCampo, contenido,
-   encabezado, estadoPill, marcaProyectoInactivo, marcarMenu, montarListado, mostrarCargando,
-   mostrarErroresValidacion, obtenerProyectos, renderSeccionEvidencias */
+   encabezado, estadoPill, identificacionDiseno, marcaProyectoInactivo, marcarMenu, montarListado,
+   mostrarCargando, mostrarErroresValidacion, obtenerProyectos, renderSeccionEvidencias */
 /* Las líneas usan el selector del inventario (selectorInventario.js) y la entrega,
    la ventana de almacenCompras.js (Fase 2b). */
 /* exported vistaRequisicionForm, vistaRequisiciones */
@@ -111,6 +111,7 @@ function lineaDesdeBom(lineaBom, cantidad, maximo) {
     descripcion: lineaBom.descripcion,
     unidad: lineaBom.unidad,
     bom_expediente: lineaBom.codigo_expediente,
+    bom_identificacion: identificacionDiseno(lineaBom), // Fase 7b: código · modelo · Rev. N
     cantidad: String(cantidad),
     maximo,
   };
@@ -131,7 +132,7 @@ function filaLineaBom(item, { alQuitar }) {
   detalle.style.margin = "4px 0 0";
   detalle.textContent = `${item.bom_expediente || "BOM"} · hasta ${numero(item.maximo)} ${item.unidad}${
     item.codigo ? "" : " · material nuevo, sin código"
-  }`;
+  }${item.bom_identificacion ? ` (${item.bom_identificacion})` : ""}`;
   tdItem.append(titulo, detalle);
   const tdCantidad = document.createElement("td");
   const cantidad = document.createElement("input");
@@ -267,10 +268,15 @@ function filaLineaRequisicionLectura(item) {
     td.textContent = valor ?? "";
     let origen = "";
     if (item.bom_item_id) {
-      // Fase 3b: la versión del diseño con la que se pidió; "anterior" si ya subió.
+      // Fase 3b: la versión del diseño con la que se pidió; "anterior" si ya subió. Fase 7b: el
+      // diseño se identifica con código · modelo · Rev. N.
       const anterior = item.version_diseno && item.version_diseno < item.version_vigente;
-      const version = item.version_diseno ? `, v${item.version_diseno}${anterior ? " (anterior)" : ""}` : "";
-      origen = `De la BOM (${item.bom_expediente || "expediente"}${version})`;
+      const diseno = identificacionDiseno({
+        codigo_diseno: item.bom_codigo_diseno,
+        modelo: item.bom_modelo,
+        version_diseno: item.version_diseno,
+      });
+      origen = `De la BOM (${[item.bom_expediente || "expediente", diseno].filter(Boolean).join(" · ")}${anterior ? ", versión anterior" : ""})`;
     }
     else if (item.motivo_fuera_bom) origen = `Fuera de la BOM: ${item.motivo_fuera_bom}`;
     if (indice === 1 && origen) {
@@ -567,7 +573,7 @@ async function vistaRequisicionForm(id) {
     libres.forEach((l) => {
       const opcion = document.createElement("option");
       opcion.value = String(l.id);
-      opcion.textContent = `${l.codigo || "Nuevo"} · ${l.descripcion} · faltan ${numero(maximoDe(l))} ${l.unidad} · ${l.codigo_expediente}`;
+      opcion.textContent = `${l.codigo || "Nuevo"} · ${l.descripcion} · faltan ${numero(maximoDe(l))} ${l.unidad} · ${l.codigo_expediente} (${identificacionDiseno(l)})`;
       select.append(opcion);
     });
     const agregarUna = boton("Agregar de la BOM", () => {
@@ -597,6 +603,7 @@ async function vistaRequisicionForm(id) {
       if (l) {
         i.maximo = maximoDe(l);
         i.bom_expediente = l.codigo_expediente;
+        i.bom_identificacion = identificacionDiseno(l);
       }
     });
   }

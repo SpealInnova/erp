@@ -32,7 +32,29 @@ class ErrorResponsableFatInvalido extends Error {
   }
 }
 
+// FAT por criterios (Fase 7b): faltan respuestas, sobran o no son válidas (400). `problemas`
+// dice cuáles.
+class ErrorFatCriterios extends Error {
+  constructor(problemas) {
+    super(
+      `La prueba FAT no está completa: ${problemas.slice(0, 5).join(". ")}${problemas.length > 5 ? ` (y ${problemas.length - 5} más)` : ""}.`
+    );
+    this.problemas = problemas;
+  }
+}
+
+// El expediente del modelo no tiene requisitos ni validaciones con qué armar el protocolo: 409.
+class ErrorFatSinCriterios extends Error {
+  constructor(codigoExpediente) {
+    super(
+      `El expediente ${codigoExpediente} no tiene requisitos de entrada ni validaciones: sin criterios no hay protocolo FAT.`
+    );
+  }
+}
+
 module.exports = {
+  ErrorFatCriterios,
+  ErrorFatSinCriterios,
   ErrorLineaModeloNoEncontrada,
   ErrorModeloNoCabe,
   ErrorModeloRepetido,

@@ -9,6 +9,7 @@ const ACCIONES = {
   aprobar_diseno: "Liberar expedientes y aprobar cambios de diseño",
   aprobar_modulo_logico: "Aprobar la configuración del módulo lógico",
   aprobar_actividad_critica: "Aprobar actividades críticas y marcar cuáles lo son",
+  evaluar_falla: "Evaluar técnicamente las fallas de los reportes de servicio",
   cancelar_proyecto: "Cancelar o eliminar proyectos",
   versionar_proyecto: "Crear versiones de proyectos",
   versionar_cotizacion: "Crear versiones de cotizaciones",

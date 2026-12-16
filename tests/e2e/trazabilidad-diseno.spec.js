@@ -125,7 +125,7 @@ test("liberar con restricciones, confirmar recibido y aprobar un cambio que sube
   // En el proyecto: la versión vigente, las restricciones y el equipo de la versión anterior.
   await page.goto(`/inicio#/proyectos/${proyecto.id}?pestana=datos`);
   const bloque = page.locator(".modelo-proyecto", { hasText: modelo });
-  await expect(bloque).toContainText("· v2");
+  await expect(bloque).toContainText("Rev. 2"); // Fase 7b: código · modelo · Rev. N
   await expect(bloque).toContainText(
     "Restricciones de la liberación: Solo con aire comprimido seco"
   );

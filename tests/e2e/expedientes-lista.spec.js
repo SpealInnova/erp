@@ -53,7 +53,11 @@ async function preparar(page, etiqueta) {
     await enviar(
       "put",
       base,
-      { responsable_planificacion_id: usuario.id, fecha_inicio_documentacion: "2026-11-01" },
+      {
+        responsable_planificacion_id: usuario.id,
+        fecha_inicio_documentacion: "2026-11-01",
+        codigo_diseno: `SP-${expediente.modelo}`, // Fase 7b: se exige para liberar
+      },
       200
     );
     await enviar("put", `${base}/modulo-logico`, { aplica: "no" }, 200);
@@ -172,9 +176,10 @@ test("fila y panel: qué falta, qué cambia al completarlo y a quién; dónde se
 
   await page.goto("/inicio#/expedientes-diseno");
   const suFila = fila(vacio.codigo_expediente);
-  // 10 del control de diseño, 2 de la planificación y el módulo lógico (Fase 6d)
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 13 datos");
-  await expect(suFila.locator(".pcard-flujo")).toContainText("2 de 12");
+  // 10 del control de diseño, 2 de la planificación, el módulo lógico (Fase 6d) y el código del
+  // diseño (Fase 7b, en "Datos del modelo")
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 14 datos");
+  await expect(suFila.locator(".pcard-flujo")).toContainText("1 de 12");
   await expect(suFila.locator(".pcard-equipo")).toContainText("0 equipos");
   await expect(suFila.locator(".pcard-equipo")).toContainText("en 1 proyecto");
   const filaLista = fila(listo.codigo_expediente);
@@ -203,8 +208,9 @@ test("fila y panel: qué falta, qué cambia al completarlo y a quién; dónde se
   const requisitos = faltan.getByRole("row", { name: /^Registrar los requisitos de entrada/ });
   await expect(requisitos).toContainText("Cada requisito aparece en la lista de Verificaciones");
   await expect(requisitos).toContainText(`Responsable de diseño (${usuario.nombre})`);
-  // El modelo se pide al crear: "Datos del modelo" ya está, sin serial en el expediente.
-  await expect(faltan).not.toContainText("Datos del modelo");
+  // El modelo se pide al crear; de "Datos del modelo" solo falta el código del diseño (Fase 7b),
+  // y el serial ya no está en el expediente.
+  await expect(faltan).toContainText("Código del diseño");
   await expect(panel.locator("#numero_serie")).toHaveCount(0);
   await expect(panel).toContainText("Usado en 1 proyecto");
   await expect(panel).toContainText("Equipos fabricados: 0");
@@ -235,7 +241,7 @@ test("con faltantes no se aprueba; completo se libera y sigue aceptando cambios 
   await desplegar(codigo).click();
   await liberar("aprobado");
   await expect(panel.locator(".alerta.error")).toContainText("No se puede aprobar el expediente");
-  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 13 datos");
+  await expect(suFila.locator(".pcard-estado")).toContainText("Faltan 14 datos");
 
   await completarPorApi(expediente);
   await page.reload();

@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const { esquemaListado } = require("./listados");
+const { CLAVES_CAUSAS } = require("../dominio/evaluacionFalla");
 
 const TIPOS_SERVICIO = [
   "instalacion",
@@ -22,8 +23,7 @@ const crearReporteSchema = z.object({
   motivo: z.string().optional(),
   hallazgos: z.string().optional(),
   recomendaciones: z.string().optional(),
-  // la falla afecta el diseño del modelo: crea un cambio propuesto en su expediente (Fase 4)
-  afecta_diseno: z.boolean().optional(),
+  // Desde la 7b "afecta el diseño" no se envía: sale de la evaluación de la falla.
   fecha_servicio: z.string().optional(),
   hora_inicio: z.string().optional(),
   hora_fin: z.string().optional(),
@@ -33,4 +33,15 @@ const actualizarReporteSchema = crearReporteSchema.partial();
 
 const listarReportesQuerySchema = esquemaListado();
 
-module.exports = { crearReporteSchema, actualizarReporteSchema, listarReportesQuerySchema };
+// Evaluación técnica de la falla (Fase 7b): causa y análisis.
+const evaluarFallaSchema = z.object({
+  causa_falla: z.enum(CLAVES_CAUSAS),
+  analisis_falla: z.string().trim().min(1, "Escribe el análisis técnico").max(5000),
+});
+
+module.exports = {
+  crearReporteSchema,
+  actualizarReporteSchema,
+  listarReportesQuerySchema,
+  evaluarFallaSchema,
+};

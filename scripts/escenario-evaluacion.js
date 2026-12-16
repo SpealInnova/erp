@@ -118,6 +118,7 @@ async function recorrer(api, s, evidencia) {
         proyecto_id: proyecto.id,
         producto_nombre: PRODUCTO,
         modelo: MODELO,
+        codigo_diseno: `SP-PSA-${s}`, // Fase 7b: código · modelo · Rev. N
         capacidad_nominal: "30 Nm3/h",
         tecnologia: "SP",
         responsable_diseno_id: yo,
@@ -247,20 +248,22 @@ async function recorrer(api, s, evidencia) {
       "Expediente: verificaciones"
     );
   }
-  await api.post(
-    `${exp}/validaciones`,
-    {
-      aspecto_validado: "Operación continua 24 h",
-      metodo: "Prueba FAT",
-      condicion_prueba: "Carga nominal",
-      criterio_aceptacion: "Sin fallas críticas en 24 h", // Fase 6d
-      resultado: "Conforme",
-      evidencia: "Protocolo FAT",
-      responsable_id: yo,
-      fecha: hoy(),
-    },
-    "Expediente: validación"
-  );
+  const validacion = (
+    await api.post(
+      `${exp}/validaciones`,
+      {
+        aspecto_validado: "Operación continua 24 h",
+        metodo: "Prueba FAT",
+        condicion_prueba: "Carga nominal",
+        criterio_aceptacion: "Sin fallas críticas en 24 h", // Fase 6d
+        resultado: "Conforme",
+        evidencia: "Protocolo FAT",
+        responsable_id: yo,
+        fecha: hoy(),
+      },
+      "Expediente: validación"
+    )
+  ).principal;
   // Área y método de la lista (Fase 3b); quien recibe lo confirma.
   const transferencia = (
     await api.post(
@@ -285,6 +288,15 @@ async function recorrer(api, s, evidencia) {
   const sinRestricciones = await api.intentar("PATCH", `${exp}/estado`, {
     estado: "aprobado_con_restricciones",
   });
+  // Fase 7b: con un incumplimiento crítico (aquí, la validación no conforme) no se libera, ni
+  // con restricciones. La validación se cambia y se devuelve sin contarlo como pasos: no es
+  // trabajo del usuario.
+  await api.intentar("PUT", `${exp}/validaciones/${validacion.id}`, { resultado: "no_conforme" });
+  const conIncumplimiento = await api.intentar("PATCH", `${exp}/estado`, {
+    estado: "aprobado_con_restricciones",
+    restricciones_liberacion: "Solo para pruebas internas",
+  });
+  await api.intentar("PUT", `${exp}/validaciones/${validacion.id}`, { resultado: "Conforme" });
   await api.patch(`${exp}/estado`, { estado: "aprobado" }, "Expediente: liberar");
   // Un cambio aprobado antes de comprar sube el diseño a la versión 2 (Fase 3b): lo que se
   // pide y se fabrica después queda con la v2, sin nada en la versión anterior. Aprobarlo
@@ -469,6 +481,13 @@ async function recorrer(api, s, evidencia) {
     ...sinRestricciones,
     ok: sinRestricciones.estado === 400,
   });
+  prevenidas.push({
+    que: "Liberar con restricciones con una validación no conforme",
+    antes: "Calidad 4.7",
+    esperado: 409,
+    ...conIncumplimiento,
+    ok: conIncumplimiento.estado === 409,
+  });
   // Fase 6d: las filas del FO-ID-001 solo se cargan en una sección vacía.
   await intento(
     "Cargar las filas del FO-ID-001 en una sección que ya tiene registros",
@@ -647,16 +666,34 @@ async function recorrer(api, s, evidencia) {
     409,
     "PATCH"
   );
-  await api.post(
+  // Fase 7b: la FAT se registra criterio por criterio con el protocolo del expediente y el
+  // resultado lo calcula el ERP; elegirlo a mano ya no se puede.
+  await intento(
+    "Prueba FAT con el resultado elegido a mano, sin criterios",
+    "Calidad 6.3",
     `/equipos/${equipoPlanta.id}/fat`,
-    {
-      fecha: hoy(),
-      resultado: "conforme",
-      responsable_id: yo,
-      observaciones: "Operación continua 24 h a carga nominal: pureza 93 %",
-    },
-    "Prueba FAT"
+    { fecha: hoy(), resultado: "conforme", responsable_id: yo },
+    400
   );
+  const protocolo = (await api.get(`/equipos/${equipoPlanta.id}/fat/protocolo`)).datos.criterios;
+  const fat = (
+    await api.post(
+      `/equipos/${equipoPlanta.id}/fat`,
+      {
+        fecha: hoy(),
+        responsable_id: yo,
+        observaciones: "Operación continua 24 h a carga nominal: pureza 93 %",
+        criterios: protocolo.map((c) => ({
+          origen: c.origen,
+          origen_id: c.origen_id,
+          valor_medido: c.valor_esperado || "Sin fallas en 24 h",
+          cumple: "si",
+        })),
+      },
+      "Prueba FAT"
+    )
+  ).principal;
+  codigos.fat = { criterios: protocolo.length, resultado: fat.resultado };
   await fase("logistica");
 
   // 5. Segundo equipo (sin expediente, D6.b) y acta de entrega con los equipos del registro
@@ -749,15 +786,32 @@ async function recorrer(api, s, evidencia) {
         motivo: "Baja pureza de oxígeno",
         hallazgos: "La válvula solenoide V-3 no conmuta; pureza medida 88 %",
         recomendaciones: "Cambiar la válvula y revisar el diseño del manifold",
-        // Fase 4: la falla llega al expediente del modelo como cambio propuesto.
-        afecta_diseno: true,
         fecha_servicio: hoy(),
       },
       "Reporte de servicio"
     )
   ).principal;
   codigos.reporte = reporte.numero_reporte;
-  codigos.cambioFalla = reporte.cambio_diseno;
+  // Fase 7b: la falla se evalúa (causa y análisis); con causa "diseño" llega al expediente del
+  // modelo como cambio propuesto (Fase 4).
+  const evaluado = (
+    await api.post(
+      `/reportes-servicio-tecnico/${reporte.id}/evaluacion`,
+      {
+        causa_falla: "diseno",
+        analisis_falla: "El manifold no deja espacio para el retorno de la válvula V-3",
+      },
+      "Evaluación de la falla"
+    )
+  ).principal;
+  codigos.cambioFalla = evaluado.cambio_diseno;
+  await intento(
+    "Cambiar a fabricación la causa de una falla que ya es un cambio de diseño",
+    "Calidad 6.5",
+    `/reportes-servicio-tecnico/${reporte.id}/evaluacion`,
+    { causa_falla: "fabricacion", analisis_falla: "Error de ensamble" },
+    409
+  );
   const cabeceraCierre = {
     proyecto_id: proyecto.id,
     cliente_id: cliente.id,
@@ -1015,6 +1069,9 @@ async function principal() {
   );
   console.log(`Actividades críticas del proyecto (Fase 7a): ${c.actividadesCriticas}`);
   console.log(
+    `FAT por criterios (Fase 7b): ${c.fat.criterios} criterios del protocolo, resultado ${c.fat.resultado}`
+  );
+  console.log(
     `Consumido de almacén del proyecto (${c.almacen.items.join(", ")}): ${pesos(c.almacen.consumido)}`
   );
   const costo = c.costo;
@@ -1047,7 +1104,7 @@ async function principal() {
     `Falla en campo del reporte ${c.reporte}: ${falla ? `${falla.codigo_expediente}, cambio N° ${falla.numero} (${falla.estado}) ✓` : "no llegó al expediente ✗"}`
   );
   console.log(
-    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6 y la 7a (el ERP las rechaza):"
+    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a y la 7b (el ERP las rechaza):"
   );
   c.prevenidas.forEach((p) =>
     console.log(

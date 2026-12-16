@@ -34,7 +34,7 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   falten, qué hace el ERP al completarlos y a quién afecta). La usan el bloqueo, la lista, la ficha
   y el Resumen de Diseño; la API la devuelve en `pasos` y `faltantes`. Con faltantes solo se
   bloquea `aprobado` (409, `ErrorExpedienteIncompleto`); `aprobado_con_restricciones` y `rechazado`
-  siguen permitidos. Un
+  siguen permitidos. Con un incumplimiento crítico (Fase 7b) tampoco se aprueba con restricciones. Un
   expediente liberado acepta cambios de diseño (crear, editar y decidir, no eliminar); lo demás es de
   solo lectura. El modelo ya guardado no se vacía; el serial ya no vive en el expediente (Fase 3a).
 - Expediente por modelo (Fase 3a, decisiones del 2026-12-09): `src/dominio/modelosProyecto.js` es
@@ -51,7 +51,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     /proyectos/:id/modelos/:lineaId/equipos`), solo con el expediente liberado y hasta la cantidad,
     con la línea bloqueada (`FOR UPDATE`). Un modelo con equipos fabricados no se elimina.
   - FAT por equipo (`pruebas_fat`, `POST /equipos/:id/fat`, evidencias con la tabla
-    `pruebas_fat`): repetir la prueba es otra FAT y cuenta la última.
+    `pruebas_fat`): repetir la prueba es otra FAT y cuenta la última. Desde la 7b se registra por
+    criterios y el resultado lo calcula el ERP (ver "Diseño, FAT y fallas en campo").
   - Fases: Diseño → Compras exige al menos un modelo y todos sus expedientes liberados
     (`expediente_liberado`); Producción → Calidad/FAT, todos los equipos registrados (`equipo`);
     Calidad/FAT → Logística, la última FAT de cada equipo conforme (`fat_conforme`). Cambiar
@@ -89,10 +90,11 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     `no_serializado` con su descripción. Serial desconocido, equipo de otro proyecto o equipo
     repetido: 409. Un ítem sin equipo y con `no_serializado` NULL es anterior y queda por revisar.
   - Acta de cierre: `acta_entrega_id` obligatorio al crear (400).
-  - Falla en campo: `reportes_servicio_tecnico.afecta_diseno` (NULL = sin decidir). Con `true` se
-    valida antes de guardar (equipo con expediente y hallazgos: 400; expediente rechazado: 409) y
-    se crea un cambio de diseño pendiente en el expediente (`cambios_diseno.reporte_servicio_id`),
-    uno por reporte. Con el cambio creado no se desmarca (400): se decide en el expediente.
+  - Falla en campo: `reportes_servicio_tecnico.afecta_diseno` (NULL = sin decidir). Desde la 7b
+    no se envía: lo calcula la evaluación técnica (causa "diseño"). Con `true` se valida (equipo
+    con expediente y hallazgos: 400; expediente rechazado: 409) y se crea un cambio de diseño
+    pendiente en el expediente (`cambios_diseno.reporte_servicio_id`), uno por reporte; después
+    se decide en el expediente.
 - Personas y datos (Fase 5, decisiones del 2026-12-10): `src/dominio/personasProyecto.js` es la
   única fuente de las reglas.
   - La etapa a la que entra un proyecto (al crearlo, al pasarlo de fase o al devolverlo) tiene quién
@@ -226,6 +228,37 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     requisiciones cerradas) y lo contractual (acta de cierre). 409 `ErrorFaseSinDocumento` con
     `faltantes`; `GET /proyectos/:id/fase` los devuelve desde Seguimiento. Los proyectos cerrados
     antes no se tocan: el auditor los muestra en D18.
+- Diseño, FAT y fallas en campo (Fase 7b, decisiones del 2026-12-16, retroalimentación de
+  Calidad):
+  - Incumplimientos críticos (`incumplimientosCriticos` en `liberacionExpediente.js`): un riesgo
+    con `aceptable = 'no'`, una validación no conforme, el módulo lógico `no_conforme` o una
+    prueba de función con "no", y `resultado_preliberacion = 'no_aprobada'`. Con uno, ni
+    `aprobado` ni `aprobado_con_restricciones` (409, `ErrorIncumplimientoCritico`, con
+    `incumplimientos`); `rechazado` sí. La API los devuelve en `incumplimientos_criticos`.
+  - Código del diseño (`expedientes_diseno.codigo_diseno`, VARCHAR(40), índice único; se compara
+    sin mayúsculas, tildes ni espacios de más con `claveCodigoDiseno`): dato de "Datos del modelo",
+    se exige para aprobar; repetido 409 (`ErrorCodigoDisenoRepetido`). Un expediente liberado sin
+    código lo recibe una vez (PUT con solo ese dato). Eliminar el expediente libera el código.
+    `identificacionDiseno` ("código · modelo · Rev. N", `trazabilidadDiseno.js`) lo muestran la
+    lista, los equipos, la BOM y las requisiciones. `codigoUnico.indiceDuplicado` compara el
+    nombre exacto del índice (`uq_expedientes_codigo` es prefijo de `uq_expedientes_codigo_diseno`).
+  - FAT por criterios (`src/dominio/fatCriterios.js`, tabla `pruebas_fat_criterios`): el protocolo
+    son los requisitos de entrada y las validaciones del expediente del modelo (`GET
+    /equipos/:id/fat/protocolo`). `POST /equipos/:id/fat` pide `criterios` (cada fila del protocolo
+    una vez: valor medido y `cumple` si/no/no_aplica; "si" y "no" piden el valor, "no_aplica"
+    observaciones; 400 `ErrorFatCriterios` con `problemas`). El resultado lo calcula el ERP
+    (`no_conforme` si alguno es "no"; `conforme` si ninguno y al menos uno "si"); el `resultado`
+    enviado se ignora. Sin requisitos ni validaciones, 409 (`ErrorFatSinCriterios`). La FAT y sus
+    criterios van en una transacción. `GET /equipos/:id/fat` las lista con sus criterios.
+  - Falla evaluada (`src/dominio/evaluacionFalla.js`): `POST /reportes-servicio-tecnico/:id/
+    evaluacion` (`causa_falla` de 7 causas y `analisis_falla`), permiso `evaluar_falla` (Jefe de
+    Soporte Tecnico y mantenimiento y Jefe de I+D+i; admin y Gerente General). Pide hallazgos
+    (400). Guarda `evaluado_por`/`evaluado_en` y `afecta_diseno` = causa "diseño"; solo esa causa
+    crea el cambio (con el análisis en el motivo). Se corrige hasta que exista el cambio; con él,
+    quitar la causa "diseño" da 409 (`ErrorFallaYaEnDiseno`). `GET` del reporte trae
+    `evaluacion` y `catalogos.causas_falla`.
+  - Lo anterior no se toca: el auditor muestra D19 (liberados sin código o con incumplimiento
+    crítico) y D20 (fallas llevadas a diseño sin evaluación).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -430,7 +463,9 @@ una copia de producción; nunca directo a `main`.
 - "Equipos a fabricar" (`equiposAFabricar.js`, IIFE `window.seccionEquiposAFabricar`, carga después
   de `almacenCompras.js`): sección de la pestaña "Datos y versiones" de la ficha del proyecto
   (`data-destino="modelos"`), con los diálogos Agregar modelo, Cambiar cantidad, Registrar equipo,
-  Registrar FAT y Evidencias de la FAT. "Diseñar un modelo nuevo" abre
+  Registrar FAT y Evidencias de la FAT. Desde la 7b, Registrar FAT pinta el protocolo (una fila
+  por criterio: valor medido, ¿cumple? y observaciones) y anticipa el resultado
+  (`[data-resultado-fat]`); Evidencias muestra además los criterios de la última FAT. "Diseñar un modelo nuevo" abre
   `#/expedientes-diseno/nuevo?proyecto=ID`.
 - Cotizaciones del proyecto (Fase 4, `cotizacionesProyecto.js`, carga después de
   `equiposAFabricar.js`):
@@ -441,6 +476,13 @@ una copia de producción; nunca directo a `main`.
   - `window.bloqueProyectoCotizacion`: bloque "Proyecto" de la cotización. Una aceptada sin
     proyecto ofrece "Crear proyecto" (`#/proyectos/nuevo?cotizacion=ID`: cliente, nombre y
     presupuesto salen de ella) o "Ligar a un proyecto del cliente".
+- Fase 7b en el front: `identificacionDiseno(x, prefijo)` (en `expedientes.js`, global) arma
+  "código · modelo · Rev. N" para la lista de expedientes, "Equipos a fabricar", la ficha del
+  equipo y las líneas de la BOM en requisiciones (`bom_codigo_diseno`, `bom_modelo`). La lista
+  marca "Incumplimiento crítico" y la ficha los muestra en Liberación. El reporte de servicio ya
+  no tiene la casilla "afecta el diseño": con el reporte guardado se pinta "Evaluación de la
+  falla" (`bloqueEvaluacionFalla` en `soporte.js`, `[data-destino="evaluacion_falla"]`), con el
+  formulario solo con `puede("evaluar_falla")` y sin cambio creado.
 - Actividades críticas (Fase 7a, `actividadesCriticas.js`, IIFE `window.actividadesCriticas`, carga
   antes de `gantt.js`): `guardar`/`guardarEnRuta` (PUT que pide la causa del retraso y reintenta;
   lo usan el Gantt, "Ir a…", Mis tareas y el panel de la lista de proyectos), `botonesDecision`

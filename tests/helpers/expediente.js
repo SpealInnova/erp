@@ -132,12 +132,15 @@ async function completarPlanificacionYModulo(pool, expedienteId, usuarioId) {
   );
 }
 
-// Deja un expediente pendiente sin registros listo para aprobar. Desde la Fase 3a solo
-// exige el modelo (único: se crea uno de prueba si no lo tiene).
+// Deja un expediente pendiente sin registros listo para aprobar. Desde la Fase 3a exige el
+// modelo y desde la 7b el código del diseño (únicos: se crean de prueba si no los tiene).
 async function completarExpediente(pool, expedienteId, usuarioId) {
+  const s = sufijoUnico();
   await pool.query(
-    `UPDATE expedientes_diseno SET modelo = COALESCE(NULLIF(modelo, ''), ?) WHERE id = ?`,
-    [`M-${sufijoUnico()}`, expedienteId]
+    `UPDATE expedientes_diseno SET modelo = COALESCE(NULLIF(modelo, ''), ?),
+            codigo_diseno = COALESCE(NULLIF(codigo_diseno, ''), ?)
+      WHERE id = ?`,
+    [`M-${s}`, `D-${s}`, expedienteId]
   );
   await completarPlanificacionYModulo(pool, expedienteId, usuarioId);
   let requisitoId = null;

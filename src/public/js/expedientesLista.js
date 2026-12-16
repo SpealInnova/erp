@@ -1,5 +1,5 @@
-/* global alerta, api, bloqueEstadoExpediente, boton, formularioExpediente, obtenerUsuarios, pill,
-          puede */
+/* global alerta, api, bloqueEstadoExpediente, boton, formularioExpediente, identificacionDiseno,
+          obtenerUsuarios, pill, puede */
 /* ------------------------------------------------------------------
    Expedientes de diseño: una fila compacta por expediente, que se expande
    (filasExpandibles.js).
@@ -31,6 +31,10 @@
     if (e.estado_liberacion === "aprobado") {
       return { clave: "a_tiempo", texto: "Liberado", tipo: "good" };
     }
+    // Fase 7b: con un incumplimiento crítico no se libera, ni con restricciones.
+    if ((e.incumplimientos_criticos || []).length) {
+      return { clave: "en_riesgo", texto: "Incumplimiento crítico", tipo: "crit" };
+    }
     if (n) {
       return {
         clave: "en_riesgo",
@@ -56,7 +60,12 @@
     const datos = celda(
       "pcard-datos",
       crear("div", "pcard-cod", e.codigo_expediente),
-      crear("h3", "pcard-nom", [e.producto_nombre, e.modelo].filter(Boolean).join(" · ")),
+      // Fase 7b: código · modelo · Rev. N
+      crear(
+        "h3",
+        "pcard-nom",
+        [e.producto_nombre, identificacionDiseno(e)].filter(Boolean).join(" · ")
+      ),
       crear("div", "pcard-cli", proyecto)
     );
     datos.title = [e.producto_nombre, e.proyecto_nombre, e.cliente_nombre]

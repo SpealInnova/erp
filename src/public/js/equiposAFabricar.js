@@ -1,5 +1,5 @@
-/* global alerta, api, boton, construirCampo, contenidoEvidencias, obtenerUsuarios, pill,
-   textoEstadoExpediente, tipoPillExpediente */
+/* global alerta, api, boton, construirCampo, contenidoEvidencias, identificacionDiseno,
+   obtenerUsuarios, pill, textoEstadoExpediente, tipoPillExpediente */
 /* ------------------------------------------------------------------
    "Equipos a fabricar" de la ficha del proyecto (Fase 3a, decisiones del
    2026-12-09).
@@ -260,34 +260,129 @@
     form.elements.eq_serial.focus();
   }
 
-  // Registrar la prueba FAT de un equipo (o repetirla).
+  // Fase 7b: textos de "¿cumple?" (src/dominio/fatCriterios.js).
+  const TEXTO_CUMPLE = { si: "Cumple", no: "No cumple", no_aplica: "No aplica" };
+  const ORIGEN_CRITERIO = { requisito: "Requisito de entrada", validacion: "Validación" };
+
+  // Lo que el ERP calculará con las respuestas (la regla es del servidor; esto solo la anticipa).
+  function resultadoPrevisto(respuestas) {
+    const faltan = respuestas.filter((r) => !r.cumple).length;
+    if (faltan)
+      return { texto: `Falta responder ${plural(faltan, "criterio", "criterios")}`, tipo: "mute" };
+    if (respuestas.some((r) => r.cumple === "no")) return { texto: "No conforme", tipo: "crit" };
+    if (respuestas.some((r) => r.cumple === "si")) return { texto: "Conforme", tipo: "good" };
+    return { texto: "Al menos un criterio debe cumplirse", tipo: "warn" };
+  }
+
+  // Tabla del protocolo: una fila por criterio con valor medido, ¿cumple? y observaciones
+  // (inputs fc_medido_<i>, fc_cumple_<i> y fc_obs_<i>).
+  function tablaProtocolo(criterios) {
+    const envoltura = crear("div", "tabla-desplazable");
+    const tabla = crear("table", "tabla-kardex");
+    const cabecera = crear("tr");
+    ["Criterio", "Valor medido", "¿Cumple?", "Observaciones"].forEach((texto) => {
+      const th = crear("th", "", texto);
+      th.scope = "col";
+      cabecera.append(th);
+    });
+    const cuerpo = crear("tbody");
+    criterios.forEach((c, i) => {
+      const celdaCriterio = crear("td");
+      celdaCriterio.append(crear("b", "", c.criterio));
+      const detalle = [
+        ORIGEN_CRITERIO[c.origen],
+        c.valor_esperado ? `esperado: ${c.valor_esperado}` : "",
+        c.criterio_aceptacion ? `acepta: ${c.criterio_aceptacion}` : "",
+      ].filter(Boolean);
+      celdaCriterio.append(crear("div", "muted", detalle.join(" · ")));
+      const medido = crear("input");
+      medido.name = `fc_medido_${i}`;
+      medido.maxLength = 255;
+      medido.setAttribute("aria-label", `Valor medido: ${c.criterio}`);
+      const cumple = crear("select");
+      cumple.name = `fc_cumple_${i}`;
+      cumple.setAttribute("aria-label", `¿Cumple? ${c.criterio}`);
+      [["", "Elige…"], ...Object.entries(TEXTO_CUMPLE)].forEach(([valor, texto]) => {
+        const opcion = crear("option", "", texto);
+        opcion.value = valor;
+        cumple.append(opcion);
+      });
+      const observaciones = crear("input");
+      observaciones.name = `fc_obs_${i}`;
+      observaciones.maxLength = 500;
+      observaciones.setAttribute("aria-label", `Observaciones: ${c.criterio}`);
+      const fila = crear("tr");
+      [celdaCriterio, medido, cumple, observaciones].forEach((el, j) => {
+        if (j === 0) return fila.append(el);
+        const td = crear("td");
+        td.append(el);
+        fila.append(td);
+      });
+      cuerpo.append(fila);
+    });
+    const thead = crear("thead");
+    thead.append(cabecera);
+    tabla.append(thead, cuerpo);
+    envoltura.append(tabla);
+    return envoltura;
+  }
+
+  function leerRespuestas(form, criterios) {
+    return criterios.map((c, i) => ({
+      origen: c.origen,
+      origen_id: c.origen_id,
+      valor_medido: form.elements[`fc_medido_${i}`].value.trim(),
+      cumple: form.elements[`fc_cumple_${i}`].value,
+      observaciones: form.elements[`fc_obs_${i}`].value.trim(),
+    }));
+  }
+
+  // Registrar la prueba FAT de un equipo (o repetirla). Desde la 7b se registra criterio por
+  // criterio con el protocolo del expediente del modelo (sus requisitos de entrada y
+  // validaciones) y el resultado lo calcula el ERP: ya no se elige a mano.
   async function dialogoFat(equipo, alCambiar) {
-    const { crearDialogo, enviar, hoyISO } = window.comprasAlmacen;
-    const usuarios = await obtenerUsuarios();
+    const { crearDialogo, hoyISO } = window.comprasAlmacen;
+    const [usuarios, r] = await Promise.all([
+      obtenerUsuarios(),
+      api("GET", `/equipos/${equipo.id}/fat/protocolo`),
+    ]);
     const { dialogo, form, mensaje, guardar, acciones } = crearDialogo({
       etiqueta: `Registrar FAT del equipo ${equipo.numero_serie}`,
       antetitulo: equipo.fat ? "Repetir prueba FAT" : "Registrar prueba FAT",
       titulo: `Equipo ${equipo.numero_serie}`,
       textoGuardar: "Registrar FAT",
     });
+    const abrir = () => {
+      document.body.append(dialogo);
+      dialogo.showModal();
+    };
+    if (r.status !== 200) {
+      guardar.hidden = true;
+      mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo leer el protocolo FAT."));
+      form.append(acciones);
+      return abrir();
+    }
+    const { expediente, criterios } = r.cuerpo;
+    if (criterios.length === 0) {
+      guardar.hidden = true;
+      const aviso = alerta(
+        "aviso",
+        `El expediente ${expediente.codigo_expediente} no tiene requisitos de entrada ni validaciones: sin criterios no hay protocolo FAT. `
+      );
+      const enlace = crear("a", "", "Ir al expediente");
+      enlace.href = `#/expedientes-diseno/${expediente.id}`;
+      enlace.addEventListener("click", () => dialogo.close());
+      aviso.append(enlace);
+      mensaje.append(aviso);
+      form.append(acciones);
+      return abrir();
+    }
+
     const grid = crear("div", "formulario-grid");
     grid.append(
       construirCampo(
         { nombre: "fat_fecha", etiqueta: "Fecha", tipo: "date", requerido: true },
         hoyISO()
-      ),
-      construirCampo(
-        {
-          nombre: "fat_resultado",
-          etiqueta: "Resultado",
-          tipo: "select",
-          requerido: true,
-          opciones: [
-            { valor: "conforme", texto: "Conforme" },
-            { valor: "no_conforme", texto: "No conforme" },
-          ],
-        },
-        "conforme"
       ),
       construirCampo(
         {
@@ -301,38 +396,122 @@
       ),
       construirCampo({ nombre: "fat_observaciones", etiqueta: "Observaciones y hallazgos" }, "")
     );
+    const previsto = crear("p", "subtitulo");
+    previsto.dataset.resultadoFat = "1";
+    const pintarPrevisto = () => {
+      const { texto, tipo } = resultadoPrevisto(leerRespuestas(form, criterios));
+      previsto.replaceChildren("Resultado: ", pill(texto, tipo));
+    };
     form.append(
       crear(
         "p",
         "subtitulo",
-        "Cuenta la última prueba de cada equipo. Las evidencias (fotos, checklist) se adjuntan al registrarla."
+        `Protocolo del diseño ${expediente.identificacion} (${expediente.codigo_expediente}): sus requisitos de entrada y validaciones. "Cumple" y "No cumple" piden el valor medido; "No aplica", decir por qué en observaciones. El resultado lo calcula el ERP: no conforme si alguno no cumple. Cuenta la última prueba de cada equipo; las evidencias (fotos, checklist) se adjuntan al registrarla.`
       ),
       grid,
+      tablaProtocolo(criterios),
+      previsto,
       acciones
     );
+    pintarPrevisto();
+    form.addEventListener("change", pintarPrevisto);
     form.addEventListener("submit", async (evento) => {
       evento.preventDefault();
       mensaje.replaceChildren();
+      const respuestas = leerRespuestas(form, criterios);
+      const sinRespuesta = criterios.filter((_, i) => !respuestas[i].cumple);
+      if (sinRespuesta.length) {
+        mensaje.append(
+          alerta(
+            "error",
+            `Falta decir si cumple: ${sinRespuesta.map((c) => c.criterio).join("; ")}.`
+          )
+        );
+        return;
+      }
       const datos = {
         fecha: form.elements.fat_fecha.value,
-        resultado: form.elements.fat_resultado.value,
         responsable_id: Number(form.elements.fat_responsable.value),
+        criterios: respuestas.map((x) => ({
+          ...x,
+          valor_medido: x.valor_medido || null,
+          observaciones: x.observaciones || null,
+        })),
       };
       const observaciones = form.elements.fat_observaciones.value.trim();
       if (observaciones) datos.observaciones = observaciones;
-      await enviar({
-        ruta: `/equipos/${equipo.id}/fat`,
-        datos,
-        mensaje,
-        guardar,
-        dialogo,
-        alCambiar,
-        error: "No se pudo registrar la prueba FAT.",
-      });
+      guardar.disabled = true;
+      try {
+        const respuesta = await api("POST", `/equipos/${equipo.id}/fat`, datos);
+        if (respuesta.status === 201) {
+          dialogo.close();
+          await alCambiar(respuesta.cuerpo);
+          return;
+        }
+        const problemas = respuesta.cuerpo?.problemas || [];
+        const alertaError = alerta(
+          "error",
+          respuesta.cuerpo?.error || "No se pudo registrar la prueba FAT."
+        );
+        if (problemas.length) {
+          const lista = crear("ul");
+          problemas.forEach((p) => lista.append(crear("li", "", p)));
+          alertaError.append(lista);
+        }
+        mensaje.append(alertaError);
+      } catch (e) {
+        if (e.message !== "sesion-expirada") {
+          mensaje.append(alerta("error", "No hay conexión con el servidor."));
+        }
+      } finally {
+        guardar.disabled = false;
+      }
     });
-    document.body.append(dialogo);
-    dialogo.showModal();
+    abrir();
     form.elements.fat_fecha.focus();
+  }
+
+  // Los criterios de la última FAT (las anteriores a la 7b no tienen).
+  async function bloqueCriteriosFat(equipo) {
+    const bloque = crear("div");
+    const r = await api("GET", `/equipos/${equipo.id}/fat`);
+    const ultima =
+      r.status === 200 ? r.cuerpo.find((p) => p.id === equipo.fat.id) || r.cuerpo[0] : null;
+    if (!ultima || !ultima.criterios?.length) {
+      bloque.append(
+        crear("p", "muted", "Esta prueba es anterior a la FAT por criterios: no tiene protocolo.")
+      );
+      return bloque;
+    }
+    const envoltura = crear("div", "tabla-desplazable");
+    const tabla = crear("table", "tabla-kardex");
+    const cabecera = crear("tr");
+    ["Criterio", "Valor medido", "¿Cumple?", "Observaciones"].forEach((texto) => {
+      const th = crear("th", "", texto);
+      th.scope = "col";
+      cabecera.append(th);
+    });
+    const cuerpo = crear("tbody");
+    ultima.criterios.forEach((c) => {
+      const fila = crear("tr");
+      const celdaCumple = crear("td");
+      celdaCumple.append(
+        pill(TEXTO_CUMPLE[c.cumple] || c.cumple, { si: "good", no: "crit" }[c.cumple] || "mute")
+      );
+      fila.append(
+        crear("td", "", c.criterio),
+        crear("td", "", c.valor_medido || "—"),
+        celdaCumple,
+        crear("td", "", c.observaciones || "")
+      );
+      cuerpo.append(fila);
+    });
+    const thead = crear("thead");
+    thead.append(cabecera);
+    tabla.append(thead, cuerpo);
+    envoltura.append(tabla);
+    bloque.append(crear("p", "subtitulo", "Criterios de la prueba"), envoltura);
+    return bloque;
   }
 
   // Evidencias de una prueba FAT.
@@ -350,7 +529,9 @@
       boton("Cerrar", () => dialogo.close(), true)
     );
     const cuerpo = crear("div", "dialogo-cuerpo");
-    cuerpo.append(contenidoEvidencias("pruebas_fat", equipo.fat.id));
+    const criterios = crear("div");
+    bloqueCriteriosFat(equipo).then((b) => criterios.append(b));
+    cuerpo.append(criterios, contenidoEvidencias("pruebas_fat", equipo.fat.id));
     dialogo.append(cabecera, cuerpo);
     dialogo.addEventListener("close", () => dialogo.remove());
     document.body.append(dialogo);
@@ -419,11 +600,12 @@
     const titulo = crear("div", "modelo-proyecto-titulo");
     const enlace = crear("a", "code", linea.codigo_expediente);
     enlace.href = `#/expedientes-diseno/${linea.expediente_id}`;
-    const nombre = crear("b", "", ` ${linea.modelo} `);
+    // Fase 7b: el diseño se identifica con código · modelo · Rev. N.
+    const nombre = crear("b", "", ` ${identificacionDiseno(linea)} `);
     titulo.append(
       enlace,
       nombre,
-      crear("span", "muted", `${linea.producto_nombre} · v${linea.version_diseno || 1}`),
+      crear("span", "muted", linea.producto_nombre),
       " ",
       pill(
         textoEstadoExpediente(linea.estado_liberacion),

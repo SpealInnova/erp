@@ -68,7 +68,25 @@ function crearProyectoModelosControlador(pool) {
     res.status(201).json({ fat });
   }
 
-  return { listar, agregar, cambiarCantidad, quitar, registrarEquipo, registrarFat };
+  // Fase 7b: el protocolo FAT del equipo y sus pruebas con los criterios.
+  async function protocoloFat(req, res) {
+    res.status(200).json(await proyectoModelos.protocoloFat(pool, Number(req.params.id)));
+  }
+
+  async function listarFat(req, res) {
+    res.status(200).json({ pruebas: await proyectoModelos.listarFat(pool, Number(req.params.id)) });
+  }
+
+  return {
+    listar,
+    agregar,
+    cambiarCantidad,
+    quitar,
+    registrarEquipo,
+    registrarFat,
+    protocoloFat,
+    listarFat,
+  };
 }
 
 module.exports = { crearProyectoModelosControlador };

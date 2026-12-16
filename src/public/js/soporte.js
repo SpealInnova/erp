@@ -1,9 +1,10 @@
 /* global
    alerta, api, bloqueModoVersion, boton, botonCancelar, celda, confirmarCreacion,
    construirCampo, contenido, encabezado, enlazarClienteConProyectos, estadoPill,
-   fechaCortaTexto, guardarDocumento, marcarMenu, montarListado, mostrarCargando,
+   fechaCortaTexto, guardarDocumento, identificacionDiseno, marcarMenu, montarListado, mostrarCargando,
    mostrarErroresValidacion, obtenerClientes, obtenerProyectos, obtenerUsuarios,
-   opcionesProyectosDeCliente, PERFIL, recargarSelect, renderPanelVersiones, renderSeccionEvidencias, renderSeccionSubrecurso */
+   opcionesProyectosDeCliente, PERFIL, puede, recargarSelect, renderPanelVersiones, renderSeccionEvidencias,
+   renderSeccionSubrecurso */
 /* exported vistaEquipoForm, vistaEquipos, vistaReporteServicioForm, vistaReportesServicio */
 // Soporte técnico: reportes de servicio (con parámetros medidos) y equipos instalados.
 
@@ -167,6 +168,7 @@ async function vistaReporteServicioForm(id, opciones = {}) {
   mostrarCargando();
 
   let reporte = null;
+  let causasFalla = [];
   if (id) {
     const r = await api("GET", `/reportes-servicio-tecnico/${id}`);
     if (r.status !== 200) {
@@ -174,6 +176,7 @@ async function vistaReporteServicioForm(id, opciones = {}) {
       return;
     }
     reporte = r.cuerpo.reporte;
+    causasFalla = r.cuerpo.catalogos?.causas_falla || [];
   }
   // proyectos activos y, al editar, el del reporte aunque ya esté cerrado
   const [clientes, proyectos, usuarios] = await Promise.all([
@@ -238,43 +241,16 @@ async function vistaReporteServicioForm(id, opciones = {}) {
   const infoEquipo = document.createElement("p");
   infoEquipo.className = "subtitulo info-equipo";
 
-  // Falla en campo (Fase 4): si afecta el diseño del modelo, al guardar se crea un cambio
-  // propuesto en su expediente, ligado al reporte. Solo si el equipo tiene expediente.
-  const bloqueFalla = document.createElement("div");
-  bloqueFalla.hidden = true;
-  const campoFalla = document.createElement("label");
-  campoFalla.className = "campo-casilla";
-  const casillaFalla = document.createElement("input");
-  casillaFalla.type = "checkbox";
-  casillaFalla.id = "afecta_diseno";
-  casillaFalla.checked = Boolean(reporte?.afecta_diseno);
-  const textoFalla = document.createElement("span");
-  campoFalla.append(casillaFalla, textoFalla);
-  const cambio = reporte?.cambio_diseno;
-  bloqueFalla.append(campoFalla);
-  if (cambio) {
-    // el cambio ya existe: se decide en el expediente, no se desmarca aquí
-    casillaFalla.disabled = true;
-    const aviso = document.createElement("p");
-    aviso.className = "subtitulo";
-    const enlace = Object.assign(document.createElement("a"), {
-      href: `#/expedientes-diseno/${cambio.expediente_id}?paso=cambios`,
-      textContent: `Cambio de diseño N° ${cambio.numero} en ${cambio.codigo_expediente}`,
-      className: "enlace-documento",
-    });
-    aviso.append(enlace, ` · ${cambio.estado}. I+D lo decide en el expediente.`);
-    bloqueFalla.append(aviso);
-  }
-  function mostrarFalla(equipo) {
-    const conExpediente = Boolean(equipo?.expediente_id) || Boolean(cambio);
-    bloqueFalla.hidden = !conExpediente;
-    textoFalla.textContent = `La falla afecta el diseño del modelo${
-      equipo?.codigo_expediente ? ` (crea un cambio propuesto en ${equipo.codigo_expediente})` : ""
-    }`;
-  }
+  // Falla en campo (Fase 4; desde la 7b, evaluada): con el reporte guardado, el Jefe de Soporte
+  // o el de I+D+i evalúan la causa. Solo la causa "Diseño" crea un cambio propuesto en el
+  // expediente del modelo, ligado al reporte.
+  const { bloque: bloqueFalla, mostrarFalla } =
+    id && !modoVersion
+      ? bloqueEvaluacionFalla(reporte, causasFalla, () => vistaReporteServicioForm(id))
+      : { bloque: null, mostrarFalla: () => {} };
 
   if (modoVersion) form.append(bloqueModoVersion(reporte.version || 1));
-  form.append(grid, infoEquipo, bloqueFalla, guardar);
+  form.append(grid, infoEquipo, guardar);
   if (!id) form.append(botonCancelar("#/reportes-servicio"));
   tarjeta.append(mensaje, form);
   contenido.append(tarjeta);
@@ -352,11 +328,6 @@ async function vistaReporteServicioForm(id, opciones = {}) {
       if (config.nombre === "en_garantia") datos.en_garantia = valor === "si";
       else datos[config.nombre] = valor;
     });
-    if (!bloqueFalla.hidden && !casillaFalla.disabled) datos.afecta_diseno = casillaFalla.checked;
-    if (datos.afecta_diseno && !datos.hallazgos) {
-      mensaje.append(alerta("error", "Escribe los hallazgos: son la descripción del cambio de diseño."));
-      return;
-    }
     const faltantes = campos.filter((c) => c.requerido && !datos[c.nombre]);
     if (faltantes.length > 0) {
       mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));
@@ -388,10 +359,133 @@ async function vistaReporteServicioForm(id, opciones = {}) {
   });
 
   if (id && !modoVersion) {
+    tarjeta.append(bloqueFalla);
     tarjeta.append(await renderSeccionParametrosReporte(id));
     tarjeta.append(renderSeccionEvidencias("reportes_servicio_tecnico", id, "Evidencias del servicio"));
     tarjeta.append(await renderPanelVersiones("reportes-servicio", id));
   }
+}
+
+// "Evaluación de la falla" del reporte (Fase 7b): la causa y el análisis técnico, quién la hizo
+// y, si la causa es el diseño, el cambio que creó en el expediente. Se corrige mientras no
+// exista el cambio; con el cambio, se decide en el expediente. mostrarFalla(equipo) dice en
+// qué expediente quedaría el cambio.
+function bloqueEvaluacionFalla(reporte, causas, alEvaluar) {
+  const bloque = document.createElement("div");
+  bloque.className = "tarjeta-ancha";
+  bloque.style.marginTop = "24px";
+  bloque.dataset.destino = "evaluacion_falla";
+  const h3 = document.createElement("h3");
+  h3.style.margin = "0 0 8px";
+  h3.style.fontSize = "1.125rem";
+  h3.textContent = "Evaluación de la falla";
+  bloque.append(h3);
+  const { evaluacion, cambio_diseno: cambio } = reporte;
+  const estado = document.createElement("p");
+  estado.className = "subtitulo";
+  if (evaluacion) {
+    const cuando = evaluacion.evaluado_en
+      ? fechaCortaTexto(String(evaluacion.evaluado_en).substring(0, 10))
+      : "";
+    estado.append(
+      "Causa: ",
+      Object.assign(document.createElement("b"), { textContent: evaluacion.texto }),
+      `. Evaluada por ${evaluacion.evaluado_por_nombre || "—"}${cuando ? ` el ${cuando}` : ""}.`
+    );
+    const analisis = document.createElement("p");
+    analisis.textContent = `Análisis técnico: ${evaluacion.analisis || "—"}`;
+    bloque.append(estado, analisis);
+  } else {
+    estado.textContent = reporte.afecta_diseno
+      ? "Llevada al diseño antes de la evaluación técnica: falta registrar la causa y el análisis."
+      : "Sin evaluar. Con los hallazgos escritos, el Jefe de Soporte técnico o el de I+D+i registran la causa y el análisis.";
+    bloque.append(estado);
+  }
+  if (cambio) {
+    const aviso = document.createElement("p");
+    aviso.className = "subtitulo";
+    aviso.append(
+      Object.assign(document.createElement("a"), {
+        href: `#/expedientes-diseno/${cambio.expediente_id}?paso=cambios`,
+        textContent: `Cambio de diseño N° ${cambio.numero} en ${cambio.codigo_expediente}`,
+        className: "enlace-documento",
+      }),
+      ` · ${cambio.estado}. I+D lo decide en el expediente; la causa ya no deja de ser el diseño.`
+    );
+    bloque.append(aviso);
+  }
+  const pista = document.createElement("p");
+  pista.className = "muted";
+  const mostrarFalla = (equipo) => {
+    pista.textContent = equipo?.codigo_expediente
+      ? `Con la causa "Diseño" se crea un cambio propuesto en ${equipo.codigo_expediente}, una sola vez.`
+      : 'La causa "Diseño" pide un equipo con expediente de diseño.';
+  };
+  if (!puede("evaluar_falla") || cambio) return { bloque, mostrarFalla };
+
+  const mensaje = document.createElement("div");
+  const form = document.createElement("form");
+  form.noValidate = true;
+  const grid = document.createElement("div");
+  grid.className = "formulario-grid";
+  const campos = [
+    {
+      nombre: "causa_falla",
+      etiqueta: "Causa de la falla",
+      tipo: "select",
+      requerido: true,
+      opciones: causas.map((c) => ({ valor: c.clave, texto: c.texto })),
+    },
+    { nombre: "analisis_falla", etiqueta: "Análisis técnico", requerido: true },
+  ];
+  grid.append(
+    construirCampo(campos[0], evaluacion?.causa || ""),
+    construirCampo(campos[1], evaluacion?.analisis || "")
+  );
+  const evaluar = document.createElement("button");
+  evaluar.type = "submit";
+  evaluar.className = "boton boton-pequeno";
+  evaluar.textContent = evaluacion ? "Corregir evaluación" : "Evaluar falla";
+  form.append(grid, pista, evaluar);
+  bloque.append(mensaje, form);
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    mensaje.replaceChildren();
+    const datos = {
+      causa_falla: form.elements.causa_falla.value,
+      analisis_falla: form.elements.analisis_falla.value.trim(),
+    };
+    if (!datos.causa_falla || !datos.analisis_falla) {
+      mensaje.append(alerta("error", "Elige la causa y escribe el análisis técnico."));
+      return;
+    }
+    if (
+      datos.causa_falla === "diseno" &&
+      !window.confirm("La causa es el diseño: se crea un cambio propuesto en el expediente del modelo. ¿Continuar?")
+    ) {
+      return;
+    }
+    evaluar.disabled = true;
+    try {
+      const r = await api("POST", `/reportes-servicio-tecnico/${reporte.id}/evaluacion`, datos);
+      if (r.status === 200) {
+        await alEvaluar();
+        return;
+      }
+      if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
+        mensaje.append(alerta("error", mostrarErroresValidacion(form, campos, r.cuerpo.detalles).join(" · ")));
+      } else {
+        mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar la evaluación."));
+      }
+    } catch (error) {
+      if (error.message !== "sesion-expirada") {
+        mensaje.append(alerta("error", "No hay conexión con el servidor."));
+      }
+    } finally {
+      evaluar.disabled = false;
+    }
+  });
+  return { bloque, mostrarFalla };
 }
 
 /* ------------------------------------------------------------------
@@ -607,7 +701,8 @@ async function vistaEquipoForm(id) {
     ficha.className = "formulario-grid";
     [
       { nombre: "e_desc", etiqueta: "Equipo", valor: equipo.descripcion },
-      { nombre: "e_modelo", etiqueta: "Modelo", valor: equipo.modelo },
+      // Fase 7b: código · modelo · Rev. N del diseño con el que se fabricó.
+      { nombre: "e_modelo", etiqueta: "Diseño", valor: identificacionDiseno(equipo) },
       { nombre: "e_cliente", etiqueta: "Cliente", valor: equipo.cliente },
       { nombre: "e_proyecto", etiqueta: "Proyecto", valor: `${equipo.proyecto_codigo} · ${equipo.proyecto_nombre}` },
       // Fase 3b: versión del diseño con la que se fabricó (y la vigente, si ya subió).

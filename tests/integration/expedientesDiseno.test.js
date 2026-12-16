@@ -107,6 +107,7 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
         proyecto_id: proyectoId,
         producto_nombre: "HidroSpeal 500L",
         modelo,
+        codigo_diseno: `SP-${modelo}`, // Fase 7b
         responsable_diseno_id: usuarioId,
       });
 
@@ -193,6 +194,7 @@ describirSiHayBD("CRUD de Expedientes de Diseño (integración contra BD real)",
         proyecto_id: proyectoId,
         producto_nombre: `Incompleto ${modelo}`,
         modelo: `${modelo}-INC`,
+        codigo_diseno: `SP-${modelo}-INC`,
         responsable_diseno_id: usuarioId,
       });
     incompletoId = creado.body.expediente.id;

@@ -189,7 +189,7 @@ describirSiHayBD("Resúmenes de Diseño, Soporte y Entregas (integración)", () 
         "Datos de requisitos",
         "Datos de salidas",
         "Datos de verificaciones",
-        "Modelo",
+        "Código del diseño y Modelo", // Fase 7b
         "Planificación", // Fase 6d
         "Módulo lógico",
       ])

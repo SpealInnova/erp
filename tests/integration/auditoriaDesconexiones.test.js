@@ -66,6 +66,7 @@ describe("auditor de desconexiones", () => {
     pryF7: `PRY-F7-${s}`,
     expF7: `EXP-F7-${s}`,
     pryF8: `PRY-F8-${s}`,
+    rstF9: `RST-F9-${s}`,
   };
 
   beforeAll(async () => {
@@ -231,6 +232,7 @@ describe("auditor de desconexiones", () => {
     await pool.query("UPDATE cotizaciones SET proyecto_id = ? WHERE id = ?", [pryS, cotS]);
     const expS = await expediente(C.expS, pryS, {
       modelo: `M-${s}`,
+      codigo_diseno: `D-${s}`, // Fase 7b
       numero_serie: C.snS,
       estado_liberacion: "aprobado",
     });
@@ -322,7 +324,8 @@ describe("auditor de desconexiones", () => {
       cumple: "si",
     });
     await cierre(C.cierreS, pryS, actaS);
-    // Falla en campo llevada al expediente como cambio propuesto (Fase 4)
+    // Falla en campo evaluada (Fase 7b, causa diseño) y llevada al expediente como cambio
+    // propuesto (Fase 4)
     const rstS = await insertar("reportes_servicio_tecnico", {
       numero_reporte: C.rstS,
       equipo_numero_serie: C.snS,
@@ -332,6 +335,10 @@ describe("auditor de desconexiones", () => {
       tecnico_responsable_id: usuario,
       hallazgos: "Válvula V-3",
       afecta_diseno: 1,
+      causa_falla: "diseno",
+      analisis_falla: "El manifold no deja espacio a la válvula",
+      evaluado_por: usuario,
+      evaluado_en: new Date(),
     });
     await insertar("cambios_diseno", {
       expediente_id: expS,
@@ -559,6 +566,26 @@ describe("auditor de desconexiones", () => {
       es_critica: 1,
     });
 
+    // Fase 7b: expF7, liberado antes de la 7b, tiene un riesgo no aceptable (D19.b) y ningún
+    // expediente de prueba salvo el de S tiene código del diseño (D19.a). La falla F9 se llevó
+    // a diseño sin evaluación técnica (D20.a).
+    await insertar("riesgos_diseno", {
+      expediente_id: expF7,
+      peligro: "Sobrepresión en el tanque",
+      responsable_id: usuario,
+      aceptable: "no",
+    });
+    await insertar("reportes_servicio_tecnico", {
+      numero_reporte: C.rstF9,
+      equipo_numero_serie: C.snS,
+      cliente_id: cliente,
+      proyecto_id: pryS,
+      tipo_servicio: "garantia",
+      tecnico_responsable_id: usuario,
+      hallazgos: "Fuga en el regulador",
+      afecta_diseno: 1,
+    });
+
     medicion = await auditar(leer);
   });
 
@@ -631,6 +658,16 @@ describe("auditor de desconexiones", () => {
     expect(indicador("D18.c").casos).not.toContain(C.pryF8);
     expect(indicador("D18.d").casos).toContain(C.pryF8);
     expect(indicador("D18.a").casos).not.toContain(C.pryF1);
+  });
+
+  // Fase 7b: liberados sin código o con un incumplimiento crítico, y fallas sin evaluar.
+  test("D19 y D20 muestran lo liberado o llevado a diseño antes de la 7b", () => {
+    expect(indicador("D19.a").casos).toContain(C.expF4);
+    expect(indicador("D19.a").casos).not.toContain(C.expS);
+    expect(indicador("D19.b").casos).toContain(C.expF7);
+    expect(indicador("D19.b").casos).not.toContain(C.expF4);
+    expect(indicador("D20.a").casos).toContain(C.rstF9);
+    expect(indicador("D20.a").casos).not.toContain(C.rstS);
   });
 
   // Fase 6c: el cambio aprobado de F2 no tiene evaluación de impacto (anterior a la 6c).

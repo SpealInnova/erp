@@ -41,7 +41,7 @@ const PASOS = {
   ],
   validaciones: [
     "validaciones",
-    "metodo, condicion_prueba, criterio_aceptacion, resultado, evidencia, responsable_id, fecha",
+    "aspecto_validado, metodo, condicion_prueba, criterio_aceptacion, resultado, evidencia, responsable_id, fecha",
   ],
   cambios: ["cambios_diseno", "estado"],
   transferencias: ["transferencias", "area, area_receptora, fecha, cumple"],
@@ -103,18 +103,31 @@ async function listarModelos(pool, excluirId = null) {
 }
 
 // Los textos de la planificación (Fase 6d) llegan con los del FO-ID-001.
+// Códigos de diseño ya usados (Fase 7b). Un expediente eliminado ya no tiene código (softDelete
+// lo libera); se leen igual por si alguno quedó. Se comparan en memoria con claveCodigoDiseno
+// (dominio/trazabilidadDiseno.js).
+async function listarCodigosDiseno(pool, excluirId = null) {
+  const [filas] = await pool.query(
+    `SELECT id, codigo_expediente, codigo_diseno, modelo, deleted_at FROM expedientes_diseno
+     WHERE codigo_diseno IS NOT NULL AND id <> ?`,
+    [excluirId || 0]
+  );
+  return filas;
+}
+
 async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO expedientes_diseno
-      (codigo_expediente, proyecto_id, producto_nombre, modelo, capacidad_nominal, tecnologia,
-       responsable_diseno_id, estado_liberacion, motivo_documentacion, etapas_aplicables,
-       recursos_requeridos, criterios_aceptacion_generales, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (codigo_expediente, proyecto_id, producto_nombre, modelo, codigo_diseno, capacidad_nominal,
+       tecnologia, responsable_diseno_id, estado_liberacion, motivo_documentacion,
+       etapas_aplicables, recursos_requeridos, criterios_aceptacion_generales, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.codigo_expediente,
       datos.proyecto_id,
       datos.producto_nombre,
       datos.modelo || null,
+      datos.codigo_diseno || null,
       datos.capacidad_nominal || null,
       datos.tecnologia || null,
       datos.responsable_diseno_id,
@@ -149,6 +162,7 @@ async function listar(pool, { limite, offset, q, estado }) {
       "e.codigo_expediente",
       "e.producto_nombre",
       "e.modelo",
+      "e.codigo_diseno",
       "p.codigo_pry",
       "p.nombre_proyecto",
       "c.nombre_razon_social",
@@ -204,14 +218,20 @@ async function fijarVersion(conexion, id, version) {
   ]);
 }
 
+// Eliminar libera el código del diseño (Fase 7b): el índice único cuenta también los
+// eliminados. El código queda en la auditoría de la eliminación.
 async function softDelete(pool, id) {
-  await pool.query("UPDATE expedientes_diseno SET deleted_at = NOW() WHERE id = ?", [id]);
+  await pool.query(
+    "UPDATE expedientes_diseno SET deleted_at = NOW(), codigo_diseno = NULL WHERE id = ?",
+    [id]
+  );
 }
 
 module.exports = {
   contarPorAnio,
   buscarPorCodigo,
   listarModelos,
+  listarCodigosDiseno,
   crear,
   obtenerPorId,
   listar,

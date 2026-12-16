@@ -316,6 +316,8 @@ async function cargar(api) {
         // El expediente es del modelo (Fase 3a): el proyecto lo lleva con 1 equipo, sin
         // serial hasta que se fabrique (en "Equipos a fabricar").
         modelo: modelo.modelo,
+        // Fase 7b: liberar pide el código del diseño (eliminar el expediente lo libera).
+        codigo_diseno: `${PREFIJO}${modelo.modelo}`,
         responsable_diseno_id: yo,
       })
     ).principal;

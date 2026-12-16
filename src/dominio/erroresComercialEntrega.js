@@ -56,7 +56,17 @@ class ErrorFallaExpedienteRechazado extends Error {
   }
 }
 
+// La falla ya es un cambio de diseño: su causa sigue siendo "diseño" (Fase 7b). 409.
+class ErrorFallaYaEnDiseno extends Error {
+  constructor(cambio) {
+    super(
+      `La falla de este reporte ya es el cambio N° ${cambio.numero} del expediente ${cambio.codigo_expediente}: su causa sigue siendo "diseño" y el cambio se decide allá.`
+    );
+  }
+}
+
 module.exports = {
+  ErrorFallaYaEnDiseno,
   ErrorCotizacionNoLigable,
   ErrorCotizacionOrigen,
   ErrorCotizacionNoEsDelProyecto,

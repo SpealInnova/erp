@@ -249,16 +249,13 @@ test("reporte con falla de diseño: crea el cambio propuesto en el expediente de
   await page.fill("#equipo_numero_serie", serial);
   await page.locator("#equipo_numero_serie").press("Tab");
   await expect(page.locator(".info-equipo")).toContainText(proyecto.codigo_pry);
-  await expect(
-    page.getByText(
-      `La falla afecta el diseño del modelo (crea un cambio propuesto en ${expediente.codigo_expediente})`
-    )
-  ).toBeVisible();
+  // Fase 7b: ya no se marca a mano que la falla afecta el diseño; se evalúa con el reporte guardado.
+  await expect(page.locator("#afecta_diseno")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Evaluación de la falla" })).toHaveCount(0);
   await expect(page.locator("#proyecto_id")).toHaveValue(String(proyecto.id));
   await page.selectOption("#tipo_servicio", "mantenimiento_correctivo");
   await page.fill("#motivo", "Alarma de baja pureza");
   await page.fill("#hallazgos", "El sensor de oxígeno se satura con humedad");
-  await page.check("#afecta_diseno");
   const confirmado = responderProximoDialogo(page, true);
   await page.getByRole("button", { name: "Crear reporte" }).click();
   await confirmado;
@@ -276,18 +273,29 @@ test("reporte con falla de diseño: crea el cambio propuesto en el expediente de
     undefined,
     200
   );
-  expect(reporte.cambio_diseno).toMatchObject({
-    estado: "pendiente",
-    expediente_id: expediente.id,
-  });
+  expect(reporte.cambio_diseno).toBeNull();
+  expect(reporte.evaluacion).toBeNull();
 
-  // El reporte muestra el cambio y ya no se desmarca
+  // La evaluación técnica: la causa "Diseño" crea el cambio propuesto en el expediente.
   await page.goto(`/inicio#/reportes-servicio/${reporte.id}`);
-  await expect(page.locator("#afecta_diseno")).toBeChecked();
-  await expect(page.locator("#afecta_diseno")).toBeDisabled();
-  await page
-    .getByRole("link", { name: `Cambio de diseño N° ${reporte.cambio_diseno.numero}` })
-    .click();
+  const evaluacion = page.locator('[data-destino="evaluacion_falla"]');
+  await expect(evaluacion.getByRole("heading", { name: "Evaluación de la falla" })).toBeVisible();
+  await expect(evaluacion).toContainText("Sin evaluar");
+  await expect(evaluacion).toContainText(
+    `Con la causa "Diseño" se crea un cambio propuesto en ${expediente.codigo_expediente}`
+  );
+  await evaluacion.getByLabel("Causa de la falla").selectOption("diseno");
+  await evaluacion.getByLabel("Análisis técnico").fill("La cámara del sensor no tiene drenaje");
+  const aceptado = responderProximoDialogo(page, true);
+  await evaluacion.getByRole("button", { name: "Evaluar falla" }).click();
+  await aceptado;
+  const cambio = evaluacion.getByRole("link", { name: /^Cambio de diseño N° \d+/ });
+  await expect(cambio).toBeVisible();
+  await expect(evaluacion).toContainText("Causa: Diseño");
+  await expect(evaluacion).toContainText("Análisis técnico: La cámara del sensor no tiene drenaje");
+  // Con el cambio creado ya no se corrige aquí: se decide en el expediente.
+  await expect(evaluacion.getByLabel("Causa de la falla")).toHaveCount(0);
+  await cambio.click();
   await expect(page).toHaveURL(new RegExp(`#/expedientes-diseno/${expediente.id}\\?paso=cambios$`));
   // En el expediente, el cambio dice de qué reporte viene
   await expect(

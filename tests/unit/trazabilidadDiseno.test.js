@@ -109,3 +109,21 @@ describe("trazabilidadDiseno (Fase 3b)", () => {
     expect(t.textoDe(t.AREAS_TRANSFERENCIA, "otra")).toBeNull();
   });
 });
+
+// Fase 7b (fila 4.2): el diseño se identifica por código, modelo y versión.
+describe("identificación del diseño (Fase 7b)", () => {
+  test("código · modelo · Rev. N, sin lo que falte", () => {
+    expect(
+      t.identificacionDiseno({ codigo_diseno: "SP-1", modelo: "PSA-30", version_diseno: 3 })
+    ).toBe("SP-1 · PSA-30 · Rev. 3");
+    expect(
+      t.identificacionDiseno({ codigo_diseno: " ", modelo: "PSA-30", version_diseno: 1 })
+    ).toBe("PSA-30 · Rev. 1");
+    expect(t.identificacionDiseno({})).toBe("");
+  });
+
+  test("el código se compara sin mayúsculas, tildes ni espacios de más", () => {
+    expect(t.claveCodigoDiseno("  SP-Óxi  30 ")).toBe(t.claveCodigoDiseno("sp-oxi 30"));
+    expect(t.claveCodigoDiseno("SP-1")).not.toBe(t.claveCodigoDiseno("SP-2"));
+  });
+});

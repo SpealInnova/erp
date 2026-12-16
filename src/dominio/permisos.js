@@ -29,6 +29,9 @@ const PERMISOS = {
   // Aprobar o devolver la finalización de una actividad crítica, y marcar o desmarcar las
   // críticas de un proyecto (Fase 7a, decisión del usuario, 2026-12-15).
   aprobar_actividad_critica: [DIR_OPERACIONES, JEFE_PROYECTOS],
+  // Evaluar técnicamente la falla de un reporte de servicio (causa y análisis); solo la causa
+  // "diseño" la lleva al expediente (Fase 7b, decisión del usuario, 2026-12-16).
+  evaluar_falla: ["Jefe de Soporte Tecnico y mantenimiento", "Jefe de I+D+i"],
   // Cancelar un proyecto o eliminarlo (si no tiene documentos).
   cancelar_proyecto: [DIR_OPERACIONES, JEFE_PROYECTOS],
   // Nuevas versiones de documentos ya emitidos.

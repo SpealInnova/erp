@@ -153,7 +153,14 @@ module.exports = async function globalTeardown() {
        WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E})`,
       [idsUsuarios, ...parametrosE2E]
     );
-    // Pruebas FAT de esos equipos (Fase 3a), antes que los equipos.
+    // Pruebas FAT de esos equipos (Fase 3a), antes que los equipos; sus criterios (Fase 7b),
+    // antes que ellas.
+    await pool.query(
+      `DELETE c FROM pruebas_fat_criterios c JOIN pruebas_fat f ON f.id = c.prueba_fat_id
+       WHERE f.created_by IN (?) OR f.equipo_id IN (
+         SELECT id FROM equipos WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E}))`,
+      [idsUsuarios, idsUsuarios, ...parametrosE2E]
+    );
     await pool.query(
       `DELETE FROM pruebas_fat WHERE created_by IN (?) OR equipo_id IN (
          SELECT id FROM equipos WHERE created_by IN (?) OR proyecto_id IN (${proyectosE2E}))`,
