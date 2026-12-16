@@ -1,5 +1,5 @@
 // Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), más las de la
-// Fase 6 (D16 y D17), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
+// Fase 6 (D16 y D17) y la 7a (D18), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
 // por leer() (ver lectura.js).
 //
 // Cada desconexión devuelve indicadores { texto, casos, total?, estructural? }:
@@ -13,6 +13,7 @@ const { normal } = require("../../src/dominio/liberacionExpediente");
 const { estadoDeModelos, claveModelo } = require("../../src/dominio/modelosProyecto");
 const { esVersionAnterior } = require("../../src/dominio/trazabilidadDiseno");
 const impactoCambio = require("../../src/dominio/impactoCambio");
+const { VERIFICACIONES_CIERRE } = require("../../src/dominio/cierreProyecto");
 const { costoRealDe } = require("../../src/repositorios/costoProyecto");
 const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
 const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
@@ -174,9 +175,7 @@ const DESCONEXIONES = [
         {
           texto: "Presupuesto distinto de la suma de las cotizaciones aceptadas (antes de IVA)",
           casos: codigos(
-            comparados.filter(
-              (f) => Math.abs(Number(f.presupuesto || 0) - Number(f.subtotal)) >= 1
-            )
+            comparados.filter((f) => Math.abs(Number(f.presupuesto || 0) - Number(f.subtotal)) >= 1)
           ),
           total: comparados.length,
         },
@@ -573,7 +572,8 @@ const DESCONEXIONES = [
       const conSerial = items.filter((i) => normal(i.numero_serie));
       return [
         {
-          texto: "Ítems entregados con un serial que no está ligado al registro ni marcado no serializado",
+          texto:
+            "Ítems entregados con un serial que no está ligado al registro ni marcado no serializado",
           casos: codigos(sinDefinir.filter((i) => normal(i.numero_serie))),
           total: conSerial.length,
         },
@@ -730,7 +730,11 @@ const DESCONEXIONES = [
           total: Number(activos[0].n),
         },
         // Las tareas internas o personales son válidas (decisión del 2026-12-10): solo informa.
-        { texto: "Tareas sin proyecto (internas o personales)", casos: codigos(tareas), informativo: true },
+        {
+          texto: "Tareas sin proyecto (internas o personales)",
+          casos: codigos(tareas),
+          informativo: true,
+        },
         {
           texto: "Proyectos con actividades de su fase sin responsable ni responsable de etapa",
           casos: codigos(sinQuien),
@@ -847,6 +851,54 @@ const DESCONEXIONES = [
     },
   },
 ];
+
+// D18 (Fase 7a): proyectos cerrados antes del cierre verificado que hoy no lo pasarían. Misma
+// regla que la aplicación (src/dominio/cierreProyecto.js); no se tocan, quedan por revisar.
+const D18 = {
+  clave: "D18",
+  titulo: "Cierre verificado",
+  async medir(leer, contexto) {
+    const cerrados = (await hechosDeProyectos(leer, contexto)).filter(
+      (p) => p.estado === FASES.CERRADO
+    );
+    const conteos = await leer(
+      `SELECT p.id,
+         (SELECT COUNT(*) FROM proyecto_actividades a
+           WHERE a.proyecto_id = p.id AND a.deleted_at IS NULL AND a.es_critica = 1
+             AND (a.estado <> 'completada' OR a.aprobada_en IS NULL)) AS criticas_sin_aprobar,
+         (SELECT COUNT(*) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
+           WHERE r.proyecto_id = p.id AND oc.deleted_at IS NULL AND r.deleted_at IS NULL
+             AND oc.estado NOT IN (?)) AS oc_sin_pagar,
+         (SELECT COUNT(*) FROM requisiciones r
+           WHERE r.proyecto_id = p.id AND r.deleted_at IS NULL AND r.estado <> 'cerrada')
+           AS requisiciones_abiertas
+       FROM proyectos p WHERE p.deleted_at IS NULL AND p.estado = ?`,
+      [[ESTADOS_OC.PAGA, ESTADOS_OC.CONTABILIZADA], FASES.CERRADO]
+    );
+    const porId = new Map(conteos.map((c) => [Number(c.id), c]));
+    const hechos = cerrados.map((p) => {
+      const c = porId.get(Number(p.id)) || {};
+      return {
+        ...p,
+        criticas_sin_aprobar: Number(c.criticas_sin_aprobar) || 0,
+        oc_sin_pagar: Number(c.oc_sin_pagar) || 0,
+        requisiciones_abiertas: Number(c.requisiciones_abiertas) || 0,
+      };
+    });
+    const tipos = [...new Set(VERIFICACIONES_CIERRE.map((v) => v.tipo))];
+    return tipos.map((tipo) => {
+      const suyas = VERIFICACIONES_CIERRE.filter((v) => v.tipo === tipo);
+      return {
+        texto: `Proyectos cerrados sin lo ${tipo.toLowerCase()} del cierre (${suyas
+          .map((v) => (/^[A-Z]{2}/.test(v.etiqueta) ? v.etiqueta : v.etiqueta.toLowerCase()))
+          .join("; ")})`,
+        casos: codigos(hechos.filter((h) => suyas.some((v) => v.falta(h)))),
+        total: hechos.length,
+      };
+    });
+  },
+};
+DESCONEXIONES.push(D18);
 
 // Cuántos registros vivos hay de cada tipo (para comparar staging con producción).
 const TABLAS_CONTEO = [

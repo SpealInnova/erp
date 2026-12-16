@@ -3,6 +3,7 @@ const { segundosEnCurso } = require("./transiciones");
 const { ESTADOS } = require("../dominio/estadoProyecto");
 const { ESTADOS_TRABAJO } = require("../dominio/trabajo");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
+const { CAUSAS_RETRASO } = require("../dominio/actividadesCriticas");
 
 /* Tiempos y KPI (tablero de los cargos directivos).
 
@@ -203,6 +204,25 @@ function indicadores(medidas) {
   };
 }
 
+// Actividades finalizadas tarde (después de su fecha de fin) por la causa que se dio al
+// finalizarlas (Fase 7a). Las finalizadas antes de la 7a no tienen causa: van en sin_causa.
+function retrasosPorCausa(medidas) {
+  const tarde = medidas.filter((m) => m.finalizada && m.a_tiempo === false);
+  const causas = Object.entries(CAUSAS_RETRASO)
+    .map(([causa, texto]) => ({
+      causa,
+      texto,
+      finalizadas: tarde.filter((m) => m.causa_retraso === causa).length,
+    }))
+    .filter((c) => c.finalizadas > 0)
+    .sort((a, b) => b.finalizadas - a.finalizadas);
+  return {
+    total: tarde.length,
+    causas,
+    sin_causa: tarde.filter((m) => !m.causa_retraso).length,
+  };
+}
+
 function porRegistro(transiciones) {
   return agrupar(transiciones, "registro_id");
 }
@@ -285,8 +305,9 @@ async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new
     fases,
     categorias,
     lentas,
+    retrasos: retrasosPorCausa(medidas),
     tareas: resumenTareas,
   };
 }
 
-module.exports = { obtenerTiemposProcesos, PERIODOS, medir, tramosDeFase };
+module.exports = { obtenerTiemposProcesos, PERIODOS, medir, tramosDeFase, retrasosPorCausa };

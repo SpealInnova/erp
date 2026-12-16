@@ -26,6 +26,9 @@ const PERMISOS = {
   // Aprobar la configuración del módulo lógico (FO-ID-001, hoja Configuración módulo; Fase 6e,
   // decisión del usuario, 2026-12-12).
   aprobar_modulo_logico: [DIR_OPERACIONES],
+  // Aprobar o devolver la finalización de una actividad crítica, y marcar o desmarcar las
+  // críticas de un proyecto (Fase 7a, decisión del usuario, 2026-12-15).
+  aprobar_actividad_critica: [DIR_OPERACIONES, JEFE_PROYECTOS],
   // Cancelar un proyecto o eliminarlo (si no tiene documentos).
   cancelar_proyecto: [DIR_OPERACIONES, JEFE_PROYECTOS],
   // Nuevas versiones de documentos ya emitidos.

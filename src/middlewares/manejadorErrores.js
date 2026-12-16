@@ -25,6 +25,9 @@ const { ErrorTransicionInvalida } = require("../dominio/erroresEstado");
 const {
   ErrorActividadNoEncontrada,
   ErrorActividadConDocumento,
+  ErrorActividadCritica,
+  ErrorCausaRetraso,
+  ErrorDevolucionSinMotivo,
 } = require("../dominio/erroresProyectoActividades");
 const {
   ErrorCotizacionNoEncontrada,
@@ -213,8 +216,14 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorRetrocesoSinMotivo) {
     return res.status(400).json({ error: error.message });
   }
-  if (error instanceof ErrorActividadConDocumento) {
+  if (error instanceof ErrorActividadConDocumento || error instanceof ErrorActividadCritica) {
     return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorCausaRetraso) {
+    return res.status(409).json({ error: error.message, requiere: error.requiere });
+  }
+  if (error instanceof ErrorDevolucionSinMotivo) {
+    return res.status(400).json({ error: error.message });
   }
   if (error instanceof ErrorPasswordInvalida) {
     // 403, no 401: el 401 en el frontend fuerza cierre de sesión global y aquí

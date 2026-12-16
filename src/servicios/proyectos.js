@@ -29,6 +29,7 @@ const {
   TEXTO_ESTADO,
 } = require("../dominio/estadoProyecto");
 const { faltantesParaPasar, requisitoDeFase } = require("../dominio/requisitosDeFase");
+const { faltantesParaCerrar } = require("../dominio/cierreProyecto");
 const { esSuperusuario } = require("../dominio/permisos");
 const { ErrorSinPermiso } = require("../dominio/erroresPermisos");
 const proyectoActividadesRepositorio = require("../repositorios/proyectoActividadesRepositorio");
@@ -252,6 +253,19 @@ async function exigirActividadesCompletas(pool, proyecto) {
   );
 }
 
+// Cierre verificado (Fase 7a, dominio/cierreProyecto.js): lo técnico, lo documental, lo
+// administrativo y lo contractual. Va después de exigir todas las actividades completadas.
+async function exigirCierreVerificado(pool, proyecto) {
+  const hechos = await proyectoDocumentosRepositorio.hechosParaCierre(pool, proyecto.id);
+  const faltantes = faltantesParaCerrar(hechos, proyecto.id);
+  if (faltantes.length === 0) return;
+  const lista = faltantes.map((f) => f.etiqueta).join("; ");
+  throw new ErrorFaseSinDocumento(
+    `No se puede cerrar ${proyecto.codigo_pry}: falta ${lista}.`,
+    faltantes
+  );
+}
+
 // Pasar a una fase exige su documento (dominio/requisitosDeFase.js). Solo el de
 // la fase a la que se pasa: los proyectos que ya avanzaron no se bloquean.
 async function exigirDocumentoDeFase(pool, proyecto, destino) {
@@ -297,6 +311,7 @@ async function cambiarEstadoProyecto(pool, id, estadoDestino, usuarioId, observa
     }
     if (estadoDestino === ESTADOS.CERRADO) {
       await exigirActividadesCompletas(pool, anterior);
+      await exigirCierreVerificado(pool, anterior);
     }
     await exigirDocumentoDeFase(pool, anterior, estadoDestino);
   }
@@ -354,6 +369,11 @@ async function obtenerFaseProyecto(pool, id, usuarioId) {
   if (siguiente && requisitoDeFase(siguiente)) {
     const hechos = await proyectoDocumentosRepositorio.documentosDelProyecto(pool, id);
     faltantes = faltantesParaPasar(siguiente, hechos, id);
+  }
+  // Seguimiento solo pasa a Cerrado: lo que falta es el cierre verificado (Fase 7a).
+  if (proyecto.estado === ESTADOS.SEGUIMIENTO) {
+    const hechos = await proyectoDocumentosRepositorio.hechosParaCierre(pool, id);
+    faltantes = faltantesParaCerrar(hechos, id);
   }
   const anteriores = fasesAnteriores(proyecto.estado);
   const puede = anteriores.length > 0 && (await puedeDevolver(pool, proyecto, usuarioId));

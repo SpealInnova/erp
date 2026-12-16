@@ -56,9 +56,20 @@
   const ICONO_EVIDENCIAS =
     '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 7.5 8.2 12.8a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3l-5.6 5.6a1.1 1.1 0 0 1-1.5-1.5l5.1-5.1"/></svg>';
 
-  // "completada" se guarda igual, pero se muestra como "Finalizado".
-  const TEXTO_ESTADO = { pendiente: "Pendiente", en_curso: "En curso", completada: "Finalizado" };
-  const TIPO_ESTADO = { pendiente: "mute", en_curso: "info", completada: "good" };
+  // "completada" se guarda igual, pero se muestra como "Finalizado". "por_aprobar": una
+  // crítica que se pidió finalizar y espera la aprobación de otra persona (Fase 7a).
+  const TEXTO_ESTADO = {
+    pendiente: "Pendiente",
+    en_curso: "En curso",
+    por_aprobar: "Por aprobar",
+    completada: "Finalizado",
+  };
+  const TIPO_ESTADO = {
+    pendiente: "mute",
+    en_curso: "info",
+    por_aprobar: "warn",
+    completada: "good",
+  };
   // La prioridad Normal no se muestra.
   const TEXTO_PRIORIDAD = { alta: "Alta", urgente: "Urgente" };
   const TIPO_PRIORIDAD = { alta: "alta", urgente: "crit" };
@@ -72,6 +83,8 @@
       ["❚❚ Pausar", "pendiente"],
       ["✓ Finalizar", "completada"],
     ],
+    // Retira el pedido de aprobación (la aprueba o la devuelve otra persona).
+    por_aprobar: [["↺ Reabrir", "en_curso"]],
     completada: [["↺ Reabrir", "pendiente"]],
   };
 
@@ -350,6 +363,7 @@
       const { actividad } = tarea;
       const completada = actividad.estado === "completada";
       const enCurso = actividad.estado === "en_curso";
+      const porAprobar = actividad.estado === "por_aprobar";
       const prioridad = TEXTO_PRIORIDAD[actividad.prioridad] ? actividad.prioridad : null;
       let desde = diasEntre(rango.inicio, tarea.inicio);
       let hasta = diasEntre(rango.inicio, tarea.fin);
@@ -358,13 +372,15 @@
       hasta = Math.min(Math.max(hasta, desde), rango.total - 1);
 
       const fila = crear("div", "gantt-fila");
-      const texto = `${completada ? "✓ " : enCurso ? "▶ " : ""}${actividad.descripcion}`;
+      const marca = completada ? "✓ " : porAprobar ? "⧗ " : enCurso ? "▶ " : "";
+      const texto = `${marca}${actividad.descripcion}`;
 
       const barra = crear("button", "gantt-barra");
       barra.type = "button";
       barra.dataset.actividadId = String(actividad.id);
       if (completada) barra.classList.add("gantt-barra--completada");
       if (enCurso) barra.classList.add("gantt-barra--en-curso");
+      if (porAprobar) barra.classList.add("gantt-barra--por-aprobar");
       if (prioridad) {
         barra.classList.add(`gantt-barra--prioridad-${prioridad}`);
         barra.append(crear("span", "gantt-prioridad", "!"));
@@ -605,6 +621,7 @@
       etiquetas.append(
         pill(TEXTO_ESTADO[actividad.estado] || "Pendiente", TIPO_ESTADO[actividad.estado] || "mute")
       );
+      if (actividad.es_critica) etiquetas.append(window.actividadesCriticas.pillCritica());
       if (TEXTO_PRIORIDAD[actividad.prioridad]) {
         etiquetas.append(
           pill(TEXTO_PRIORIDAD[actividad.prioridad], TIPO_PRIORIDAD[actividad.prioridad])
@@ -644,6 +661,7 @@
             )}`
       );
       dato("Responsable", nombreUsuario(actividad.responsable_id) || "Sin asignar");
+      datosDeCierre(actividad).forEach(([nombre, valor]) => dato(nombre, valor));
 
       // Iniciar / Pausar / Finalizar desde el resumen: cada cambio queda en
       // las transiciones y alimenta los tiempos de los procesos.
@@ -658,9 +676,13 @@
         b.type = "button";
         b.addEventListener("click", async () => {
           b.disabled = true;
-          const r = await api("PUT", `/proyectos/${proyectoId}/actividades/${actividad.id}`, {
+          const r = await window.actividadesCriticas.guardar(proyectoId, actividad.id, {
             estado: destino,
           });
+          if (r.cancelado) {
+            b.disabled = false;
+            return;
+          }
           if (r.status !== 200) {
             b.disabled = false;
             mostrarError(r.cuerpo?.error || "No se pudo cambiar el estado de la actividad.");
@@ -671,6 +693,16 @@
         });
         acciones.append(b);
       });
+      // Una crítica por aprobar: la aprueba o la devuelve otra persona con el permiso.
+      acciones.append(
+        ...window.actividadesCriticas.botonesDecision(proyectoId, actividad, {
+          mostrarError,
+          alCambiar: async () => {
+            cerrarPopup();
+            await alCambiar();
+          },
+        })
+      );
 
       caja.append(cabecera, titulo, datos, acciones, dondeSeHace(actividad, tarea, barra));
       if (tarea.provisional) {
@@ -719,6 +751,24 @@
       engranaje.focus({ preventScroll: true });
     }
 
+    // Quién la finalizó, quién la aprobó y la causa del retraso (Fase 7a).
+    function datosDeCierre(actividad) {
+      const filas = [];
+      const quien = (id) => nombreUsuario(id) || "otra persona";
+      if (actividad.estado === "por_aprobar") {
+        filas.push(["Por aprobar", `La finalizó ${quien(actividad.completada_por)}`]);
+      }
+      if (actividad.aprobada_por) filas.push(["Aprobada por", quien(actividad.aprobada_por)]);
+      if (actividad.causa_retraso) {
+        const causa = window.actividadesCriticas.TEXTO_CAUSA[actividad.causa_retraso];
+        const detalle = actividad.causa_retraso_detalle
+          ? `: ${actividad.causa_retraso_detalle}`
+          : "";
+        filas.push(["Causa del retraso", `${causa}${detalle}`]);
+      }
+      return filas;
+    }
+
     /* --- Ventana de gestión (engranaje) --- */
 
     function campo(etiqueta, control) {
@@ -728,6 +778,17 @@
       label.htmlFor = id;
       control.id = id;
       div.append(label, control);
+      return div;
+    }
+
+    // Casilla "Actividad crítica": finalizarla pide evidencia y la aprobación de otra persona.
+    function campoCritica(casilla) {
+      const div = crear("div", "campo campo-casilla");
+      const id = `gantt-campo-${++secuenciaIds}`;
+      casilla.id = id;
+      const label = crear("label", "", " Actividad crítica (pide evidencia y aprobación)");
+      label.htmlFor = id;
+      div.append(casilla, label);
       return div;
     }
 
@@ -783,14 +844,27 @@
         [{ valor: "", texto: "— Sin asignar —" }, ...usuarios],
         actividad.responsable_id ? String(actividad.responsable_id) : ""
       );
+      const porAprobar = actividad.estado === "por_aprobar";
       const estado = selector(
         [
           { valor: "pendiente", texto: "Pendiente" },
           { valor: "en_curso", texto: "En curso" },
-          { valor: "completada", texto: "Finalizado" },
+          ...(porAprobar ? [{ valor: "por_aprobar", texto: "Por aprobar" }] : []),
+          {
+            valor: "completada",
+            texto: actividad.es_critica ? "Finalizado (pide aprobación)" : "Finalizado",
+          },
         ],
         TEXTO_ESTADO[actividad.estado] ? actividad.estado : "pendiente"
       );
+      // Marcar como crítica (Fase 7a): con el permiso, sin documento y sin finalizar.
+      const critica = document.createElement("input");
+      critica.type = "checkbox";
+      critica.checked = Boolean(actividad.es_critica);
+      critica.disabled =
+        !window.actividadesCriticas.puedeMarcar() ||
+        Boolean(actividad.documento) ||
+        ["completada", "por_aprobar"].includes(actividad.estado);
       // Alta se resalta en amarillo y Urgente en rojo; Normal no se muestra.
       const prioridad = selector(
         [
@@ -818,6 +892,7 @@
         campo("Responsable", responsable),
         campo("Estado", estado),
         campo("Prioridad", prioridad),
+        campoCritica(critica),
         campo(tieneFechas ? "Fecha de inicio *" : "Fecha de inicio", fechaInicio),
         campo(tieneFechas ? "Fecha de fin *" : "Fecha de fin", fechaFin)
       );
@@ -856,6 +931,7 @@
         const resp = responsable.value ? Number(responsable.value) : null;
         if (resp !== (actividad.responsable_id || null)) datos.responsable_id = resp;
         if (estado.value !== actividad.estado) datos.estado = estado.value;
+        if (critica.checked !== Boolean(actividad.es_critica)) datos.es_critica = critica.checked;
         if (prioridad.value !== (actividad.prioridad || "normal"))
           datos.prioridad = prioridad.value;
 
@@ -885,8 +961,9 @@
           return;
         }
         guardar.disabled = true;
-        const r = await api("PUT", `/proyectos/${proyectoId}/actividades/${actividad.id}`, datos);
+        const r = await window.actividadesCriticas.guardar(proyectoId, actividad.id, datos);
         guardar.disabled = false;
+        if (r.cancelado) return;
         if (r.status !== 200) {
           mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar la actividad."));
           return;

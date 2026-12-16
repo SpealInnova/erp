@@ -240,8 +240,38 @@ async function destinosDelProyecto(pool, proyectoId) {
   };
 }
 
+// Lo que revisa el cierre verificado (Fase 7a, dominio/cierreProyecto.js): los documentos del
+// proyecto más las críticas sin aprobar, las OC sin pagar y las requisiciones abiertas.
+const OC_PAGADA = [ESTADOS_OC.PAGA, ESTADOS_OC.CONTABILIZADA];
+
+async function hechosParaCierre(pool, proyectoId) {
+  const documentos = await documentosDelProyecto(pool, proyectoId);
+  const [[fila]] = await pool.query(
+    `SELECT
+       (SELECT COUNT(*) FROM proyecto_modelos
+          WHERE proyecto_id = ? AND deleted_at IS NULL) AS lineas_modelo,
+       (SELECT COUNT(*) FROM proyecto_actividades
+          WHERE proyecto_id = ? AND deleted_at IS NULL AND es_critica = 1
+            AND (estado <> 'completada' OR aprobada_en IS NULL)) AS criticas_sin_aprobar,
+       (SELECT COUNT(*) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
+          WHERE r.proyecto_id = ? AND oc.deleted_at IS NULL AND r.deleted_at IS NULL
+            AND oc.estado NOT IN (?)) AS oc_sin_pagar,
+       (SELECT COUNT(*) FROM requisiciones
+          WHERE proyecto_id = ? AND deleted_at IS NULL AND estado <> ?) AS requisiciones_abiertas`,
+    [proyectoId, proyectoId, proyectoId, OC_PAGADA, proyectoId, ESTADOS_REQUISICION.CERRADA]
+  );
+  return {
+    ...documentos,
+    con_modelos: Number(fila.lineas_modelo) > 0,
+    criticas_sin_aprobar: Number(fila.criticas_sin_aprobar),
+    oc_sin_pagar: Number(fila.oc_sin_pagar),
+    requisiciones_abiertas: Number(fila.requisiciones_abiertas),
+  };
+}
+
 module.exports = {
   documentosDelProyecto,
+  hechosParaCierre,
   destinosDelProyecto,
   contarDocumentosEnlazados,
   obtenerCotizacion,

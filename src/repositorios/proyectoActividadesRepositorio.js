@@ -21,6 +21,7 @@ async function crear(pool, proyectoId, datos) {
   return resultado.insertId;
 }
 
+// es_critica: las de la lista de dominio/actividadesCriticas.js (Fase 7a).
 async function crearMuchas(pool, proyectoId, actividades, usuarioId) {
   if (actividades.length === 0) {
     return;
@@ -32,11 +33,12 @@ async function crearMuchas(pool, proyectoId, actividades, usuarioId) {
     actividad.descripcion,
     actividad.orden || 0,
     "pendiente",
+    actividad.es_critica ? 1 : 0,
     usuarioId || null,
   ]);
   await pool.query(
     `INSERT INTO proyecto_actividades
-      (proyecto_id, fase, categoria, descripcion, orden, estado, created_by)
+      (proyecto_id, fase, categoria, descripcion, orden, estado, es_critica, created_by)
      VALUES ?`,
     [valores]
   );
@@ -93,6 +95,19 @@ async function actualizar(pool, id, datos) {
     ...valores,
     id,
   ]);
+}
+
+// Actualiza solo si sigue en `estado` (decidir una crítica por aprobar, Fase 7a): si otra
+// persona ya la decidió no cambia nada. Devuelve cuántas filas cambió.
+async function actualizarSiEstado(pool, id, estado, datos) {
+  const campos = Object.keys(datos);
+  const asignaciones = campos.map((campo) => `${campo} = ?`).join(", ");
+  const [resultado] = await pool.query(
+    `UPDATE proyecto_actividades SET ${asignaciones}
+      WHERE id = ? AND estado = ? AND deleted_at IS NULL`,
+    [...campos.map((campo) => datos[campo]), id, estado]
+  );
+  return resultado.affectedRows;
 }
 
 async function softDelete(pool, id) {
@@ -229,6 +244,27 @@ async function contarEvidenciasPorFase(pool, proyectoId) {
   return Object.fromEntries(filas.map((f) => [f.fase, Number(f.n)]));
 }
 
+// Evidencias (archivos adjuntos vigentes) de una actividad.
+async function contarEvidencias(pool, actividadId) {
+  const [[fila]] = await pool.query(
+    `SELECT COUNT(*) AS n FROM archivos_adjuntos
+      WHERE tabla = 'proyecto_actividades' AND registro_id = ? AND deleted_at IS NULL`,
+    [actividadId]
+  );
+  return Number(fila.n);
+}
+
+// Responsables de una etapa del proyecto, activos, con su cargo (para ver quién tiene un permiso).
+async function listarResponsablesDeEtapa(pool, proyectoId, fase) {
+  const [filas] = await pool.query(
+    `SELECT u.id, u.rol, u.cargo, u.activo FROM proyecto_fase_responsables r
+       JOIN usuarios u ON u.id = r.usuario_id AND u.deleted_at IS NULL AND u.activo = 1
+      WHERE r.proyecto_id = ? AND r.fase = ? AND r.deleted_at IS NULL`,
+    [proyectoId, fase]
+  );
+  return filas;
+}
+
 // Responsables de las actividades de una fase (personas vinculadas a la fase).
 async function listarResponsablesDeFase(pool, proyectoId, fase) {
   const [filas] = await pool.query(
@@ -242,6 +278,8 @@ async function listarResponsablesDeFase(pool, proyectoId, fase) {
 module.exports = {
   contarSinCompletarPorFase,
   contarEvidenciasPorFase,
+  contarEvidencias,
+  listarResponsablesDeEtapa,
   listarResponsablesDeFase,
   listarPendientesDeUsuario,
   contarPendientesDeUsuario,
@@ -253,5 +291,6 @@ module.exports = {
   contarPlantillaPorProyectoYFase,
   siguienteOrden,
   actualizar,
+  actualizarSiEstado,
   softDelete,
 };

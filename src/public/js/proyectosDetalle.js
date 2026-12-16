@@ -150,17 +150,33 @@
       avisar("Guardando…");
       let r;
       try {
-        r = await api("PUT", `/proyectos/${id}/actividades/${actividad.id}`, cambios);
+        // Si se finaliza tarde pide la causa; una crítica queda por aprobar (Fase 7a).
+        r = await window.actividadesCriticas.guardar(id, actividad.id, cambios);
       } catch (error) {
         if (error.message === "sesion-expirada") return;
         r = { status: 0 };
+      }
+      if (r.cancelado) {
+        revertir();
+        avisar("");
+        return;
       }
       if (r.status !== 200) {
         revertir();
         avisar(r.cuerpo?.error || "No se pudo guardar. Inténtalo de nuevo.", true);
         return;
       }
-      Object.assign(actividad, cambios);
+      Object.assign(
+        actividad,
+        cambios,
+        r.cuerpo.actividad ? { estado: r.cuerpo.actividad.estado } : {}
+      );
+      if (actividad.estado === window.actividadesCriticas.POR_APROBAR) {
+        estado.value = actividad.estado;
+        avisar("Guardado: es crítica y quedó por aprobar");
+        alGuardar();
+        return;
+      }
       fila.classList.toggle("finalizada", actividad.estado === "completada");
       avisar("Guardado");
       alGuardar();
@@ -175,7 +191,13 @@
       });
     }
 
-    const estado = selector(ESTADOS_ACTIVIDAD, actividad.estado);
+    // "Por aprobar" solo aparece en la crítica que lo está (Fase 7a); la pone el servidor.
+    const estado = selector(
+      [...ESTADOS_ACTIVIDAD, ["por_aprobar", "Por aprobar"]],
+      actividad.estado
+    );
+    estado.querySelector('option[value="por_aprobar"]').disabled = true;
+    estado.querySelector('option[value="por_aprobar"]').hidden = actividad.estado !== "por_aprobar";
     const prioridad = selector(PRIORIDADES, actividad.prioridad || "normal");
     const responsable = selector(
       [["", "— Sin asignar —"], ...usuarios.map((u) => [u.valor, u.texto])],

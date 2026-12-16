@@ -12,7 +12,7 @@ vacía en cada corrida). Llevan conteos y códigos
 
 | Comando | Dónde corre | Qué hace |
 |---|---|---|
-| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D17 (solo lectura) |
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D18 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
@@ -109,6 +109,7 @@ cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** s
 | D15 Datos eliminados | a. Documentos de un proyecto eliminado (desde la 5 también cotizaciones) · b. Proyectos de un cliente eliminado |
 | D16 Gestión de riesgos | a. Expediente aprobado sin plan FO-ID-009 aprobado o sin la lista FO-ID-010 "aprobada" · b. Expediente aprobado con riesgos sin verificación del control o sin "aceptable" (desde la 6a solo los datos anteriores) |
 | D17 Cambios de diseño | a. Cambio aprobado sin la evaluación de impacto completa (desde la 6c solo los datos anteriores) |
+| D18 Cierre verificado | Proyecto cerrado sin lo a. técnico (FAT conforme y acta de entrega), b. documental (críticas aprobadas), c. administrativo (OC pagadas y requisiciones cerradas) o d. contractual (acta de cierre) del cierre (desde la 7a solo los datos anteriores) |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -613,6 +614,36 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
     escenario y de los datos ficticios);
   - revisión de sitio local: 68 de 68 pantallas.
 
+## Fase 7a: actividades críticas, causas de retraso y cierre verificado (2026-12-15)
+
+Primera etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 3.4 y 6.8).
+
+- **Reglas:** `src/dominio/actividadesCriticas.js` (las 15 críticas, las causas de retraso y el
+  estado `por_aprobar`) y `src/dominio/cierreProyecto.js` (el cierre verificado).
+- **Actividad crítica:** finalizarla pide al menos una evidencia y la deja "Por aprobar"; la
+  aprueba o la devuelve (con motivo) otra persona con el permiso nuevo
+  `aprobar_actividad_critica` (Jefe de Proyectos y Director de Operaciones y Producción). El Jefe
+  de Proyectos marca o desmarca las críticas de cada proyecto; quitar una crítica pide el mismo
+  permiso. Las que se marcan solas con su documento no pueden ser críticas.
+- **Causa de retraso:** finalizar después de la fecha de fin pide la causa (cliente, proveedor,
+  diseño, producción, logística, interna u otra con su detalle). Tiempos y KPI muestra "Retrasos
+  por causa".
+- **Cierre verificado:** pasar a Cerrado pide además la FAT conforme de cada equipo y el acta de
+  entrega, las críticas aprobadas, las OC pagadas o contabilizadas, las requisiciones cerradas y
+  el acta de cierre. La ficha lo muestra en "Falta por completar" desde Seguimiento.
+- **Migraciones 119 y 120:** columnas nuevas en `proyecto_actividades` (aditiva) y, solo datos,
+  las críticas de la lista abiertas en los proyectos activos (las completadas no se tocan). Se
+  pueden repetir. `docs/prechequeo-produccion.sql`, secciones 22 a 25.
+- **Escenario:** prueba que una crítica no se finaliza sin evidencia (409) y cuenta las críticas
+  del proyecto. Los datos ficticios no cambian: sus proyectos ya traen las críticas al sembrar
+  cada fase.
+- **Medición (2026-12-15, `erp_eval`):**
+  - migraciones 119 y 120: 4.011 actividades marcadas como críticas de 47.303;
+  - escenario: 4 provocadas, 18 prevenidas (17 en la 6e); 84 peticiones, 296 campos digitados
+    y 136 elegidos (sin cambio: la crítica se prueba con un intento rechazado);
+  - auditor: D18 en 0 (no hay proyectos cerrados en `erp_eval`);
+  - revisión de sitio local: 68 de 68 pantallas.
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -701,5 +732,15 @@ Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones 
   la aprobación y guardar lo mismo no, auditoría con las pruebas, justificación obligatoria para
   aprobar un cambio y observaciones opcionales; en la pantalla, la tabla de pruebas, "Aprobar
   módulo lógico" y la justificación en el diálogo de impacto).
+- `tests/unit/actividadesCriticas.test.js`, `tests/unit/cierreProyecto.test.js`,
+  `tests/integration/actividadesCriticas.test.js` y `tests/e2e/actividades-criticas.spec.js`: la
+  Fase 7a (las críticas existen en la plantilla, ninguna se marca sola y la migración 120 tiene
+  la misma lista; nacen críticas al sembrar la fase; sin evidencia 409; por aprobar con aviso al
+  responsable; sin el permiso 403; quien la finalizó no la aprueba; devolver sin motivo 400;
+  transición y auditoría; marcar, desmarcar y quitar con permiso; causa de retraso con 409 y
+  `requiere`, "otra" con detalle; cierre verificado con lo técnico, documental, administrativo y
+  contractual; en la pantalla, el diálogo de la causa, "Por aprobar" y "✓ Aprobar"). D18 en
+  `tests/integration/auditoriaDesconexiones.test.js` y "Retrasos por causa" en
+  `tests/unit/tiemposProcesos.test.js`.
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

@@ -2,6 +2,7 @@ const proyectoActividadesServicio = require("../servicios/proyectoActividades");
 const {
   crearActividadSchema,
   actualizarActividadSchema,
+  decidirActividadSchema,
 } = require("../validaciones/proyectoActividadesSchemas");
 
 function crearProyectoActividadesControlador(pool) {
@@ -35,13 +36,25 @@ function crearProyectoActividadesControlador(pool) {
     res.status(200).json({ actividad });
   }
 
+  async function decidir(req, res) {
+    const id = Number(req.params.id);
+    const datos = decidirActividadSchema.parse(req.body);
+    const actividad = await proyectoActividadesServicio.decidirActividad(
+      pool,
+      id,
+      datos,
+      req.usuario.id
+    );
+    res.status(200).json({ actividad });
+  }
+
   async function eliminar(req, res) {
     const id = Number(req.params.id);
     await proyectoActividadesServicio.eliminarActividad(pool, id, req.usuario.id);
     res.status(204).send();
   }
 
-  return { crear, listar, actualizar, eliminar };
+  return { crear, listar, actualizar, decidir, eliminar };
 }
 
 module.exports = { crearProyectoActividadesControlador };

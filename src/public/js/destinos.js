@@ -1,4 +1,4 @@
-/* global api, alerta, boton, enrutar */
+/* global alerta, boton, enrutar */
 /* ------------------------------------------------------------------
    "Ir a…" de una actividad: lleva a la pantalla donde se hace, resalta el
    campo o la sección y muestra arriba de qué actividad se viene, con
@@ -115,13 +115,14 @@
     if (!origen.seMarcaSola) {
       const finalizar = boton("Marcar como finalizada", async () => {
         finalizar.disabled = true;
-        const r = await api(
-          "PUT",
-          `/proyectos/${origen.proyectoId}/actividades/${origen.actividadId}`,
-          {
-            estado: "completada",
-          }
-        );
+        // Si se finaliza tarde pide la causa; una crítica queda por aprobar (Fase 7a).
+        const r = await window.actividadesCriticas.guardar(origen.proyectoId, origen.actividadId, {
+          estado: "completada",
+        });
+        if (r.cancelado) {
+          finalizar.disabled = false;
+          return;
+        }
         if (r.status !== 200) {
           finalizar.disabled = false;
           mensaje.replaceChildren(
@@ -131,10 +132,13 @@
         }
         guardarOrigen(null);
         finalizar.remove();
+        const porAprobar = r.cuerpo.actividad?.estado === window.actividadesCriticas.POR_APROBAR;
         texto.replaceChildren(
           "Listo: ",
           crear("b", "", `«${origen.descripcion}»`),
-          ` quedó finalizada en ${origen.codigo || "el proyecto"}.`
+          porAprobar
+            ? ` es crítica: quedó por aprobar en ${origen.codigo || "el proyecto"}.`
+            : ` quedó finalizada en ${origen.codigo || "el proyecto"}.`
         );
         mensaje.replaceChildren();
         volver.focus();

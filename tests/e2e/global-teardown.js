@@ -211,6 +211,12 @@ module.exports = async function globalTeardown() {
        WHERE p.responsable_id IN (?) OR p.nombre_proyecto LIKE ?`,
       [idsUsuarios, `${PREFIJO_DATOS_E2E}%`]
     );
+    // Carpeta de Drive del proyecto: la crea la primera evidencia (p. ej. la de una actividad
+    // crítica, Fase 7a).
+    await pool.query(
+      `DELETE FROM proyecto_drive_carpetas WHERE proyecto_id IN (${proyectosE2E})`,
+      parametrosE2E
+    );
     // Las cotizaciones apuntan a su proyecto (Fase 4): se sueltan antes.
     await pool.query(
       `UPDATE cotizaciones SET proyecto_id = NULL WHERE proyecto_id IN (${proyectosE2E})`,

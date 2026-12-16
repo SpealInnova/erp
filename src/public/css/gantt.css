@@ -705,6 +705,12 @@ html[data-contraste="alto"] .gantt-marco {
   );
 }
 
+/* Por aprobar (crítica que espera la aprobación de otra persona, Fase 7a): borde punteado */
+.gantt-barra--por-aprobar {
+  outline: 2px dashed var(--warn);
+  outline-offset: -2px;
+}
+
 /* Prioridad: Alta en amarillo y Urgente en rojo (Normal no se muestra) */
 .gantt-prioridad {
   position: absolute;

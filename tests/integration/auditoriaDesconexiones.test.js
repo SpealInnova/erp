@@ -65,6 +65,7 @@ describe("auditor de desconexiones", () => {
     pryF6: `PRY-F6-${s}`,
     pryF7: `PRY-F7-${s}`,
     expF7: `EXP-F7-${s}`,
+    pryF8: `PRY-F8-${s}`,
   };
 
   beforeAll(async () => {
@@ -546,6 +547,18 @@ describe("auditor de desconexiones", () => {
     await proyecto(`PRY-DB1-${s}`, { cotizacion_id: cotDoble });
     await proyecto(`PRY-DB2-${s}`, { cotizacion_id: cotDoble });
 
+    // Fase 7a: proyecto cerrado antes del cierre verificado, sin actas y con una crítica sin
+    // aprobar (D18).
+    const cerrado = await proyecto(C.pryF8, { estado: "cerrado" });
+    await insertar("proyecto_actividades", {
+      proyecto_id: cerrado,
+      fase: "sat",
+      categoria: "Cierre de puesta en marcha",
+      descripcion: "Cargar evidencias SAT",
+      estado: "completada",
+      es_critica: 1,
+    });
+
     medicion = await auditar(leer);
   });
 
@@ -609,6 +622,15 @@ describe("auditor de desconexiones", () => {
     ["D16.b", "expF4"],
   ])("%s detecta el caso armado (%s)", (id, caso) => {
     expect(indicador(id).casos).toContain(C[caso]);
+  });
+
+  // Fase 7a: el proyecto cerrado sin actas y con una crítica sin aprobar sale en D18.
+  test("D18 muestra los proyectos cerrados que no pasarían el cierre verificado", () => {
+    expect(indicador("D18.a").casos).toContain(C.pryF8);
+    expect(indicador("D18.b").casos).toContain(C.pryF8);
+    expect(indicador("D18.c").casos).not.toContain(C.pryF8);
+    expect(indicador("D18.d").casos).toContain(C.pryF8);
+    expect(indicador("D18.a").casos).not.toContain(C.pryF1);
   });
 
   // Fase 6c: el cambio aprobado de F2 no tiene evaluación de impacto (anterior a la 6c).

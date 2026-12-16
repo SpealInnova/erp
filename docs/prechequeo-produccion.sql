@@ -253,3 +253,70 @@ JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
 WHERE c.deleted_at IS NULL AND c.estado = 'aprobado'
   AND c.documentos_afectados IS NOT NULL
 ORDER BY e.codigo_expediente, c.numero;
+
+-- ---------------------------------------------------------------------------
+-- Fase 7a: actividades críticas, causas de retraso y cierre verificado
+-- (migraciones 119 y 120). No bloquean el despliegue. Usan el esquema de la 6e
+-- (corren antes de las migraciones 119 y 120).
+-- ---------------------------------------------------------------------------
+
+-- 22) Actividades que la migración 120 marcará como críticas: las de la lista
+--     inicial, abiertas, en proyectos activos. Desde la 7a, finalizarlas pide al
+--     menos una evidencia y la aprobación del Jefe de Proyectos o del Director
+--     de Operaciones y Producción (otra persona que quien la finaliza).
+SELECT p.codigo_pry, a.fase, a.descripcion, a.estado,
+       (SELECT COUNT(*) FROM archivos_adjuntos aa
+        WHERE aa.tabla = 'proyecto_actividades' AND aa.registro_id = a.id
+          AND aa.deleted_at IS NULL) AS evidencias
+FROM proyecto_actividades a
+JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
+WHERE a.deleted_at IS NULL AND a.origen = 'plantilla' AND a.estado <> 'completada'
+  AND p.estado NOT IN ('cerrado', 'cancelado')
+  AND (a.fase, a.descripcion) IN (
+    ('planeacion', 'Validar información inicial del proyecto'),
+    ('planeacion', 'Definir entregables del proyecto'),
+    ('diseno', 'Aprobar diseño final'),
+    ('diseno', 'Liberar información para producción'),
+    ('compras', 'Inspeccionar materiales recibidos'),
+    ('compras', 'Reportar material no conforme'),
+    ('produccion', 'Entregar equipo a control de calidad'),
+    ('calidad_fat', 'Realizar prueba de presión'),
+    ('calidad_fat', 'Realizar prueba de caudal'),
+    ('calidad_fat', 'Realizar prueba de pureza'),
+    ('calidad_fat', 'Liberar equipo para despacho'),
+    ('logistica', 'Tomar evidencia antes del despacho'),
+    ('sat', 'Firmar acta de puesta en marcha'),
+    ('sat', 'Cargar evidencias SAT'),
+    ('sat', 'Liberar equipo en operación')
+  )
+ORDER BY p.codigo_pry, a.orden;
+
+-- 23) Quién podrá aprobar las críticas: usuarios activos con el cargo exacto
+--     (además del Gerente General y el rol admin). Si no hay ninguno, nadie
+--     fuera de la gerencia podrá aprobarlas.
+SELECT id, nombre, cargo
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo IN ('Jefe de Proyectos', 'Director de Operaciones y Producción')
+ORDER BY cargo, nombre;
+
+-- 24) Proyectos en Seguimiento: desde la 7a, cerrarlos pide además el cierre
+--     verificado (FAT conforme y acta de entrega, críticas aprobadas, OC pagadas
+--     o contabilizadas, requisiciones cerradas y acta de cierre). Aquí, lo
+--     administrativo que tienen abierto.
+SELECT p.codigo_pry,
+       (SELECT COUNT(*) FROM ordenes_compra oc JOIN requisiciones r ON r.id = oc.requisicion_id
+        WHERE r.proyecto_id = p.id AND oc.deleted_at IS NULL AND r.deleted_at IS NULL
+          AND oc.estado NOT IN ('paga', 'contabilizada')) AS oc_sin_pagar,
+       (SELECT COUNT(*) FROM requisiciones r
+        WHERE r.proyecto_id = p.id AND r.deleted_at IS NULL
+          AND r.estado <> 'cerrada') AS requisiciones_abiertas
+FROM proyectos p
+WHERE p.deleted_at IS NULL AND p.estado = 'seguimiento'
+ORDER BY p.codigo_pry;
+
+-- 25) Proyectos ya cerrados: no se tocan. El auditor muestra en D18 los que hoy
+--     no pasarían el cierre verificado.
+SELECT COUNT(*) AS proyectos_cerrados
+FROM proyectos
+WHERE deleted_at IS NULL AND estado = 'cerrado';

@@ -11,6 +11,9 @@ const {
 const {
   ErrorActividadNoEncontrada,
   ErrorActividadConDocumento,
+  ErrorActividadCritica,
+  ErrorCausaRetraso,
+  ErrorDevolucionSinMotivo,
 } = require("../dominio/erroresProyectoActividades");
 const proyectoDocumentosRepositorio = require("../repositorios/proyectoDocumentosRepositorio");
 const {
@@ -21,6 +24,10 @@ const {
 const { destinoDe } = require("../dominio/destinosActividades");
 const transiciones = require("./transiciones");
 const { ESTADOS_TRABAJO, PRIORIDADES, TEXTO_PRIORIDAD } = require("../dominio/trabajo");
+const criticas = require("../dominio/actividadesCriticas");
+const { hoyEnColombia } = require("../dominio/fechaColombia");
+const { tienePermiso } = require("../dominio/permisos");
+const { exigirPermiso, exigirOtroAprobador } = require("./autorizacion");
 
 const TABLA = "proyecto_actividades";
 
@@ -49,7 +56,12 @@ async function generarActividadesParaFase(pool, proyectoId, fase, usuarioId) {
   if (yaGeneradas > 0) {
     return;
   }
-  await proyectoActividadesRepositorio.crearMuchas(pool, proyectoId, plantillas, usuarioId);
+  // Las de la lista de actividades críticas nacen críticas (Fase 7a).
+  const conCriticas = plantillas.map((p) => ({
+    ...p,
+    es_critica: criticas.esCriticaDePlantilla(p),
+  }));
+  await proyectoActividadesRepositorio.crearMuchas(pool, proyectoId, conCriticas, usuarioId);
 }
 
 // documento: { texto, enlace } en las actividades que se marcan solas con su
@@ -170,11 +182,73 @@ async function exigirDocumentoDeActividad(pool, anterior, { estado: estadoNuevo,
   }
 }
 
+// Marcar o desmarcar una actividad como crítica (Fase 7a): con el permiso, sin que esté
+// finalizada o por aprobar y nunca en las que se marcan solas con su documento.
+async function exigirCambioDeCritica(pool, anterior, usuarioId) {
+  await exigirPermiso(pool, usuarioId, criticas.PERMISO_CRITICAS);
+  if (!criticas.puedeSerCritica(anterior)) {
+    throw new ErrorActividadCritica(
+      `"${anterior.descripcion}" se marca sola con su documento, que es su evidencia: no puede ser crítica.`
+    );
+  }
+  if (criticas.estaFinalizadaOPorAprobar(anterior.estado)) {
+    throw new ErrorActividadCritica(
+      `"${anterior.descripcion}" ya está finalizada o por aprobar: reábrela antes de cambiar si es crítica.`
+    );
+  }
+}
+
+const textoDia = (fecha) =>
+  new Date(fecha).toLocaleDateString("es-CO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+
+// Finalizar a mano (Fase 7a): después de la fecha de fin pide la causa del retraso; si es
+// crítica pide al menos una evidencia y queda por aprobar. Devuelve los cambios a guardar.
+async function cambiosAlFinalizar(pool, anterior, datos, esCritica) {
+  const cambios = { causa_retraso: null, causa_retraso_detalle: null };
+  if (criticas.estaAtrasada(anterior.fecha_fin, hoyEnColombia())) {
+    const falta = criticas.faltaCausa(datos);
+    if (falta) {
+      throw new ErrorCausaRetraso(
+        `"${anterior.descripcion}" se finaliza después de su fecha de fin (${textoDia(anterior.fecha_fin)}): indica ${falta}.`,
+        falta === "la causa del retraso" ? "causa_retraso" : "causa_retraso_detalle"
+      );
+    }
+    cambios.causa_retraso = datos.causa_retraso;
+    const detalle = String(datos.causa_retraso_detalle || "").trim();
+    cambios.causa_retraso_detalle = detalle || null;
+  }
+  if (esCritica) {
+    const evidencias = await proyectoActividadesRepositorio.contarEvidencias(pool, anterior.id);
+    if (evidencias === 0) {
+      throw new ErrorActividadCritica(
+        `"${anterior.descripcion}" es crítica: para finalizarla sube al menos una evidencia.`
+      );
+    }
+  }
+  cambios.estado = esCritica ? criticas.POR_APROBAR : ESTADOS_TRABAJO.COMPLETADA;
+  return cambios;
+}
+
 // opciones.porDocumento { tipo, id }: la completa el sistema con su documento
 // (sincronizarConDocumentos); queda la misma transición y auditoría.
+// datos.estado "completada" de una crítica la deja por aprobar (aprobarActividad la finaliza).
 async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } = {}) {
   const anterior = await obtenerActividad(pool, id);
   if (!porDocumento) await exigirDocumentoDeActividad(pool, anterior, datos);
+
+  // La causa del retraso solo se guarda al finalizar (cambiosAlFinalizar).
+  const pedidos = { ...datos };
+  delete pedidos.causa_retraso;
+  delete pedidos.causa_retraso_detalle;
+  const cambiaCritica =
+    datos.es_critica !== undefined && Boolean(datos.es_critica) !== Boolean(anterior.es_critica);
+  if (cambiaCritica) await exigirCambioDeCritica(pool, anterior, usuarioId);
+  if (datos.es_critica !== undefined) pedidos.es_critica = datos.es_critica ? 1 : 0;
+  const esCritica = Boolean(cambiaCritica ? datos.es_critica : anterior.es_critica);
 
   if (datos.responsable_id) {
     const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
@@ -183,26 +257,38 @@ async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } 
     }
   }
 
-  const cambios = { ...datos, updated_by: usuarioId };
-  const cambiaEstado = Boolean(datos.estado) && datos.estado !== anterior.estado;
+  const cambios = { ...pedidos, updated_by: usuarioId };
+  // Pedir finalizar una que ya está finalizada o por aprobar no cambia su estado.
   if (
     datos.estado === ESTADOS_TRABAJO.COMPLETADA &&
-    anterior.estado !== ESTADOS_TRABAJO.COMPLETADA
+    criticas.estaFinalizadaOPorAprobar(anterior.estado)
   ) {
+    delete cambios.estado;
+  } else if (datos.estado === ESTADOS_TRABAJO.COMPLETADA) {
+    Object.assign(
+      cambios,
+      porDocumento
+        ? { documento_tipo: porDocumento.tipo, documento_id: porDocumento.id }
+        : await cambiosAlFinalizar(pool, anterior, datos, esCritica)
+    );
     cambios.completada_por = usuarioId;
     cambios.completada_en = new Date();
-    if (porDocumento) {
-      cambios.documento_tipo = porDocumento.tipo;
-      cambios.documento_id = porDocumento.id;
-    }
-  } else if (datos.estado && datos.estado !== ESTADOS_TRABAJO.COMPLETADA) {
-    cambios.completada_por = null;
-    cambios.completada_en = null;
-    cambios.documento_tipo = null;
-    cambios.documento_id = null;
+  } else if (datos.estado && datos.estado !== anterior.estado) {
+    // Reabrir, pausar o retirar el pedido de aprobación: se borra lo de la finalización.
+    Object.assign(cambios, {
+      completada_por: null,
+      completada_en: null,
+      documento_tipo: null,
+      documento_id: null,
+      aprobada_por: null,
+      aprobada_en: null,
+      causa_retraso: null,
+      causa_retraso_detalle: null,
+    });
   }
+  const cambiaEstado = Boolean(cambios.estado) && cambios.estado !== anterior.estado;
   // iniciada_en guarda el primer arranque: el tiempo de espera va hasta ahí.
-  if (cambiaEstado && datos.estado === ESTADOS_TRABAJO.EN_CURSO && !anterior.iniciada_en) {
+  if (cambiaEstado && cambios.estado === ESTADOS_TRABAJO.EN_CURSO && !anterior.iniciada_en) {
     cambios.iniciada_en = new Date();
   }
 
@@ -245,6 +331,115 @@ async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } 
     datos.prioridad !== PRIORIDADES.NORMAL
   ) {
     await avisarPrioridad(pool, actualizada, usuarioId);
+  }
+
+  if (cambiaEstado && actualizada.estado === criticas.POR_APROBAR) {
+    await avisarPorAprobar(pool, actualizada, usuarioId);
+  }
+
+  return conDocumento(actualizada);
+}
+
+// A quién se avisa que una crítica quedó por aprobar: al responsable del proyecto y a los
+// responsables de su etapa que pueden aprobarla. Aprueba cualquiera con el permiso
+// (aprobar_actividad_critica), pero el aviso se queda en las personas del proyecto.
+async function avisadosPorAprobar(pool, proyecto, fase) {
+  const deEtapa = await proyectoActividadesRepositorio.listarResponsablesDeEtapa(
+    pool,
+    proyecto.id,
+    fase
+  );
+  const conPermiso = deEtapa
+    .filter((u) => tienePermiso(u, criticas.PERMISO_CRITICAS))
+    .map((u) => u.id);
+  return [proyecto.responsable_id, ...conPermiso].filter(Boolean);
+}
+
+async function avisarPorAprobar(pool, actividad, usuarioId) {
+  const proyecto = await proyectosRepositorio.obtenerPorId(pool, actividad.proyecto_id);
+  const destinatarios = new Set(await avisadosPorAprobar(pool, proyecto, actividad.fase));
+  destinatarios.delete(usuarioId);
+  for (const destinatario of destinatarios) {
+    await notificacionesServicio.notificar(pool, {
+      usuarioId: destinatario,
+      tipo: "actividad_por_aprobar",
+      mensaje: `La actividad crítica "${actividad.descripcion.slice(0, 120)}" del proyecto ${proyecto.codigo_pry} está por aprobar.`,
+      enlace: `#/proyectos/${actividad.proyecto_id}/actividades/${actividad.id}`,
+    });
+  }
+}
+
+// Aprobar o devolver una actividad crítica por aprobar (Fase 7a): con el permiso y otra persona
+// que quien la finalizó. Aprobar pide que siga teniendo evidencia; devolver, el motivo, y la deja
+// en curso. Solo cambia si sigue por aprobar (si otra persona ya la decidió, 409).
+async function decidirActividad(pool, id, { aprobar, motivo }, usuarioId) {
+  const anterior = await obtenerActividad(pool, id);
+  if (anterior.estado !== criticas.POR_APROBAR) {
+    throw new ErrorActividadCritica(`"${anterior.descripcion}" no está por aprobar.`);
+  }
+  const usuario = await exigirPermiso(pool, usuarioId, criticas.PERMISO_CRITICAS);
+  exigirOtroAprobador(usuario, anterior.completada_por);
+  const texto = String(motivo || "").trim();
+  if (!aprobar && !texto) throw new ErrorDevolucionSinMotivo();
+  if (aprobar && (await proyectoActividadesRepositorio.contarEvidencias(pool, id)) === 0) {
+    throw new ErrorActividadCritica(
+      `"${anterior.descripcion}" ya no tiene evidencias: devuélvela para que las suban.`
+    );
+  }
+
+  const cambios = aprobar
+    ? {
+        estado: ESTADOS_TRABAJO.COMPLETADA,
+        aprobada_por: usuarioId,
+        aprobada_en: new Date(),
+        updated_by: usuarioId,
+      }
+    : {
+        estado: ESTADOS_TRABAJO.EN_CURSO,
+        completada_por: null,
+        completada_en: null,
+        causa_retraso: null,
+        causa_retraso_detalle: null,
+        updated_by: usuarioId,
+      };
+  const cambiadas = await proyectoActividadesRepositorio.actualizarSiEstado(
+    pool,
+    id,
+    criticas.POR_APROBAR,
+    cambios
+  );
+  if (cambiadas === 0) {
+    throw new ErrorActividadCritica(`Otra persona ya decidió "${anterior.descripcion}".`);
+  }
+  const actualizada = await proyectoActividadesRepositorio.obtenerPorId(pool, id);
+
+  await transiciones.registrar(pool, {
+    entidad: "actividad",
+    registroId: id,
+    proyectoId: actualizada.proyecto_id,
+    estadoAnterior: anterior.estado,
+    estadoNuevo: actualizada.estado,
+    usuarioId,
+  });
+  await auditoria.registrar(pool, {
+    tabla: TABLA,
+    registroId: id,
+    accion: "actualizar",
+    usuarioId,
+    datosAnteriores: anterior,
+    datosNuevos: aprobar ? actualizada : { ...actualizada, motivo_devolucion: texto },
+  });
+
+  const proyecto = await proyectosRepositorio.obtenerPorId(pool, actualizada.proyecto_id);
+  if (anterior.completada_por && anterior.completada_por !== usuarioId) {
+    await notificacionesServicio.notificar(pool, {
+      usuarioId: anterior.completada_por,
+      tipo: aprobar ? "actividad_aprobada" : "actividad_devuelta",
+      mensaje: aprobar
+        ? `Aprobaron la actividad "${actualizada.descripcion.slice(0, 120)}" del proyecto ${proyecto.codigo_pry}.`
+        : `Devolvieron la actividad "${actualizada.descripcion.slice(0, 120)}" del proyecto ${proyecto.codigo_pry}: ${texto.slice(0, 300)}`,
+      enlace: `#/proyectos/${actualizada.proyecto_id}/actividades/${id}`,
+    });
   }
 
   return conDocumento(actualizada);
@@ -306,8 +501,11 @@ async function sincronizarConDocumentos(pool, proyectoId, usuarioId) {
   }
 }
 
+// Quitar una actividad crítica pide el mismo permiso que desmarcarla (Fase 7a): si no, quitarla
+// saltaría su aprobación.
 async function eliminarActividad(pool, id, usuarioId) {
   const anterior = await obtenerActividad(pool, id);
+  if (anterior.es_critica) await exigirPermiso(pool, usuarioId, criticas.PERMISO_CRITICAS);
   await proyectoActividadesRepositorio.softDelete(pool, id);
 
   await auditoria.registrar(pool, {
@@ -326,6 +524,7 @@ module.exports = {
   agregarActividad,
   obtenerActividad,
   actualizarActividad,
+  decidirActividad,
   eliminarActividad,
   sincronizarConDocumentos,
 };

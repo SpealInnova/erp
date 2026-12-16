@@ -23,7 +23,7 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   (`exigirProyectoActivo` en `src/servicios/coherenciaProyecto.js`); editar los demás datos de uno
   ya cerrado sí se puede. Los selectores de los formularios piden `GET /proyectos?activos=1` (más
   `incluir=<id>` con el proyecto actual del documento). Un proyecto pasa a `cerrado` solo con todas
-  sus actividades completadas; cancelar se puede con pendientes.
+  sus actividades completadas y el cierre verificado (Fase 7a); cancelar se puede con pendientes.
 - Datos obligatorios de cliente y cotización: `src/dominio/datosObligatorios.js` es la única fuente
   (dato, cómo afecta que falte y a quién). La API los devuelve en `faltantes` (listas y detalle) y
   el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
@@ -198,6 +198,34 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     impacto. D17 muestra los aprobados antes sin ella.
   - Las firmas por cargo del FO-ID-001 (4 en Cambios, 3 en Liberación) no se modelan: cuenta la
     aprobación única del ERP (quién y cuándo).
+- Actividades críticas, causas de retraso y cierre verificado (Fase 7a, decisiones del 2026-12-15,
+  retroalimentación de Calidad): `src/dominio/actividadesCriticas.js` (lista, causas, estado
+  `por_aprobar`) y `src/dominio/cierreProyecto.js` (cierre verificado) son las únicas fuentes.
+  - Crítica (`proyecto_actividades.es_critica`): las 15 de la lista nacen críticas al sembrar la
+    fase (la migración 120 marcó las abiertas de los proyectos activos; la prueba unitaria compara
+    las dos listas). Las que se marcan solas con su documento no pueden ser críticas (409).
+  - Pedir "completada" de una crítica (a mano, no por documento) exige al menos una evidencia
+    (409) y la deja `por_aprobar`, con `completada_por`/`completada_en` de quien la pidió; avisa
+    al responsable del proyecto y a los responsables de la etapa con el permiso. `POST
+    /proyectos/:id/actividades/:id/aprobacion` (`{ aprobar, motivo }`): permiso
+    `aprobar_actividad_critica` (Jefe de Proyectos y Director de Operaciones y Producción; admin y
+    Gerente General) y otra persona que quien la finalizó (`exigirOtroAprobador`). Aprobar la deja
+    `completada` con `aprobada_por`/`aprobada_en` (pide que siga con evidencia); devolver pide el
+    motivo (400) y la deja `en_curso`. Solo cambia si sigue por aprobar (`actualizarSiEstado`; si
+    otra persona ya la decidió, 409). Reabrir o pausar borra finalización, aprobación y causa.
+  - Marcar o desmarcar una crítica (`es_critica` en el PUT) y quitarla piden el mismo permiso;
+    no se marca ni desmarca una finalizada o por aprobar (409).
+  - Causa de retraso: finalizar a mano después de la fecha de fin (`hoyEnColombia()` mayor que
+    `fecha_fin` anterior) pide `causa_retraso` (cliente, proveedor, diseño, producción, logística,
+    interna u otra; "otra" pide `causa_retraso_detalle`): 409 con `requiere`. El front
+    (`actividadesCriticas.js`, `guardar`) la pide en un diálogo y reintenta. A tiempo no se guarda.
+    Tiempos y KPI la suma en "Retrasos por causa".
+  - Cierre verificado: pasar a Cerrado exige, después de todas las actividades completadas, lo
+    técnico (FAT conforme de cada equipo si hay modelos, y acta de entrega), lo documental
+    (críticas aprobadas), lo administrativo (OC del proyecto pagadas o contabilizadas y
+    requisiciones cerradas) y lo contractual (acta de cierre). 409 `ErrorFaseSinDocumento` con
+    `faltantes`; `GET /proyectos/:id/fase` los devuelve desde Seguimiento. Los proyectos cerrados
+    antes no se tocan: el auditor los muestra en D18.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -413,6 +441,11 @@ una copia de producción; nunca directo a `main`.
   - `window.bloqueProyectoCotizacion`: bloque "Proyecto" de la cotización. Una aceptada sin
     proyecto ofrece "Crear proyecto" (`#/proyectos/nuevo?cotizacion=ID`: cliente, nombre y
     presupuesto salen de ella) o "Ligar a un proyecto del cliente".
+- Actividades críticas (Fase 7a, `actividadesCriticas.js`, IIFE `window.actividadesCriticas`, carga
+  antes de `gantt.js`): `guardar`/`guardarEnRuta` (PUT que pide la causa del retraso y reintenta;
+  lo usan el Gantt, "Ir a…", Mis tareas y el panel de la lista de proyectos), `botonesDecision`
+  ("✓ Aprobar" y "↩ Devolver" en la tarjeta del Gantt) y las marcas "Crítica" y "Por aprobar".
+  La ventana del Gantt trae la casilla "Actividad crítica" (con el permiso).
 - "Ir a…" (`destinos.js`, IIFE `window.destinos`, carga después de `cotizacionesProyecto.js`):
   `irADestino` guarda la actividad de origen en `sessionStorage` y navega al `enlace`; el enrutador
   llama `alLlegar` después de pintar. Con `?resaltar=` busca `[data-destino]`, un id de campo o un

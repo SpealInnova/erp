@@ -102,6 +102,8 @@ describirSiHayBD("Proyectos activos y cierre con actividades completas (integrac
     await pool.query("DELETE FROM archivos_adjuntos WHERE subido_por = ?", [ids.usuario]);
     await pool.query("DELETE FROM proyecto_drive_carpetas WHERE proyecto_id IN (?)", [proyectos]);
     await pool.query("DELETE FROM reportes_servicio_tecnico WHERE proyecto_id IN (?)", [proyectos]);
+    await pool.query("DELETE FROM actas_cierre_satisfaccion WHERE proyecto_id IN (?)", [proyectos]);
+    await pool.query("DELETE FROM actas_entrega_equipos WHERE proyecto_id IN (?)", [proyectos]);
     await pool.query("DELETE FROM equipos WHERE cliente_id = ?", [ids.cliente]);
     await pool.query("DELETE FROM tareas WHERE created_by = ?", [ids.usuario]);
     await pool.query("DELETE FROM proyecto_actividades WHERE proyecto_id IN (?)", [proyectos]);
@@ -184,9 +186,7 @@ describirSiHayBD("Proyectos activos y cierre con actividades completas (integrac
         cliente_id: ids.cliente,
         objeto: "Entrega",
         receptor_nombre: "Receptor",
-        items: [
-          { no_serializado: true, descripcion_equipo: "Equipo", cantidad: 1, cumple: "si" },
-        ],
+        items: [{ no_serializado: true, descripcion_equipo: "Equipo", cantidad: 1, cumple: "si" }],
       });
       await rechaza("/actas-cierre-satisfaccion", {
         proyecto_id: ids.cancelado,
@@ -336,6 +336,26 @@ describirSiHayBD("Proyectos activos y cierre con actividades completas (integrac
       await pool.query(
         "UPDATE proyecto_actividades SET estado = 'completada' WHERE proyecto_id = ?",
         [id]
+      );
+      // Cierre verificado (Fase 7a): sin actas no se cierra.
+      const sinActas = await cambiarA(id, "cerrado");
+      expect(sinActas.status).toBe(409);
+      expect(sinActas.body.faltantes.map((f) => f.clave)).toEqual([
+        "cierre_acta_entrega",
+        "cierre_acta_cierre",
+      ]);
+      await pool.query(
+        `INSERT INTO actas_entrega_equipos
+          (numero_acta, proyecto_id, cliente_id, objeto, entregante_id, receptor_nombre, fecha_elaboracion)
+         VALUES (?, ?, ?, 'Entrega', ?, 'Receptor', '2026-11-01')`,
+        [`AE-PA-${sufijo}`, id, ids.cliente, ids.usuario]
+      );
+      await pool.query(
+        `INSERT INTO actas_cierre_satisfaccion
+          (numero_acta, proyecto_id, cliente_id, tipo_entrega, tipo_documento_referencia, objeto,
+           responsable_entrega_id, receptor_cliente_nombre, fecha_elaboracion)
+         VALUES (?, ?, ?, 'venta', 'contrato', 'Cierre', ?, 'Receptor', '2026-11-10')`,
+        [`ACS-PA-${sufijo}`, id, ids.cliente, ids.usuario]
       );
       const cerrado = await cambiarA(id, "cerrado");
       expect(cerrado.status).toBe(200);

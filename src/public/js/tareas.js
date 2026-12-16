@@ -47,7 +47,13 @@
     { clave: "abiertas", texto: "Abiertas" },
     { clave: "finalizadas", texto: "Finalizadas" },
   ];
-  const TEXTO_ESTADO = { pendiente: "Pendiente", en_curso: "En curso", completada: "Finalizado" };
+  const TEXTO_ESTADO = {
+    pendiente: "Pendiente",
+    en_curso: "En curso",
+    por_aprobar: "Por aprobar",
+    completada: "Finalizado",
+  };
+  const TIPO_ESTADO = { en_curso: "info", por_aprobar: "warn", completada: "good" };
   const PRIORIDADES = [
     { valor: "normal", texto: "Normal" },
     { valor: "alta", texto: "Alta" },
@@ -63,6 +69,8 @@
       ["pendiente", "❚❚", "Pausar"],
       ["completada", "✓", "Finalizar"],
     ],
+    // Crítica que espera aprobación (Fase 7a): se puede retirar el pedido.
+    por_aprobar: [["en_curso", "↺", "Reabrir"]],
     completada: [["pendiente", "↺", "Reabrir"]],
   };
   const INTERVALO_HOROMETRO_MS = 30000;
@@ -289,9 +297,7 @@
     if (item.prioridad === "urgente") etiquetas.append(pill("Urgente", "crit"));
     if (item.prioridad === "alta") etiquetas.append(pill("Alta", "alta"));
     if (item.estado !== "pendiente") {
-      etiquetas.append(
-        pill(TEXTO_ESTADO[item.estado], item.estado === "en_curso" ? "info" : "good")
-      );
+      etiquetas.append(pill(TEXTO_ESTADO[item.estado], TIPO_ESTADO[item.estado] || "good"));
     }
     const reloj = horometro(item);
     if (reloj) etiquetas.append(reloj);
@@ -679,8 +685,13 @@
     const acciones = {
       async cambiarEstado(item, destino, control) {
         control.disabled = true;
-        const r = await api("PUT", item.ruta, { estado: destino });
+        // Las actividades piden la causa si se finalizan tarde (Fase 7a).
+        const r =
+          item.tipo === "actividad"
+            ? await window.actividadesCriticas.guardarEnRuta(item.ruta, { estado: destino })
+            : await api("PUT", item.ruta, { estado: destino });
         control.disabled = false;
+        if (r.cancelado) return;
         if (r.status !== 200) {
           mensaje.replaceChildren(
             alerta("error", r.cuerpo?.error || "No se pudo cambiar el estado.")

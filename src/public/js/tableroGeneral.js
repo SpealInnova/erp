@@ -147,6 +147,7 @@
       else if (p.prioridad === "urgente") li.append(pill("Urgente", "crit"));
       else if (p.prioridad === "alta") li.append(pill("Alta", "alta"));
       else if (p.estado === "en_curso") li.append(pill("En curso", "info"));
+      else if (p.estado === "por_aprobar") li.append(pill("Por aprobar", "warn"));
       const textos = crear("div");
       const enlace = crear("a", "", p.titulo);
       enlace.href = p.enlace;

@@ -424,9 +424,15 @@ function bloqueFaseProyecto(proyecto, { alCambiar }) {
       faltan.replaceChildren();
       return;
     }
+    // Cerrado pide el cierre verificado (Fase 7a): técnico, documental, administrativo y
+    // contractual; las demás fases, el documento de la fase.
+    const aviso =
+      destino === "cerrado"
+        ? "Para cerrar el proyecto falta lo siguiente (cierre verificado)."
+        : `Para pasar a ${textoEstadoProyecto(destino)} el proyecto necesita este documento.`;
     faltan.replaceChildren(
       window.datosFaltantes.bloqueFaltantes({
-        aviso: `Para pasar a ${textoEstadoProyecto(destino)} el proyecto necesita este documento.`,
+        aviso,
         grupos: [
           {
             titulo: "",
@@ -454,7 +460,10 @@ function bloqueFaseProyecto(proyecto, { alCambiar }) {
       const falta = f.faltantes.length ? " (falta su documento)" : "";
       opciones.push({ valor: f.siguiente, texto: `${textoEstadoProyecto(f.siguiente)}${falta}` });
     }
-    if (f.actual === "seguimiento") opciones.push({ valor: "cerrado", texto: "Cerrado" });
+    if (f.actual === "seguimiento") {
+      const falta = f.faltantes.length ? " (falta verificar el cierre)" : "";
+      opciones.push({ valor: "cerrado", texto: `Cerrado${falta}` });
+    }
     if (!["cerrado", "cancelado"].includes(f.actual) && puede("cancelar_proyecto")) {
       opciones.push({ valor: "cancelado", texto: "Cancelado" });
     }
@@ -465,7 +474,7 @@ function bloqueFaseProyecto(proyecto, { alCambiar }) {
       );
     selectorFase.replaceChildren(...opciones.map((o) => new Option(o.texto, o.valor)));
     selectorFase.value = f.actual;
-    pintarFaltantes(f.faltantes, f.siguiente);
+    pintarFaltantes(f.faltantes, f.actual === "seguimiento" ? "cerrado" : f.siguiente);
   });
 
   const actualizar = boton("Actualizar fase", async () => {

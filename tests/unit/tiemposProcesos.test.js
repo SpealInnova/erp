@@ -1,4 +1,4 @@
-const { medir, tramosDeFase } = require("../../src/servicios/tiemposProcesos");
+const { medir, tramosDeFase, retrasosPorCausa } = require("../../src/servicios/tiemposProcesos");
 
 const ahora = new Date(2026, 10, 19, 12, 0, 0); // 19 nov 2026, 12:00
 const dia = (d, h = 9) => new Date(2026, 10, d, h, 0, 0);
@@ -114,5 +114,30 @@ describe("tiempos de los procesos", () => {
       noche
     );
     expect(tramo.dias).toBe(10);
+  });
+});
+
+describe("retrasos por causa (Fase 7a)", () => {
+  test("cuenta las finalizadas tarde por su causa; las de antes van sin causa", () => {
+    const m = (a_tiempo, causa_retraso, finalizada = true) => ({
+      finalizada,
+      a_tiempo,
+      causa_retraso,
+    });
+    const r = retrasosPorCausa([
+      m(false, "proveedor"),
+      m(false, "proveedor"),
+      m(false, "cliente"),
+      m(false, null),
+      m(true, null),
+      m(null, null),
+      m(false, "cliente", false),
+    ]);
+    expect(r.total).toBe(4);
+    expect(r.sin_causa).toBe(1);
+    expect(r.causas).toEqual([
+      { causa: "proveedor", texto: "Proveedor", finalizadas: 2 },
+      { causa: "cliente", texto: "Cliente", finalizadas: 1 },
+    ]);
   });
 });

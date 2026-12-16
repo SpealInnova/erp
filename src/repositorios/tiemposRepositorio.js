@@ -33,7 +33,8 @@ async function planPorFase(pool) {
 async function actividades(pool, desde) {
   const [filas] = await pool.query(
     `SELECT a.id, a.proyecto_id, a.fase, a.categoria, a.descripcion, a.estado,
-            a.fecha_inicio, a.fecha_fin, a.iniciada_en, a.completada_en, p.codigo_pry
+            a.fecha_inicio, a.fecha_fin, a.iniciada_en, a.completada_en, a.causa_retraso,
+            p.codigo_pry
        FROM proyecto_actividades a
        JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
       WHERE a.deleted_at IS NULL

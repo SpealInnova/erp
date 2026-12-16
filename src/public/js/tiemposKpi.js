@@ -205,6 +205,43 @@
     return ul;
   }
 
+  // Finalizadas después de su fecha de fin, por la causa que se dio al finalizarlas (Fase 7a).
+  function tablaRetrasos(retrasos) {
+    if (!retrasos || retrasos.total === 0) {
+      return crear("p", "subtitulo", "Ninguna actividad se finalizó tarde en este periodo.");
+    }
+    const filas = [...retrasos.causas.map((c) => [c.texto, c.finalizadas])];
+    if (retrasos.sin_causa)
+      filas.push(["Sin causa (finalizadas antes de pedirla)", retrasos.sin_causa]);
+    const tabla = crear("table", "tk-tabla");
+    const cabecera = crear("tr");
+    [
+      ["Causa", ""],
+      ["Finalizadas tarde", "num"],
+      ["Del total", "num"],
+    ].forEach(([texto, clase]) => {
+      const th = crear("th", clase, texto);
+      th.scope = "col";
+      cabecera.append(th);
+    });
+    const thead = crear("thead");
+    thead.append(cabecera);
+    const tbody = crear("tbody");
+    filas.forEach(([causa, n]) => {
+      const fila = crear("tr");
+      fila.append(
+        crear("td", "", causa),
+        crear("td", "num", numero(n)),
+        crear("td", "num", numero(Math.round((n / retrasos.total) * 100), "%"))
+      );
+      tbody.append(fila);
+    });
+    tabla.append(thead, tbody);
+    const marco = crear("div", "tk-tabla-marco");
+    marco.append(tabla);
+    return marco;
+  }
+
   function pintar(raiz, t, alCambiarPeriodo) {
     const cab = crear("div", "tg-cab");
     const textos = crear("div");
@@ -296,9 +333,15 @@
     ].forEach(([dt, dd]) => datos.append(crear("dt", "", dt), crear("dd", "", dd)));
     tareas.append(datos);
 
+    const retrasos = tarjeta(
+      "Retrasos por causa",
+      "Actividades finalizadas después de su fecha de fin, por la causa que se indicó al finalizarlas."
+    );
+    retrasos.append(tablaRetrasos(t.retrasos));
+
     const grilla = crear("div", "tg-grilla");
     grilla.append(lentas, tareas);
-    raiz.append(cab, fila, fases, categorias, grilla);
+    raiz.append(cab, fila, fases, categorias, retrasos, grilla);
   }
 
   async function vistaTiempos() {

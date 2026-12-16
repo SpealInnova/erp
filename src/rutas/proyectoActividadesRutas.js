@@ -11,6 +11,7 @@ function crearProyectoActividadesRutas(pool) {
   router.post("/", envolverAsync(controlador.crear));
   router.get("/", envolverAsync(controlador.listar));
   router.put("/:id", envolverAsync(controlador.actualizar));
+  router.post("/:id/aprobacion", envolverAsync(controlador.decidir));
   router.delete("/:id", envolverAsync(controlador.eliminar));
 
   return router;

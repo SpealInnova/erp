@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const { ESTADOS } = require("../dominio/estadoProyecto");
+const { CAUSAS_RETRASO } = require("../dominio/actividadesCriticas");
 
 const FECHA_ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Formato esperado: AAAA-MM-DD");
 
@@ -21,6 +22,11 @@ const actualizarActividadSchema = z
     prioridad: z.enum(["normal", "alta", "urgente"]).optional(),
     fecha_inicio: FECHA_ISO.optional(),
     fecha_fin: FECHA_ISO.optional(),
+    // Fase 7a: marcarla o desmarcarla como crítica (con permiso) y, al finalizarla después de su
+    // fecha de fin, la causa del retraso.
+    es_critica: z.boolean().optional(),
+    causa_retraso: z.enum(Object.keys(CAUSAS_RETRASO)).optional(),
+    causa_retraso_detalle: z.string().trim().max(500).optional(),
   })
   .superRefine((datos, ctx) => {
     if (datos.fecha_inicio && datos.fecha_fin && datos.fecha_fin < datos.fecha_inicio) {
@@ -32,4 +38,10 @@ const actualizarActividadSchema = z
     }
   });
 
-module.exports = { crearActividadSchema, actualizarActividadSchema };
+// Aprobar o devolver una actividad crítica por aprobar (Fase 7a); devolver pide el motivo.
+const decidirActividadSchema = z.object({
+  aprobar: z.boolean(),
+  motivo: z.string().trim().max(1000).optional(),
+});
+
+module.exports = { crearActividadSchema, actualizarActividadSchema, decidirActividadSchema };

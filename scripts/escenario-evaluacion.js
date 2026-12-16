@@ -790,6 +790,19 @@ async function recorrer(api, s, evidencia) {
 
   // 7. Las actividades ligadas a un documento se marcan solas (Fase 1): solo se cuentan.
   const vigentes = (await api.get(`/proyectos/${proyecto.id}/actividades`)).datos.actividades;
+  // Fase 7a: una actividad crítica no se finaliza sin evidencia (no queda nada cambiado).
+  const critica = vigentes.find((a) => a.es_critica && a.estado !== "completada");
+  if (critica) {
+    await intento(
+      "Actividad crítica finalizada sin evidencia",
+      "Calidad 3.4",
+      `/proyectos/${proyecto.id}/actividades/${critica.id}`,
+      { estado: "completada" },
+      409,
+      "PUT"
+    );
+  }
+  codigos.actividadesCriticas = vigentes.filter((a) => a.es_critica).length;
   const ligadas = vigentes.filter((a) => actividadConDocumento(a));
   codigos.actividadesSolas = {
     ligadas: ligadas.length,
@@ -1000,6 +1013,7 @@ async function principal() {
   console.log(
     `\nActividades ligadas a un documento marcadas solas: ${solas.completadas} de ${solas.ligadas}`
   );
+  console.log(`Actividades críticas del proyecto (Fase 7a): ${c.actividadesCriticas}`);
   console.log(
     `Consumido de almacén del proyecto (${c.almacen.items.join(", ")}): ${pesos(c.almacen.consumido)}`
   );
@@ -1032,7 +1046,9 @@ async function principal() {
   console.log(
     `Falla en campo del reporte ${c.reporte}: ${falla ? `${falla.codigo_expediente}, cambio N° ${falla.numero} (${falla.estado}) ✓` : "no llegó al expediente ✗"}`
   );
-  console.log("\nPrevenidas desde la 2b, la 2c, la 3a, la 3b y la 4 (el ERP las rechaza):");
+  console.log(
+    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6 y la 7a (el ERP las rechaza):"
+  );
   c.prevenidas.forEach((p) =>
     console.log(
       `  ${p.ok ? "✓" : "✗"} ${p.antes.padEnd(5)} ${p.que}: ${p.estado}${p.ok ? "" : ` (se esperaba ${p.esperado})`}`
