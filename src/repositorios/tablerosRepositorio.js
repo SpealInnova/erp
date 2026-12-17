@@ -5,6 +5,7 @@
 const { subtotalSql, totalSql } = require("./valorOrdenCompra");
 const { comprometidoDe, pagadoDe } = require("./costoProyecto");
 const { ESTADOS_APROBADA } = require("../dominio/valorOrdenCompra");
+const { DESTINO_REQUISICION_SQL } = require("./destinoRequisicion");
 
 // Lo que se le debe al proveedor por las líneas de la OC (con IVA, Fase 2b).
 const VALOR_OC = `COALESCE(SUM(${totalSql("oci")}), 0)`;
@@ -114,7 +115,7 @@ async function listarClientesConActividad(pool, estadosTerminados) {
 
 // Una requisición sin proyecto es una reposición de almacén (Fase 2a): sale en
 // los tableros de compras con ese texto en lugar del código del proyecto.
-const CODIGO_O_REPOSICION = "COALESCE(p.codigo_pry, 'Reposición almacén') AS codigo_pry";
+const CODIGO_O_REPOSICION = `${DESTINO_REQUISICION_SQL} AS codigo_pry`;
 
 async function listarRequisiciones(pool) {
   const [filas] = await pool.query(
@@ -148,7 +149,7 @@ async function listarOrdenesCompra(pool) {
      LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
      WHERE oc.deleted_at IS NULL AND r.deleted_at IS NULL
-     GROUP BY oc.id, oc.numero_oc, oc.estado, oc.created_by, pr.razon_social, p.id, p.codigo_pry,
+     GROUP BY oc.id, oc.numero_oc, oc.estado, oc.created_by, pr.razon_social, p.id, p.codigo_pry, r.tipo,
               r.procedencia, oc.created_at
      ORDER BY oc.created_at, oc.id`
   );
@@ -226,7 +227,8 @@ async function listarOrdenesPorAprobar(pool) {
      LEFT JOIN proyectos p ON p.id = r.proyecto_id
      LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
      WHERE oc.deleted_at IS NULL AND oc.estado = 'pte_aprobar'
-     GROUP BY oc.id, oc.numero_oc, oc.created_by, pr.razon_social, p.id, p.codigo_pry, r.procedencia, oc.created_at
+     GROUP BY oc.id, oc.numero_oc, oc.created_by, pr.razon_social, p.id, p.codigo_pry, r.tipo,
+       r.procedencia, oc.created_at
      ORDER BY oc.created_at`
   );
   return filas.map((f) => ({ ...f, items: Number(f.items), valor: Number(f.valor) }));

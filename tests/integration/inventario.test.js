@@ -350,7 +350,8 @@ describirSiHayBD("Almacén (integración)", () => {
     );
   });
 
-  test("requisición de reposición: sin proyecto, solo si se marca", async () => {
+  test("requisición de reposición: sin proyecto, solo si se marca y con centro de costo", async () => {
+    const [[alm]] = await pool.query("SELECT id FROM centros_costo WHERE codigo = 'ALM'");
     const base = {
       procedencia: "nacional",
       items: [{ descripcion: "Cable 12 AWG", cantidad: 10, unidad: "m" }],
@@ -369,15 +370,32 @@ describirSiHayBD("Almacén (integración)", () => {
         numero_requisicion: `REQ-REP1-${sufijo}`,
         reposicion: true,
         proyecto_id: ids.proyecto,
+        centro_costo_id: alm.id,
       });
     expect(ambas.status).toBe(400);
+
+    // Fase 7c: sin proyecto, el centro de costo es obligatorio.
+    const sinCentro = await request(app)
+      .post("/requisiciones")
+      .set(como("compras"))
+      .send({ ...base, numero_requisicion: `REQ-REP2-${sufijo}`, reposicion: true });
+    expect(sinCentro.status).toBe(400);
 
     const reposicion = await request(app)
       .post("/requisiciones")
       .set(como("compras"))
-      .send({ ...base, numero_requisicion: `REQ-REP-${sufijo}`, reposicion: true });
+      .send({
+        ...base,
+        numero_requisicion: `REQ-REP-${sufijo}`,
+        reposicion: true,
+        centro_costo_id: alm.id,
+      });
     expect(reposicion.status).toBe(201);
-    expect(reposicion.body.requisicion.proyecto_id).toBeNull();
+    expect(reposicion.body.requisicion).toMatchObject({
+      proyecto_id: null,
+      tipo: "reposicion",
+      centro_costo_codigo: "ALM",
+    });
 
     const lista = await request(app).get(`/requisiciones?q=REQ-REP-${sufijo}`).set(como("compras"));
     expect(lista.body.requisiciones).toHaveLength(1);

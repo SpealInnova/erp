@@ -443,9 +443,11 @@ describirSiHayBD("Compras conectadas (integración)", () => {
         { requisicion_item_id: ids.req.items[1].id, cantidad: 1 },
       ]);
       expect(servicio.status).toBe(400);
+      const [[alm]] = await pool.query("SELECT id FROM centros_costo WHERE codigo = 'ALM'");
       const reposicion = await crearRequisicion([{ inventario_item_id: ids.cable, cantidad: 5 }], {
         proyecto_id: null,
         reposicion: true,
+        centro_costo_id: alm.id,
       });
       expect(reposicion.status).toBe(201);
       const r = await entregar(reposicion.body.requisicion.id, [

@@ -1,7 +1,7 @@
 /* global
    PERFIL, alerta, api, boton, botonCancelar, celda, confirmarCreacion, construirCampo,
    contenido, encabezado, marcarMenu, mostrarCargando, mostrarErroresValidacion, pill, puede */
-/* exported vistaUsuarioForm, vistaUsuarios */
+/* exported CARGOS, vistaUsuarioForm, vistaUsuarios */
 // Usuarios: lista y formulario (la auditoría está en auditoria.js).
 
 const CARGOS = [

@@ -22,6 +22,8 @@ const {
   ErrorNumeroRequisicionDuplicado,
 } = require("../dominio/erroresRequisiciones");
 const proyectoActividades = require("./proyectoActividades");
+const centrosCosto = require("./centrosCosto");
+const { conProyecto, problemasCabecera } = require("../dominio/tiposRequisicion");
 
 const TABLA = "requisiciones";
 const COORDINADOR_GASES = "Coordinador de Inventarios de gases";
@@ -83,7 +85,7 @@ async function prepararLineas(conexion, items, procedencia, contexto = {}) {
   const { proyectoId = null, excluirRequisicionId = 0 } = contexto;
   if (idsBom(items).length > 0 && !proyectoId) {
     throw new ErrorCompraIncompleta(
-      "Una reposición de almacén no sale de la lista de materiales de un proyecto."
+      "Solo una requisición de proyecto sale de la lista de materiales (BOM)."
     );
   }
   const lineasBom = await bomItemsRepositorio.obtenerVarias(conexion, idsBom(items), {
@@ -173,7 +175,10 @@ async function crearRequisicion(pool, datos, usuarioId) {
   if (!datos.items || datos.items.length === 0) {
     throw new ErrorItemsVacios();
   }
-  // Sin proyecto: reposición de almacén (el esquema exige marcarla).
+  // El esquema ya cuadró tipo, proyecto y centro (dominio/tiposRequisicion.js).
+  if (!conProyecto(datos.tipo)) {
+    await centrosCosto.exigirActivo(pool, datos.centro_costo_id);
+  }
   if (datos.proyecto_id) {
     const proyecto = await proyectosRepositorio.obtenerPorId(pool, datos.proyecto_id);
     if (!proyecto) {
@@ -195,6 +200,8 @@ async function crearRequisicion(pool, datos, usuarioId) {
     const nuevaId = await requisicionesRepositorio.crear(conexion, {
       numero_requisicion: datos.numero_requisicion,
       proyecto_id: datos.proyecto_id || null,
+      tipo: datos.tipo,
+      centro_costo_id: conProyecto(datos.tipo) ? null : datos.centro_costo_id,
       solicitante_id: usuarioId,
       procedencia: datos.procedencia,
       estado: ESTADOS.SOLICITADA,
@@ -249,14 +256,22 @@ async function actualizarRequisicion(pool, id, datos, usuarioId) {
     throw new ErrorRequisicionNoEditable();
   }
   await exigirSinEnlaces(pool, anterior, "editar");
-  if (anterior.proyecto_id === null && datos.procedencia === "almacen") {
-    throw new ErrorCompraIncompleta(
-      "Una reposición de almacén se compra: no puede salir del almacén."
-    );
-  }
 
   const { items, ...cabecera } = datos;
   const procedencia = cabecera.procedencia || anterior.procedencia;
+  // El tipo y el proyecto no cambian; el centro de costo sí (Fase 7c).
+  const [problema] = problemasCabecera({
+    tipo: anterior.tipo,
+    proyecto_id: anterior.proyecto_id,
+    centro_costo_id: cabecera.centro_costo_id ?? anterior.centro_costo_id,
+    procedencia,
+  });
+  if (problema) {
+    throw new ErrorCompraIncompleta(problema.mensaje);
+  }
+  if (cabecera.centro_costo_id && cabecera.centro_costo_id !== anterior.centro_costo_id) {
+    await centrosCosto.exigirActivo(pool, cabecera.centro_costo_id);
+  }
   if (items && items.length === 0) {
     throw new ErrorItemsVacios();
   }

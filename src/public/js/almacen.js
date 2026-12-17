@@ -150,7 +150,12 @@
       crear(
         "div",
         "pcard-nota",
-        Number(i.prestada) > 0 ? `${numero(i.prestada)} prestada` : "en almacén"
+        [
+          Number(i.prestada) > 0 ? `${numero(i.prestada)} prestada` : "",
+          Number(i.en_cuarentena) > 0 ? `${numero(i.en_cuarentena)} en cuarentena` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || "en almacén"
       )
     );
     const minimo = celda(
@@ -204,9 +209,57 @@
     const bloques = [];
     if (item.estado_stock.clave === "solicitar") bloques.push(avisoSolicitar(item));
     if (puedeRegistrar(item.tipo)) bloques.push(await seccionMovimiento(item, alCambiar));
+    bloques.push(seccionInspeccion(item));
     bloques.push(seccionKardex(item, kardex));
     bloques.push(await seccionDatos(item, alCambiar));
     contenedor.replaceChildren(...bloques);
+  }
+
+  // Fase 7c: "Requiere inspección al recibir" (lo marcan almacén o Calidad) y lo que está en
+  // cuarentena esperando la decisión de Calidad.
+  // Guardar la casilla no repinta el panel: nada más depende de ella.
+  function seccionInspeccion(item) {
+    const bloque = seccion("Inspección al recibir");
+    bloque.dataset.destino = "inspeccion";
+    const mensaje = crear("div");
+    const editable = puedeRegistrar(item.tipo) || puede("liberar_cuarentena");
+    const etiqueta = crear("label", "campo-casilla");
+    const casilla = crear("input");
+    casilla.type = "checkbox";
+    casilla.id = "requiere_inspeccion";
+    casilla.checked = Boolean(item.requiere_inspeccion);
+    casilla.disabled = !editable;
+    etiqueta.append(
+      casilla,
+      "Requiere inspección al recibir: lo que llega queda en cuarentena hasta que Calidad lo libere"
+    );
+    casilla.addEventListener("change", async () => {
+      mensaje.replaceChildren();
+      casilla.disabled = true;
+      const r = await api("PUT", `/inventario/items/${item.id}`, {
+        requiere_inspeccion: casilla.checked,
+      });
+      casilla.disabled = false;
+      if (r.status === 200) {
+        mensaje.append(alerta("ok", "Guardado."));
+        return;
+      }
+      casilla.checked = !casilla.checked;
+      mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar."));
+    });
+    bloque.append(etiqueta, mensaje);
+    if (Number(item.en_cuarentena) > 0) {
+      const nota = crear(
+        "p",
+        "subtitulo",
+        `En cuarentena: ${cantidadTexto(item.en_cuarentena, item.unidad)} (no disponible). `
+      );
+      const enlace = crear("a", "", "Ver la cuarentena");
+      enlace.href = "#/almacen/cuarentena";
+      nota.append(enlace);
+      bloque.append(nota);
+    }
+    return bloque;
   }
 
   function avisoSolicitar(item) {

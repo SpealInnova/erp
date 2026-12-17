@@ -528,7 +528,10 @@
       sigla: "OC",
       fondo: "var(--gold-tint)",
       tinta: "var(--gold-ink)",
-      permiso: "aprobar_oc",
+      // Fase 7c: la aprueba el cargo del nivel de su total (nivel_cargo, del servidor).
+      puede: (a) =>
+        typeof window.puedeAprobarOc === "function" &&
+        window.puedeAprobarOc(a.nivel_cargo, a.creado_por),
       enlace: (a) => `#/ordenes-compra/${a.id}`,
       confirmar: (a) =>
         `¿Aprobar la orden de compra ${a.codigo}? Pasará a "Aprobada, pendiente de pago".`,
@@ -556,12 +559,13 @@
   };
 
   // El botón "Aprobar" solo aparece si el cargo del usuario aprueba ese tipo de
-  // documento y no lo creó él (puedeAprobarDocumento está en inicio.js); si
-  // no, queda "Revisar". El servidor valida de todas formas.
+  // documento y no lo creó él (puedeAprobarDocumento y puedeAprobarOc están en
+  // nucleo.js); si no, queda "Revisar". El servidor valida de todas formas.
   function puedeAprobar(a) {
     const t = TIPOS_APROBACION[a.tipo];
+    if (!t.aprobar) return false;
+    if (t.puede) return t.puede(a);
     return (
-      Boolean(t.aprobar) &&
       typeof window.puedeAprobarDocumento === "function" &&
       window.puedeAprobarDocumento(t.permiso, a.creado_por)
     );
@@ -1294,7 +1298,11 @@
           html: (o) =>
             aprobadas.has(o.id)
               ? pillHTML("good", "Aprobada")
-              : puedeAprobar({ tipo: "orden_compra", creado_por: o.created_by })
+              : puedeAprobar({
+                    tipo: "orden_compra",
+                    creado_por: o.created_by,
+                    nivel_cargo: o.nivel_cargo,
+                  })
                 ? `<button type="button" class="btn-mini" data-oc="${o.id}">Aprobar</button>`
                 : `<a class="btn-mini" href="#/ordenes-compra/${o.id}">Revisar</a>`,
         },

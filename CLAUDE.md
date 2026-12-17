@@ -259,12 +259,48 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     `evaluacion` y `catalogos.causas_falla`.
   - Lo anterior no se toca: el auditor muestra D19 (liberados sin código o con incumplimiento
     crítico) y D20 (fallas llevadas a diseño sin evaluación).
+- Compras y almacén (Fase 7c, decisiones del 2026-12-16, retroalimentación de Calidad):
+  `src/dominio/tiposRequisicion.js`, `src/dominio/cuarentena.js` y
+  `src/dominio/nivelesAprobacion.js` son las únicas fuentes.
+  - Tipo de requisición (`requisiciones.tipo`): `proyecto`, `reposicion`, `mantenimiento` o
+    `administrativa`. La de proyecto lleva el proyecto (que hace de centro de costo) y no lleva
+    centro; las otras tres llevan `centro_costo_id` activo y no llevan proyecto (400,
+    `problemasCabecera`). `reposicion: true` sigue valiendo como atajo de `tipo: "reposicion"`.
+    La BOM y `motivo_fuera_bom` son solo de las de proyecto. La reposición no se entrega; la de
+    mantenimiento y la administrativa sí, y la salida guarda el centro
+    (`inventario_movimientos.centro_costo_id`). Las anteriores sin proyecto quedaron reposición
+    con ALM (migración 127).
+  - Centros de costo (`centros_costo`, `/centros-costo`: GET, POST, PUT `/:id`; no se eliminan,
+    se desactivan): los administra el Director Administrativo y Financiero
+    (`gestionar_centros_costo`). Arrancan ALM, MTO y ADM; código único (409).
+  - Inspección al recibir: `inventario_items.requiere_inspeccion` (la marcan almacén con su
+    permiso del tipo o Calidad con `liberar_cuarentena`). Recibir una línea de esos ítems no
+    entra al kardex: crea una fila en `recepciones_oc_cuarentena` al neto sin IVA y avisa a
+    Calidad. Cuenta como recibida para la OC (`RECIBIDO_LINEA_OC_SQL` en
+    `src/repositorios/recibidoOc.js` = kardex + cuarentena sin decidir) pero no está disponible
+    ni se entrega. `POST /inventario/cuarentena/:id/decision` (`cantidad_aceptada`,
+    `cantidad_rechazada`, `motivo_rechazo`): permiso `liberar_cuarentena` (Jefe SIG; admin y
+    Gerente General), otra persona que quien recibió, una sola vez (409), y las dos cantidades
+    suman lo recibido (400; rechazar pide motivo). Lo aceptado entra al kardex a su costo
+    (`movimiento_id`); lo rechazado vuelve a quedar pendiente en la OC, se lista en "Por
+    devolver al proveedor" (`GET /inventario/cuarentena?estado=rechazada`) y se avisa a quien
+    creó la OC. Con cuarentena, las líneas de la OC no se editan como recibidas.
+  - Niveles de aprobación de OC (`niveles_aprobacion`, `/niveles-aprobacion`: GET, POST, PUT y
+    DELETE `/:id`): `monto_desde` (total con IVA) y `cargo`; la OC la aprueba el cargo del nivel
+    de mayor monto que no pase su total (`nivelPara`), siempre otra persona que quien la creó;
+    admin y Gerente General aprueban cualquiera. Un paso. Los configura solo
+    `configurar_aprobaciones` (admin y Gerente General); el nivel de $0 no se quita ni cambia de
+    monto (409). Arranca uno: desde $0, Director Administrativo y Financiero. `aprobar_oc` ya no
+    existe: el detalle de la OC trae `aprobacion` (`nivel`, `puede_aprobar`) y la lista de
+    pendientes, `nivel_cargo`.
+  - Lo anterior no se toca: el auditor muestra D21 (cuarentena sin decidir de más de 15 días y
+    OC aprobadas por un cargo distinto del de su nivel).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
   bloqueado (`FOR UPDATE`, `src/servicios/transaccion.js`). Registran `registrar_inventario`
   (almacén) y `registrar_inventario_gases` (solo ítems de gas); consulta cualquiera con sesión.
-  Una requisición sin proyecto es una reposición de almacén y se marca con `reposicion: true`.
+  Desde la 7c la requisición tiene tipo y centro de costo (ver "Compras y almacén").
   "Consumido de almacén" del proyecto = salidas menos lo que el proyecto devuelve (entradas con
   el proyecto), al costo de cada movimiento.
 - Carga inicial del almacén (decisiones del 2026-12-10): `src/dominio/cargaInventario.js` (lectura
@@ -294,10 +330,11 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     cantidad × neto; total = subtotal + IVA. Lo que se le debe al proveedor va con IVA; el costo
     del proyecto, sin IVA.
   - Recepción (`src/servicios/recepcionesOc.js`, `POST /ordenes-compra/:id/recepciones`): solo OC
-    aprobadas y líneas con código; una entrada por línea al neto sin IVA, sin proyecto. No se edita.
+    aprobadas y líneas con código; una entrada por línea al neto sin IVA, sin proyecto (o, si el
+    ítem pide inspección, una línea en cuarentena; Fase 7c). No se edita.
   - Entrega (`src/servicios/entregasRequisicion.js`, `POST /requisiciones/:id/entregas`): salida al
-    proyecto al promedio ponderado, ligada a la línea. Una requisición de procedencia almacén se
-    cierra sola al entregarse toda. La reposición no se entrega.
+    proyecto (o al centro de costo, 7c) al promedio ponderado, ligada a la línea. Una requisición
+    de procedencia almacén se cierra sola al entregarse toda. La reposición no se entrega.
   - `crear_item_inventario` (Coordinador de Compras) crea ítems, sin cantidad inicial (403).
   - Costo del proyecto, antes de IVA: comprometido = líneas de OC aprobadas; pagado = OC pagadas;
     compras directas = líneas aprobadas sin código; **costo real = consumido de almacén + compras
@@ -435,6 +472,16 @@ una copia de producción; nunca directo a `main`.
 - Compras conectadas (cargan después de `almacen.js`): `selectorInventario.js` (buscar un ítem por
   código o descripción, tipo de línea, diálogo "Crear ítem") y `almacenCompras.js` (diálogos de
   recepción y entrega, `#/almacen/por-recibir` y `#/almacen/por-entregar`).
+- Compras y almacén (Fase 7c; cargan después de `almacenCompras.js`): `cuarentena.js` (IIFE
+  `window.vistaAlmacenCuarentena`, pestaña `#/almacen/cuarentena` con el filtro "Qué mostrar" y
+  el diálogo "Decidir", solo con `puede("liberar_cuarentena")`) y `configuracionCompras.js`
+  (`window.vistaCentrosCosto` y `window.vistaNivelesAprobacion`, pestañas de Compras
+  `#/compras/centros-costo` y `#/compras/niveles-aprobacion`; los niveles usan `CARGOS` de
+  `usuarios.js`). La requisición elige el tipo (`#tipo`) y muestra el proyecto o el centro
+  (`#centro_costo_id`); `?reposicion=1` deja reposición con ALM. La ficha del ítem trae la casilla
+  "Requiere inspección al recibir" (`[data-destino="inspeccion"]`). La ficha de la OC muestra
+  quién la aprueba (`[data-destino="nivel_aprobacion"]`) con `aprobacion` del servidor; la lista
+  de pendientes del tablero usa `puedeAprobarOc(nivelCargo, creadoPor)` (`nucleo.js`).
 - BOM (Fase 2c): `bomExpediente.js` (carga después de `selectorInventario.js`) expone
   `window.seccionBomExpediente`, que el expediente guiado pinta en el paso Salidas. La requisición
   se llena desde la BOM con `#/requisiciones/nuevo?proyecto=ID&expediente=ID` (la BOM de un

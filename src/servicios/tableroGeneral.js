@@ -4,6 +4,7 @@ const tareasRepositorio = require("../repositorios/tareasRepositorio");
 const notificacionesRepositorio = require("../repositorios/notificacionesRepositorio");
 const repo = require("../repositorios/tableroGeneralRepositorio");
 const { tienePermiso } = require("../dominio/permisos");
+const nivelesAprobacion = require("./nivelesAprobacion");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
 
 const UN_DIA_MS = 24 * 60 * 60 * 1000;
@@ -36,16 +37,27 @@ function esParaHoy(item, hoy) {
 async function obtenerTableroGeneral(pool, usuarioId, { hoy = hoyEnColombia() } = {}) {
   const hoyFecha = soloFecha(hoy);
   const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
-  const [actividades, tareas, proyectos, cumplimiento, finalizadas, porAprobar, avisos] =
-    await Promise.all([
-      proyectoActividadesRepositorio.listarPendientesDeUsuario(pool, usuarioId),
-      tareasRepositorio.listarDeUsuario(pool, usuarioId, { origen: "todas", estado: "abiertas" }),
-      repo.proyectosDeUsuario(pool, usuarioId),
-      repo.cumplimientoDelMes(pool, usuarioId),
-      repo.finalizadasDeLaSemana(pool, usuarioId),
-      repo.contarPorAprobar(pool, usuarioId),
-      notificacionesRepositorio.listarPorUsuario(pool, usuarioId, 5),
-    ]);
+  const [
+    actividades,
+    tareas,
+    proyectos,
+    cumplimiento,
+    finalizadas,
+    porAprobar,
+    avisos,
+    ocPendientes,
+    niveles,
+  ] = await Promise.all([
+    proyectoActividadesRepositorio.listarPendientesDeUsuario(pool, usuarioId),
+    tareasRepositorio.listarDeUsuario(pool, usuarioId, { origen: "todas", estado: "abiertas" }),
+    repo.proyectosDeUsuario(pool, usuarioId),
+    repo.cumplimientoDelMes(pool, usuarioId),
+    repo.finalizadasDeLaSemana(pool, usuarioId),
+    repo.contarPorAprobar(pool, usuarioId),
+    notificacionesRepositorio.listarPorUsuario(pool, usuarioId, 5),
+    repo.listarOcPorAprobar(pool),
+    nivelesAprobacion.listar(pool),
+  ]);
 
   // Pendientes propios: actividades (asignadas o sin responsable de sus
   // proyectos) y tareas de las que es responsable.
@@ -81,10 +93,14 @@ async function obtenerTableroGeneral(pool, usuarioId, { hoy = hoyEnColombia() } 
 
   // Por aprobar: solo lo que el cargo de la persona puede decidir.
   const aprobaciones = [];
-  if (tienePermiso(usuario, "aprobar_oc") && porAprobar.oc_por_aprobar) {
+  // Fase 7c: las OC del nivel de aprobación de su cargo, sin las que creó.
+  const ocDelNivel = ocPendientes.filter(
+    (o) => nivelesAprobacion.aprobacionOrden(niveles, o, usuario).puede_aprobar
+  ).length;
+  if (ocDelNivel) {
     aprobaciones.push({
       texto: "Órdenes de compra por aprobar",
-      n: porAprobar.oc_por_aprobar,
+      n: ocDelNivel,
       enlace: "#/compras",
     });
   }

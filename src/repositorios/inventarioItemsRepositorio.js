@@ -16,7 +16,12 @@ const CAMPOS_EDITABLES = [
   "nivel",
   "stock_minimo",
   "novedad",
+  "requiere_inspeccion",
 ];
+
+// Lo recibido que espera la decisión de Calidad (Fase 7c): no está en "cantidad" ni disponible.
+const EN_CUARENTENA = `(SELECT COALESCE(SUM(q.cantidad), 0) FROM recepciones_oc_cuarentena q
+  WHERE q.inventario_item_id = i.id AND q.decidido_en IS NULL)`;
 
 // "Solicitar": lo que hay en almacén llegó al mínimo (src/dominio/inventario.js).
 const POR_SOLICITAR = "(i.stock_minimo > 0 AND i.cantidad <= i.stock_minimo)";
@@ -25,8 +30,8 @@ async function crear(pool, datos) {
   const [resultado] = await pool.query(
     `INSERT INTO inventario_items
        (tipo, codigo, categoria, descripcion, marca, unidad, estado, area, bloque, nivel,
-        stock_minimo, novedad, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        stock_minimo, novedad, requiere_inspeccion, created_by, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       datos.tipo,
       datos.codigo,
@@ -40,6 +45,7 @@ async function crear(pool, datos) {
       datos.nivel || null,
       datos.stock_minimo ?? null,
       datos.novedad || null,
+      datos.requiere_inspeccion ? 1 : 0,
       datos.created_by,
       datos.created_by,
     ]
@@ -49,7 +55,8 @@ async function crear(pool, datos) {
 
 async function obtenerPorId(pool, id) {
   const [filas] = await pool.query(
-    "SELECT * FROM inventario_items WHERE id = ? AND deleted_at IS NULL",
+    `SELECT i.*, ${EN_CUARENTENA} AS en_cuarentena FROM inventario_items i
+     WHERE i.id = ? AND i.deleted_at IS NULL`,
     [id]
   );
   return filas[0] || null;
@@ -78,7 +85,7 @@ async function listar(pool, { limite, offset, q, tipo, porSolicitar }) {
   const condiciones = ["i.deleted_at IS NULL"];
   if (porSolicitar) condiciones.push(POR_SOLICITAR);
   return listarPaginado(pool, {
-    columnas: `i.*, ${POR_SOLICITAR} AS por_solicitar`,
+    columnas: `i.*, ${POR_SOLICITAR} AS por_solicitar, ${EN_CUARENTENA} AS en_cuarentena`,
     desde: "FROM inventario_items i",
     condiciones,
     q,
@@ -102,7 +109,10 @@ async function actualizar(pool, id, datos, usuarioId) {
   if (campos.length === 0) return;
   const asignaciones = [...campos.map((campo) => `${campo} = ?`), "updated_by = ?"].join(", ");
   await pool.query(`UPDATE inventario_items SET ${asignaciones} WHERE id = ?`, [
-    ...campos.map((campo) => (datos[campo] === "" ? null : datos[campo])),
+    ...campos.map((campo) => {
+      if (typeof datos[campo] === "boolean") return datos[campo] ? 1 : 0;
+      return datos[campo] === "" ? null : datos[campo];
+    }),
     usuarioId,
     id,
   ]);

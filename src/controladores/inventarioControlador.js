@@ -2,6 +2,7 @@ const inventario = require("../servicios/inventario");
 const cargaInventario = require("../servicios/cargaInventario");
 const ordenesCompra = require("../servicios/ordenesCompra");
 const requisiciones = require("../servicios/requisiciones");
+const cuarentena = require("../servicios/cuarentena");
 const { esquemaListado } = require("../validaciones/listados");
 const {
   crearItemSchema,
@@ -10,6 +11,8 @@ const {
   listarItemsQuerySchema,
   listarMovimientosQuerySchema,
   listarPrestamosQuerySchema,
+  listarCuarentenaQuerySchema,
+  decisionCuarentenaSchema,
   archivoCargaSchema,
 } = require("../validaciones/inventarioSchemas");
 const { AREAS, BLOQUES, NIVELES } = require("../dominio/inventario");
@@ -100,6 +103,29 @@ function crearInventarioControlador(pool) {
     });
   }
 
+  // Cuarentena (Fase 7c): lo recibido que espera la decisión de Calidad.
+  async function listarCuarentena(req, res) {
+    const query = listarCuarentenaQuerySchema.parse(req.query);
+    const { filas, total } = await cuarentena.listar(pool, { ...query, itemId: query.item_id });
+    res.status(200).json({
+      lineas: filas,
+      total,
+      pagina: query.pagina,
+      tamanoPagina: query.tamanoPagina,
+    });
+  }
+
+  async function obtenerCuarentena(req, res) {
+    res.status(200).json({ linea: await cuarentena.obtener(pool, Number(req.params.id)) });
+  }
+
+  async function decidirCuarentena(req, res) {
+    const datos = decisionCuarentenaSchema.parse(req.body);
+    // 201: la decisión queda registrada (y lo aceptado, como entrada del kardex).
+    const linea = await cuarentena.decidir(pool, Number(req.params.id), datos, req.usuario.id);
+    res.status(201).json({ linea });
+  }
+
   async function porEntregar(req, res) {
     const query = esquemaListado().parse(req.query);
     const { filas, total } = await requisiciones.listarPorEntregar(pool, query);
@@ -138,6 +164,9 @@ function crearInventarioControlador(pool) {
     listarPrestamos,
     porRecibir,
     porEntregar,
+    listarCuarentena,
+    obtenerCuarentena,
+    decidirCuarentena,
     ubicaciones,
     revisarCarga,
     cargarInicial,

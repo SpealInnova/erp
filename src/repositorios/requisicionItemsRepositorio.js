@@ -36,12 +36,16 @@ const RECIBIDO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimient
      WHERE oci.requisicion_item_id = ri.id AND m.tipo = 'entrada')`;
 const ENTREGADO = `(SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
      WHERE m.requisicion_item_id = ri.id AND m.tipo = 'salida')`;
+// Lo que llegó y espera la decisión de Calidad (Fase 7c): no está en el kardex ni se entrega.
+const EN_CUARENTENA = `(SELECT COALESCE(SUM(q.cantidad), 0) FROM recepciones_oc_cuarentena q
+     JOIN orden_compra_items oci ON oci.id = q.orden_compra_item_id
+     WHERE oci.requisicion_item_id = ri.id AND q.decidido_en IS NULL)`;
 
 // bom_expediente: el expediente de la línea de la BOM de donde viene (Fase 2c);
 // version_vigente: la versión de su diseño hoy (Fase 3b; ri.version_diseno es con la que se pidió).
 const COLUMNAS = `ri.*, ii.codigo, ii.tipo AS tipo_item, ii.cantidad AS en_almacen,
   ii.deleted_at AS item_eliminado, ${COMPRADO} AS comprado, ${RECIBIDO} AS recibido,
-  ${ENTREGADO} AS entregado, be.codigo_expediente AS bom_expediente,
+  ${ENTREGADO} AS entregado, ${EN_CUARENTENA} AS en_cuarentena, be.codigo_expediente AS bom_expediente,
   be.codigo_diseno AS bom_codigo_diseno, be.modelo AS bom_modelo,
   be.version_diseno AS version_vigente`;
 
@@ -52,6 +56,7 @@ const aNumeros = (f) => ({
   comprado: Number(f.comprado),
   recibido: Number(f.recibido),
   entregado: Number(f.entregado),
+  en_cuarentena: Number(f.en_cuarentena),
 });
 
 async function listarPorRequisicion(pool, requisicionId, { excluirOrdenId = 0 } = {}) {

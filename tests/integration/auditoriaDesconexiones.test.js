@@ -67,6 +67,7 @@ describe("auditor de desconexiones", () => {
     expF7: `EXP-F7-${s}`,
     pryF8: `PRY-F8-${s}`,
     rstF9: `RST-F9-${s}`,
+    ocF10: `OC-F10-${s}`,
   };
 
   beforeAll(async () => {
@@ -586,6 +587,45 @@ describe("auditor de desconexiones", () => {
       afecta_diseno: 1,
     });
 
+    // Fase 7c: lo que lleva 20 días en cuarentena (D21.a) y una OC aprobada por un cargo que no
+    // es el de su nivel (D21.b; el nivel desde $0 es del Director Administrativo y Financiero).
+    const comprasF10 = await insertar("usuarios", {
+      nombre: "Compras auditoría",
+      correo: `auditoria-compras-${s}@speal.test`,
+      password_hash: "x",
+      rol: "tester",
+      cargo: "Coordinador de Compras",
+      activo: 1,
+    });
+    const ocF10 = await orden(C.ocF10, reqF2, "aprobada_pte_pago", "Filtro coalescente", 1000, {
+      oc: { aprobado_por: comprasF10, aprobado_en: dias(-21) },
+    });
+    const [[lineaF10]] = await pool.query(
+      "SELECT id FROM orden_compra_items WHERE orden_compra_id = ?",
+      [ocF10]
+    );
+    const itemF10 = await insertar("inventario_items", {
+      tipo: "material",
+      codigo: `FIL-AUD-${s}`,
+      descripcion: "Filtro coalescente",
+      unidad: "und",
+      requiere_inspeccion: 1,
+    });
+    const recepcionF10 = await insertar("recepciones_oc", {
+      orden_compra_id: ocF10,
+      fecha: dias(-20),
+      created_by: usuario,
+    });
+    await insertar("recepciones_oc_cuarentena", {
+      recepcion_id: recepcionF10,
+      orden_compra_item_id: lineaF10.id,
+      inventario_item_id: itemF10,
+      cantidad: 1,
+      costo_unitario: 1000,
+      created_by: usuario,
+      created_at: dias(-20),
+    });
+
     medicion = await auditar(leer);
   });
 
@@ -668,6 +708,13 @@ describe("auditor de desconexiones", () => {
     expect(indicador("D19.b").casos).not.toContain(C.expF4);
     expect(indicador("D20.a").casos).toContain(C.rstF9);
     expect(indicador("D20.a").casos).not.toContain(C.rstS);
+  });
+
+  // Fase 7c: la cuarentena sin decidir después de 15 días y la OC aprobada fuera de su nivel.
+  test("D21 muestra la cuarentena vencida y la OC aprobada por un cargo distinto del de su nivel", () => {
+    expect(indicador("D21.a").casos).toContain(`${C.ocF10} · FIL-AUD-${s}`);
+    expect(indicador("D21.b").casos).toContain(C.ocF10);
+    expect(indicador("D21.b").casos).not.toContain(C.ocF2b);
   });
 
   // Fase 6c: el cambio aprobado de F2 no tiene evaluación de impacto (anterior a la 6c).

@@ -141,6 +141,10 @@ function enrutarRuta(ruta, parametros) {
   // Compras conectadas (almacenCompras.js, Fase 2b)
   if (/^#\/almacen\/por-recibir$/.test(ruta)) return window.vistaAlmacenPorRecibir();
   if (/^#\/almacen\/por-entregar$/.test(ruta)) return window.vistaAlmacenPorEntregar();
+  // Fase 7c: cuarentena (cuarentena.js), centros de costo y niveles (configuracionCompras.js)
+  if (/^#\/almacen\/cuarentena$/.test(ruta)) return window.vistaAlmacenCuarentena();
+  if (/^#\/compras\/centros-costo$/.test(ruta)) return window.vistaCentrosCosto();
+  if (/^#\/compras\/niveles-aprobacion$/.test(ruta)) return window.vistaNivelesAprobacion();
 
   if (/^#\/ordenes-compra\/nuevo$/.test(ruta)) return vistaOrdenCompraForm(null);
   const editarOC = ruta.match(/^#\/ordenes-compra\/(\d+)$/);

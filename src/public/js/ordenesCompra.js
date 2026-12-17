@@ -3,7 +3,7 @@
    construirCampo, contenido, encabezado, estadoPill, formatearMoneda, guardarDocumento,
    marcarMenu, montarListado, mostrarCargando, mostrarErroresValidacion, notaSinPermisoEstado,
    obtenerProveedores, obtenerRequisiciones, opcionesSegunPermiso, pill, puede,
-   puedeAprobarDocumento, renderPanelVersiones, renderSeccionEvidencias */
+   renderPanelVersiones, renderSeccionEvidencias, textoTipoRequisicion */
 /* exported vistaOrdenCompraForm, vistaOrdenesCompra */
 // Órdenes de compra: lista, formulario e ítems. Fase 2b: cada línea va ligada a
 // su línea de requisición (hasta su saldo por comprar) o es un cargo adicional;
@@ -112,7 +112,7 @@ function tablaOrdenesCompra(ordenes) {
   const tabla = document.createElement("table");
   const thead = document.createElement("thead");
   const filaCabecera = document.createElement("tr");
-  ["Número", "Proveedor", "Proyecto", "Estado", ""].forEach((texto) => {
+  ["Número", "Proveedor", "Destino", "Estado", ""].forEach((texto) => {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = texto;
@@ -126,7 +126,8 @@ function tablaOrdenesCompra(ordenes) {
     [
       o.numero_oc,
       o.proveedor_nombre || "—",
-      o.proyecto_codigo || "—",
+      // Fase 7c: el proyecto o, si no es de proyecto, el tipo de la requisición.
+      o.destino || o.proyecto_codigo || "—",
       estadoPill(textoEstadoOrdenCompra(o.estado), tipoPillOrdenCompra(o.estado)),
     ].forEach((valor) => {
       fila.append(celda(valor));
@@ -180,7 +181,11 @@ async function vistaOrdenCompraForm(id, opciones = {}) {
     { valor: "", texto: "— Elige la requisición —" },
     ...requisicionesAbiertas.map((r) => ({
       valor: String(r.id),
-      texto: `${r.numero_requisicion} · ${r.proyecto_id ? r.proyecto_codigo || r.proyecto_nombre || "" : "Reposición de almacén"}`,
+      texto: `${r.numero_requisicion} · ${
+        r.proyecto_id
+          ? r.proyecto_codigo || r.proyecto_nombre || ""
+          : `${textoTipoRequisicion(r.tipo)} (${r.centro_costo_codigo || "—"})`
+      }`,
     })),
   ];
 
@@ -702,12 +707,24 @@ async function vistaOrdenCompraForm(id, opciones = {}) {
     subtituloEstado.className = "subtitulo";
     subtituloEstado.textContent = `Estado actual: ${textoEstadoOrdenCompra(orden.estado)}`;
     bloqueEstado.append(subtituloEstado);
+    // Fase 7c: quién la aprueba sale del nivel de su total con IVA (lo calcula el servidor).
+    const nivel = orden.aprobacion?.nivel;
+    const quienAprueba = nivel
+      ? `La aprueba ${nivel.cargo} (nivel desde ${pesosOC(
+          nivel.monto_desde
+        )} con IVA) o el Gerente General, y no puede ser quien la creó.`
+      : "No hay un nivel de aprobación para este monto: la aprueba el Gerente General.";
+    if (orden.estado === "pte_aprobar") {
+      const notaNivel = document.createElement("p");
+      notaNivel.className = "subtitulo";
+      notaNivel.dataset.destino = "nivel_aprobacion";
+      notaNivel.textContent = quienAprueba;
+      bloqueEstado.append(notaNivel);
+    }
 
-    // Aprobar exige el permiso y no haber creado la OC; pagar/contabilizar, el suyo.
+    // Aprobar: el cargo del nivel y no haber creado la OC; pagar/contabilizar, su permiso.
     const opcionesEstado = opcionesSegunPermiso(ESTADOS_ORDEN_COMPRA, orden.estado, (destino) =>
-      destino === "aprobada_pte_pago"
-        ? puedeAprobarDocumento("aprobar_oc", orden.created_by)
-        : puede("pagar_oc")
+      destino === "aprobada_pte_pago" ? Boolean(orden.aprobacion?.puede_aprobar) : puede("pagar_oc")
     );
     if (opcionesEstado.length > 1) {
       const mensajeEstado = document.createElement("div");
@@ -734,7 +751,7 @@ async function vistaOrdenCompraForm(id, opciones = {}) {
       bloqueEstado.append(
         notaSinPermisoEstado(
           orden.estado === "pte_aprobar"
-            ? "La aprueba el Director Administrativo y Financiero o el Gerente General, y no puede ser quien la creó."
+            ? "No te corresponde aprobarla."
             : "El pago y la contabilización los registran Contabilidad o el Director Administrativo y Financiero."
         )
       );
@@ -778,7 +795,15 @@ function seccionRecepcionOC(orden) {
       [
         r.fecha,
         r.documento_proveedor || "—",
-        r.lineas.map((l) => `${l.codigo}: ${Number(l.cantidad)} ${l.unidad}`).join(" · "),
+        // Fase 7c: las líneas con inspección dicen en qué va la cuarentena.
+        r.lineas
+          .map(
+            (l) =>
+              `${l.codigo}: ${Number(l.cantidad)} ${l.unidad}${
+                l.cuarentena ? ` (${l.cuarentena.texto.toLowerCase()})` : ""
+              }`
+          )
+          .join(" · "),
         r.observaciones || "",
         r.registrado_por || "",
       ].forEach((valor) => fila.append(celda(valor)));

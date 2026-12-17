@@ -6,7 +6,10 @@
    - dialogoRecepcion: registra lo que llega de una OC aprobada (parcial o
      total). Cada línea con código entra al almacén al neto sin IVA.
    - dialogoEntrega: entrega desde el almacén las líneas de una requisición a
-     su proyecto (salida al costo promedio).
+     su proyecto, o a su centro de costo si es de mantenimiento o administrativa
+     (Fase 7c; salida al costo promedio).
+   - Fase 7c: las líneas de un ítem que requiere inspección se reciben en
+     cuarentena (cuarentena.js, #/almacen/cuarentena).
    - #/almacen/por-recibir y #/almacen/por-entregar: las OC y requisiciones con
      algo pendiente, con el botón para registrarlo ahí mismo.
 
@@ -77,9 +80,11 @@
       const celdaCantidad = crear("td", "num");
       celdaCantidad.append(entrada);
       const fila = crear("tr");
+      const descripcion = crear("td", "", l.descripcion);
+      if (l.marca) descripcion.append(" ", pill(l.marca.texto, l.marca.tipo));
       fila.append(
         crear("td", "nowrap", l.codigo),
-        crear("td", "", l.descripcion),
+        descripcion,
         crear("td", "num", cantidadTexto(l.saldo, l.unidad)),
         celdaCantidad
       );
@@ -126,7 +131,8 @@
       .filter((i) => i.inventario_item_id && puedeRegistrarInventario(i.tipo_item))
       .map((i) => {
         const saldo = redondear(Number(i.cantidad) - Number(i.recibido || 0));
-        return { ...i, saldo, sugerida: saldo };
+        const marca = i.requiere_inspeccion ? { texto: "Requiere inspección", tipo: "warn" } : null;
+        return { ...i, saldo, sugerida: saldo, marca };
       })
       .filter((i) => i.saldo > 0);
   }
@@ -156,6 +162,12 @@
         "subtitulo",
         "Cada línea entra al almacén al precio neto sin IVA. Escribe lo que llegó; 0 si no llegó nada de esa línea."
       ),
+      lineas.some((l) => l.requiere_inspeccion)
+        ? alerta(
+            "aviso",
+            "Las líneas que requieren inspección quedan en cuarentena: no estarán disponibles hasta que Calidad las libere."
+          )
+        : "",
       tablaCantidades(lineas, {
         columnaSaldo: "Por recibir",
         etiquetaCantidad: "Cantidad recibida",
@@ -208,7 +220,11 @@
       .map((i) => {
         const saldo = redondear(i.por_entregar);
         const enAlmacen = Math.max(redondear(i.en_almacen), 0);
-        return { ...i, saldo, sugerida: Math.min(saldo, enAlmacen) };
+        const marca =
+          Number(i.en_cuarentena) > 0
+            ? { texto: `${numero(i.en_cuarentena)} en cuarentena`, tipo: "warn" }
+            : null;
+        return { ...i, saldo, sugerida: Math.min(saldo, enAlmacen), marca };
       })
       .filter((i) => i.saldo > 0);
   }
@@ -255,7 +271,11 @@
       crear(
         "p",
         "subtitulo",
-        "Sale del almacén al costo promedio y suma al consumido del proyecto. 0 si no se entrega esa línea."
+        requisicion.proyecto_id
+          ? "Sale del almacén al costo promedio y suma al consumido del proyecto. 0 si no se entrega esa línea."
+          : `Sale del almacén al costo promedio y se carga al centro de costo ${
+              requisicion.centro_costo_codigo || "de la requisición"
+            }. 0 si no se entrega esa línea.`
       ),
       avisoAlmacen,
       tablaCantidades(lineas, {
@@ -381,7 +401,7 @@
 
   function tablaPorEntregar(requisiciones, recargar) {
     return tabla(
-      ["Requisición", "Proyecto", "Procedencia", "Solicitó", "Creada", "Líneas", ""],
+      ["Requisición", "Destino", "Procedencia", "Solicitó", "Creada", "Líneas", ""],
       requisiciones.map((r) => {
         const accion = puedeRegistrarInventario()
           ? boton("Entregar", () => abrirEntrega(r.id, recargar), true)
@@ -394,7 +414,11 @@
         );
         return [
           { contenido: enlace(r.numero_requisicion, `#/requisiciones/${r.id}`), clase: "nowrap" },
-          { contenido: `${r.codigo_pry} · ${r.nombre_proyecto}` },
+          {
+            contenido: r.proyecto_id
+              ? `${r.codigo_pry} · ${r.nombre_proyecto}`
+              : `${r.destino} · ${r.centro_costo_codigo || "—"}`,
+          },
           { contenido: estado },
           { contenido: r.solicitante_nombre || "—" },
           { contenido: fecha(r.creada), clase: "nowrap" },
@@ -412,7 +436,7 @@
       crear(
         "p",
         "subtitulo",
-        "Requisiciones de proyecto con líneas del inventario por entregar: las que salen del almacén y las compradas que ya llegaron."
+        "Requisiciones de proyecto, mantenimiento y administrativas con líneas del inventario por entregar: las que salen del almacén y las compradas que ya llegaron (lo que está en cuarentena aún no)."
       )
     );
     await montarListado({
@@ -420,7 +444,7 @@
       api: "/inventario/por-entregar",
       campo: "requisiciones",
       titulo: "requisiciones por entregar",
-      buscar: "Buscar por requisición o proyecto",
+      buscar: "Buscar por requisición, proyecto o centro de costo",
       vacio: "No hay requisiciones por entregar.",
       pintar: tablaPorEntregar,
     });

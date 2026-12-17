@@ -303,11 +303,14 @@ describirSiHayBD("Lista de materiales del expediente (integración)", () => {
     });
 
     test("una reposición de almacén no sale de la BOM (400)", async () => {
+      const [[alm]] = await pool.query("SELECT id FROM centros_costo WHERE codigo = 'ALM'");
       const r = await crearRequisicion([{ bom_item_id: ids.lTamiz, cantidad: 1 }], {
         proyecto_id: null,
         reposicion: true,
+        centro_costo_id: alm.id,
       });
       expect(r.status).toBe(400);
+      expect(r.body.error).toMatch(/lista de materiales/);
     });
 
     test("un material fuera de la BOM lleva motivo; un servicio no", async () => {

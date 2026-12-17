@@ -2,6 +2,7 @@ const ordenesCompraRepositorio = require("../repositorios/ordenesCompraRepositor
 const ordenCompraItemsRepositorio = require("../repositorios/ordenCompraItemsRepositorio");
 const requisicionesRepositorio = require("../repositorios/requisicionesRepositorio");
 const recepcionesRepositorio = require("../repositorios/recepcionesOcRepositorio");
+const cuarentenaRepositorio = require("../repositorios/cuarentenaRepositorio");
 const ordenesCompra = require("./ordenesCompra");
 const inventario = require("./inventario");
 const notificaciones = require("./notificaciones");
@@ -12,11 +13,16 @@ const { exigirQueQuepa } = require("../dominio/lineasCompra");
 const { ESTADOS_APROBADA } = require("../dominio/valorOrdenCompra");
 const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("../dominio/erroresCompras");
 const { ErrorOrdenCompraNoEncontrada } = require("../dominio/erroresOrdenesCompra");
+const { PERMISOS } = require("../dominio/permisos");
+const { PERMISO_LIBERAR } = require("../dominio/cuarentena");
 
 /* Recepción en almacén de lo comprado en una OC (Fase 2b). Solo OC aprobadas y
    solo líneas con código; parcial o total, sin pasar lo pendiente. Cada línea es
    una entrada del kardex al neto sin IVA (precio con descuento), sin proyecto:
-   el costo llega al proyecto con la salida que registra almacén. No se edita. */
+   el costo llega al proyecto con la salida que registra almacén. No se edita.
+   Fase 7c: la línea de un ítem que requiere inspección no entra al kardex: queda en
+   cuarentena (cuenta como recibida para la OC) hasta que Calidad decida
+   (src/servicios/cuarentena.js). */
 
 // Las cantidades pedidas (> 0), cada una con su línea de la OC.
 function lineasPedidas(orden, items) {
@@ -43,6 +49,18 @@ function lineasPedidas(orden, items) {
     throw new ErrorCompraIncompleta("Indica la cantidad recibida de al menos una línea.");
   }
   return pedidas;
+}
+
+// Avisa a Calidad (liberar_cuarentena) que hay algo por inspeccionar.
+async function avisarCalidad(pool, orden, enCuarentena) {
+  if (enCuarentena === 0) return;
+  await inventario.avisarACargos(pool, PERMISOS[PERMISO_LIBERAR], {
+    tipo: "cuarentena",
+    mensaje: `Por inspeccionar: ${enCuarentena} ${
+      enCuarentena === 1 ? "línea recibida" : "líneas recibidas"
+    } de ${orden.numero_oc} quedaron en cuarentena.`,
+    enlace: "#/almacen/cuarentena",
+  });
 }
 
 async function avisarSolicitante(pool, orden, recepcion) {
@@ -131,6 +149,17 @@ async function recibir(pool, ordenId, datos, usuarioId) {
     const movidos = [];
     for (const { linea, cantidad } of ordenadas) {
       const vigente = vigentes.get(linea.id);
+      if (vigente.requiere_inspeccion) {
+        await cuarentenaRepositorio.crear(conexion, {
+          recepcion_id: id,
+          orden_compra_item_id: vigente.id,
+          inventario_item_id: vigente.inventario_item_id,
+          cantidad,
+          costo_unitario: vigente.neto_unitario,
+          created_by: usuarioId,
+        });
+        continue;
+      }
       movidos.push(
         await inventario.moverEnConexion(
           conexion,
@@ -159,6 +188,7 @@ async function recibir(pool, ordenId, datos, usuarioId) {
     datosNuevos: recepcion,
   });
   await avisarSolicitante(pool, orden, { ...recepcion, created_by: usuarioId });
+  await avisarCalidad(pool, orden, recepcion.lineas.filter((l) => l.cuarentena).length);
   return { recepcion, orden: await ordenesCompra.obtenerDetalle(pool, ordenId) };
 }
 

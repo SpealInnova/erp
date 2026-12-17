@@ -2,7 +2,8 @@
 /* exported
    alerta, aplicarPermisosMenu, botonCancelar, cargarPerfil, celda, confirmarCreacion,
    encabezado, estadoPill, marcarMenu, mostrarCargando, mostrarErroresValidacion,
-   notaActividadConDocumento, notaSinPermisoEstado, opcionesSegunPermiso, puedeAprobarDocumento */
+   notaActividadConDocumento, notaSinPermisoEstado, opcionesSegunPermiso, puedeAprobarDocumento,
+   puedeAprobarOc */
 // Núcleo de la aplicación: sesión y api(), perfil y permisos, piezas de interfaz (alerta, pill,
 // boton…), menú y pestañas de módulo, barra superior y notificaciones.
 
@@ -67,6 +68,21 @@ function aplicarPermisosMenu() {
 // el documento (separación de funciones, igual que en el servidor).
 function puedeAprobarDocumento(permiso, creadoPor) {
   return puede(permiso) && (PERFIL.superusuario || !creadoPor || creadoPor !== PERFIL.id);
+}
+
+// Una OC la aprueba el cargo de su nivel (Fase 7c, niveles de aprobación por monto), o el
+// admin o el Gerente General; nunca quien la creó, salvo ellos. El servidor decide igual.
+function puedeAprobarOc(nivelCargo, creadoPor) {
+  const normal = (t) =>
+    String(t || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
+  if (PERFIL.superusuario) return true;
+  if (creadoPor && creadoPor === PERFIL.id) return false;
+  return Boolean(nivelCargo) && normal(nivelCargo) === normal(PERFIL.cargo);
 }
 
 // Opciones de un selector de estado que el usuario puede elegir; la actual
@@ -231,6 +247,13 @@ const SECCIONES_POR_MODULO = {
     { seccion: "requisiciones", texto: "Requisiciones", ruta: "#/requisiciones" },
     { seccion: "ordenes-compra", texto: "Órdenes de compra", ruta: "#/ordenes-compra" },
     { seccion: "proveedores", texto: "Proveedores", ruta: "#/proveedores" },
+    // Fase 7c: los consulta cualquiera; los editan su permiso (configuracionCompras.js).
+    { seccion: "centros-costo", texto: "Centros de costo", ruta: "#/compras/centros-costo" },
+    {
+      seccion: "niveles-aprobacion",
+      texto: "Niveles de aprobación",
+      ruta: "#/compras/niveles-aprobacion",
+    },
   ],
   // Almacén (almacen.js): FO-AM-001
   almacen: [
@@ -239,6 +262,7 @@ const SECCIONES_POR_MODULO = {
     { seccion: "almacen-prestamos", texto: "Préstamos", ruta: "#/almacen/prestamos" },
     { seccion: "almacen-por-recibir", texto: "Por recibir", ruta: "#/almacen/por-recibir" },
     { seccion: "almacen-por-entregar", texto: "Por entregar", ruta: "#/almacen/por-entregar" },
+    { seccion: "almacen-cuarentena", texto: "Cuarentena", ruta: "#/almacen/cuarentena" },
   ],
   diseno: [
     { seccion: "resumen-diseno", texto: "Resumen", ruta: "#/diseno" },

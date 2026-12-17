@@ -38,6 +38,12 @@ module.exports = async function globalTeardown() {
     // los que apuntan las salidas) y las requisiciones de reposición (sin proyecto).
     const itemsE2E = "SELECT id FROM inventario_items WHERE created_by IN (?) OR codigo LIKE ?";
     const parametrosItems = [idsUsuarios, `${PREFIJO_DATOS_E2E}%`];
+    // Fase 7c: la cuarentena apunta a las recepciones y a las entradas del kardex.
+    await pool.query(
+      `DELETE FROM recepciones_oc_cuarentena
+       WHERE inventario_item_id IN (${itemsE2E}) OR created_by IN (?) OR decidido_por IN (?)`,
+      [...parametrosItems, idsUsuarios, idsUsuarios]
+    );
     await pool.query(
       `UPDATE inventario_movimientos SET prestamo_id = NULL
        WHERE item_id IN (${itemsE2E}) OR created_by IN (?)`,

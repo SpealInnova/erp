@@ -1,5 +1,5 @@
 // Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), más las de la
-// Fase 6 (D16 y D17), la 7a (D18) y la 7b (D19 y D20), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
+// Fase 6 (D16 y D17), la 7a (D18), la 7b (D19 y D20) y la 7c (D21), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
 // por leer() (ver lectura.js).
 //
 // Cada desconexión devuelve indicadores { texto, casos, total?, estructural? }:
@@ -16,6 +16,11 @@ const impactoCambio = require("../../src/dominio/impactoCambio");
 const { VERIFICACIONES_CIERRE } = require("../../src/dominio/cierreProyecto");
 const { costoRealDe } = require("../../src/repositorios/costoProyecto");
 const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
+const { RECIBIDO_LINEA_OC_SQL } = require("../../src/repositorios/recibidoOc");
+const { totalSql } = require("../../src/repositorios/valorOrdenCompra");
+const { nivelPara } = require("../../src/dominio/nivelesAprobacion");
+const { DIAS_ALERTA: DIAS_CUARENTENA } = require("../../src/dominio/cuarentena");
+const { esSuperusuario, normalizarCargo } = require("../../src/dominio/permisos");
 const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
 const {
   REQUISITOS_DE_FASE,
@@ -326,9 +331,8 @@ const DESCONEXIONES = [
            COALESCE(oc.aprobado_en, oc.created_at) < DATE_SUB(NOW(), INTERVAL ? DAY) AS antigua,
            MAX(oci.requisicion_item_id IS NULL AND oci.no_inventariable = 0) AS sin_enlace,
            MAX(oci.inventario_item_id IS NOT NULL) AS con_codigo,
-           MAX(oci.inventario_item_id IS NOT NULL AND oci.cantidad >
-             (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
-               WHERE m.orden_compra_item_id = oci.id AND m.tipo = 'entrada')) AS por_recibir
+           MAX(oci.inventario_item_id IS NOT NULL
+             AND oci.cantidad > ${RECIBIDO_LINEA_OC_SQL("oci")}) AS por_recibir
          FROM ordenes_compra oc
          JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
          WHERE oc.deleted_at IS NULL
@@ -964,6 +968,58 @@ const D20 = {
   },
 };
 DESCONEXIONES.push(D20);
+
+// D21 (Fase 7c): lo que lleva más de 15 días en cuarentena sin la decisión de Calidad, y las OC
+// aprobadas por un cargo distinto del de su nivel (src/dominio/nivelesAprobacion.js; el admin y
+// el Gerente General aprueban cualquiera). Las OC aprobadas antes de la 7c con el permiso
+// anterior (Director Administrativo) cuadran con el nivel inicial.
+const D21 = {
+  clave: "D21",
+  titulo: "Inspección al recibir y niveles de aprobación de OC",
+  async medir(leer) {
+    const cuarentena = await leer(
+      `SELECT CONCAT(oc.numero_oc, ' · ', i.codigo) AS codigo,
+         q.decidido_en IS NULL AND q.created_at < DATE_SUB(NOW(), INTERVAL ? DAY) AS vencida
+       FROM recepciones_oc_cuarentena q
+       JOIN inventario_items i ON i.id = q.inventario_item_id
+       JOIN orden_compra_items oci ON oci.id = q.orden_compra_item_id
+       JOIN ordenes_compra oc ON oc.id = oci.orden_compra_id`,
+      [DIAS_CUARENTENA]
+    );
+    const niveles = await leer(
+      `SELECT monto_desde, cargo FROM niveles_aprobacion
+       WHERE deleted_at IS NULL AND documento = 'orden_compra'`
+    );
+    const aprobadas = await leer(
+      `SELECT oc.numero_oc AS codigo, u.rol, u.cargo,
+         (SELECT COALESCE(SUM(${totalSql("oci")}), 0) FROM orden_compra_items oci
+           WHERE oci.orden_compra_id = oc.id) AS total
+       FROM ordenes_compra oc JOIN usuarios u ON u.id = oc.aprobado_por
+       WHERE oc.deleted_at IS NULL`
+    );
+    const fueraDeNivel = aprobadas.filter((oc) => {
+      if (esSuperusuario(oc)) return false;
+      const nivel = nivelPara(
+        niveles.map((n) => ({ ...n, monto_desde: Number(n.monto_desde) })),
+        Number(oc.total)
+      );
+      return !nivel || normalizarCargo(nivel.cargo) !== normalizarCargo(oc.cargo);
+    });
+    return [
+      {
+        texto: `Recibido en cuarentena hace más de ${DIAS_CUARENTENA} días sin la decisión de Calidad`,
+        casos: codigos(cuarentena.filter((q) => Number(q.vencida) === 1)),
+        total: cuarentena.length,
+      },
+      {
+        texto: "Órdenes de compra aprobadas por un cargo distinto del de su nivel",
+        casos: codigos(fueraDeNivel),
+        total: aprobadas.length,
+      },
+    ];
+  },
+};
+DESCONEXIONES.push(D21);
 
 // Cuántos registros vivos hay de cada tipo (para comparar staging con producción).
 const TABLAS_CONTEO = [

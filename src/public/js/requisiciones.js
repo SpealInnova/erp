@@ -4,8 +4,27 @@
    mostrarCargando, mostrarErroresValidacion, obtenerProyectos, renderSeccionEvidencias */
 /* Las líneas usan el selector del inventario (selectorInventario.js) y la entrega,
    la ventana de almacenCompras.js (Fase 2b). */
-/* exported vistaRequisicionForm, vistaRequisiciones */
+/* exported textoTipoRequisicion, vistaRequisicionForm, vistaRequisiciones */
 // Requisiciones: lista, formulario e ítems.
+
+// Fase 7c: tipo de requisición y centro de costo (src/dominio/tiposRequisicion.js). La de
+// proyecto lleva el proyecto; las demás, un centro de costo.
+const OPCIONES_TIPO_REQUISICION = [
+  { valor: "proyecto", texto: "De proyecto" },
+  { valor: "reposicion", texto: "Reposición de almacén" },
+  { valor: "mantenimiento", texto: "Mantenimiento" },
+  { valor: "administrativa", texto: "Administrativa" },
+];
+const textoTipoRequisicion = (tipo) =>
+  OPCIONES_TIPO_REQUISICION.find((o) => o.valor === tipo)?.texto || tipo || "—";
+const textoCentroCosto = (r) =>
+  r.centro_costo_codigo ? `${r.centro_costo_codigo} · ${r.centro_costo_nombre || ""}`.trim() : "—";
+
+// Lo que se muestra como destino: el proyecto o el tipo con su centro de costo.
+function destinoRequisicion(r) {
+  if (r.proyecto_id) return r.proyecto_nombre || r.proyecto_codigo || "—";
+  return `${textoTipoRequisicion(r.tipo)} (${textoCentroCosto(r)})`;
+}
 
 const ESTADOS_REQUISICION = [
   { valor: "solicitada", texto: "Solicitada" },
@@ -59,7 +78,7 @@ function tablaRequisiciones(requisiciones) {
   const tabla = document.createElement("table");
   const thead = document.createElement("thead");
   const filaCabecera = document.createElement("tr");
-  ["Número", "Proyecto", "Procedencia", "Estado", ""].forEach((texto) => {
+  ["Número", "Destino", "Procedencia", "Estado", ""].forEach((texto) => {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = texto;
@@ -72,7 +91,7 @@ function tablaRequisiciones(requisiciones) {
     const fila = document.createElement("tr");
     [
       r.numero_requisicion,
-      r.proyecto_id ? r.proyecto_nombre || "—" : "Reposición de almacén",
+      destinoRequisicion(r),
       textoProcedencia(r.procedencia),
       estadoPill(textoEstadoRequisicion(r.estado), tipoPillRequisicion(r.estado)),
     ].forEach((valor) => {
@@ -261,7 +280,12 @@ function filaLineaRequisicionLectura(item) {
     numero(item.cantidad),
     item.unidad,
     numero(item.comprado),
-    conCodigo ? numero(item.recibido) : "—",
+    // Fase 7c: lo que llegó y espera a Calidad no está en el almacén todavía.
+    conCodigo
+      ? `${numero(item.recibido)}${
+          Number(item.en_cuarentena) > 0 ? ` (+${numero(item.en_cuarentena)} en cuarentena)` : ""
+        }`
+      : "—",
     conCodigo ? numero(item.entregado) : "—",
   ].forEach((valor, indice) => {
     const td = document.createElement("td");
@@ -388,10 +412,21 @@ async function vistaRequisicionForm(id) {
 
   // proyectos activos y, al editar, el de la requisición aunque ya esté cerrado
   const proyectos = await obtenerProyectos(requisicion?.proyecto_id);
-  if (!requisicion && proyectos.length === 0 && !esReposicion) {
-    contenido.replaceChildren(encabezado("Nueva requisición"), alerta("error", "No hay proyectos activos: primero crea un proyecto."));
-    return;
+  // Centros de costo activos (Fase 7c), más el de la requisición aunque esté inactivo.
+  const rCentros = await api("GET", "/centros-costo?activos=1");
+  const centros = rCentros.status === 200 ? rCentros.cuerpo.centros : [];
+  if (requisicion?.centro_costo_id && !centros.some((c) => c.id === requisicion.centro_costo_id)) {
+    centros.push({
+      id: requisicion.centro_costo_id,
+      codigo: requisicion.centro_costo_codigo,
+      nombre: `${requisicion.centro_costo_nombre} (inactivo)`,
+    });
   }
+  const opcionesCentros = [
+    { valor: "", texto: "— Elige el centro de costo —" },
+    ...centros.map((c) => ({ valor: String(c.id), texto: `${c.codigo} · ${c.nombre}` })),
+  ];
+  const centroAlmacen = centros.find((c) => c.codigo === "ALM");
 
   // Con órdenes de compra o entregas, sus líneas ya no cambian (409 en el servidor).
   const conEnlaces = Boolean(
@@ -418,56 +453,80 @@ async function vistaRequisicionForm(id) {
   const grid = document.createElement("div");
   grid.className = "formulario-grid";
 
+  const conProyecto = requisicion ? requisicion.tipo === "proyecto" : null;
+  const campoCentro = {
+    nombre: "centro_costo_id",
+    etiqueta: "Centro de costo",
+    tipo: "select",
+    requerido: true,
+    opciones: opcionesCentros,
+  };
   const camposCabecera = id
     ? [
         { nombre: "numero_requisicion", etiqueta: "Número de requisición", tipo: "estatico" },
-        { nombre: "proyecto", etiqueta: "Proyecto", tipo: "estatico" },
+        { nombre: "tipo_txt", etiqueta: "Tipo", tipo: "estatico" },
+        conProyecto
+          ? { nombre: "proyecto", etiqueta: "Proyecto", tipo: "estatico" }
+          : editable
+            ? campoCentro
+            : { nombre: "centro_txt", etiqueta: "Centro de costo", tipo: "estatico" },
         editable
           ? { nombre: "procedencia", etiqueta: "Procedencia", tipo: "select", requerido: true, opciones: OPCIONES_PROCEDENCIA }
           : { nombre: "procedencia_txt", etiqueta: "Procedencia", tipo: "estatico" },
       ]
     : [
         { nombre: "numero_requisicion", etiqueta: "Número de requisición", requerido: true },
+        { nombre: "tipo", etiqueta: "Tipo de requisición", tipo: "select", requerido: true, opciones: OPCIONES_TIPO_REQUISICION },
         { nombre: "proyecto_id", etiqueta: "Proyecto", tipo: "select", requerido: true, opciones: opcionesProyectos },
+        campoCentro,
         { nombre: "procedencia", etiqueta: "Procedencia", tipo: "select", requerido: true, opciones: OPCIONES_PROCEDENCIA },
       ];
 
+  // "?reposicion=1" (aviso de stock mínimo) o sin proyectos activos: reposición del almacén.
+  const tipoInicial = esReposicion || proyectos.length === 0 ? "reposicion" : "proyecto";
   camposCabecera.forEach((config) => {
     let valor = "";
     if (requisicion) {
       if (config.nombre === "numero_requisicion") {
         valor = requisicion.numero_requisicion;
+      } else if (config.nombre === "tipo_txt") {
+        valor = textoTipoRequisicion(requisicion.tipo);
       } else if (config.nombre === "proyecto") {
-        valor = requisicion.proyecto_id
-          ? proyectos.find((p) => p.id === requisicion.proyecto_id)?.nombre_proyecto || "—"
-          : "Reposición de almacén";
+        valor = proyectos.find((p) => p.id === requisicion.proyecto_id)?.nombre_proyecto || "—";
+      } else if (config.nombre === "centro_costo_id") {
+        valor = String(requisicion.centro_costo_id || "");
+      } else if (config.nombre === "centro_txt") {
+        valor = textoCentroCosto(requisicion);
       } else if (config.nombre === "procedencia" || config.nombre === "procedencia_txt") {
         valor = config.tipo === "estatico" ? textoProcedencia(requisicion.procedencia) : requisicion.procedencia;
       }
+    } else if (config.nombre === "tipo") {
+      valor = tipoInicial;
+    } else if (config.nombre === "centro_costo_id" && esReposicion && centroAlmacen) {
+      valor = String(centroAlmacen.id);
     } else if (bomInicial && config.nombre === "proyecto_id") {
       valor = String(bomInicial.proyecto_id);
     }
     grid.append(construirCampo(config, valor));
   });
 
-  // Sin proyecto: reposición de almacén (el servidor exige marcarla).
-  let casillaReposicion = null;
-  if (!id) {
-    const campo = document.createElement("label");
-    campo.className = "campo-casilla";
-    casillaReposicion = document.createElement("input");
-    casillaReposicion.type = "checkbox";
-    casillaReposicion.id = "reposicion";
-    casillaReposicion.checked = esReposicion || proyectos.length === 0;
-    casillaReposicion.disabled = proyectos.length === 0;
-    campo.append(casillaReposicion, "Reposición de almacén (sin proyecto)");
-    grid.append(campo);
+  // Al crear: el proyecto solo en las de proyecto; el centro de costo, en las demás.
+  const selectTipo = id ? null : grid.querySelector("#tipo");
+  const tipoActual = () => (requisicion ? requisicion.tipo : selectTipo.value);
+  if (selectTipo) {
     const campoProyecto = grid.querySelector("#proyecto_id").closest(".campo");
-    const aplicar = () => {
-      campoProyecto.hidden = casillaReposicion.checked;
+    const campoCentroCosto = grid.querySelector("#centro_costo_id").closest(".campo");
+    const selectCentro = grid.querySelector("#centro_costo_id");
+    const aplicarTipo = () => {
+      campoProyecto.hidden = tipoActual() !== "proyecto";
+      campoCentroCosto.hidden = tipoActual() === "proyecto";
+      // La reposición va casi siempre al centro del almacén.
+      if (tipoActual() === "reposicion" && !selectCentro.value && centroAlmacen) {
+        selectCentro.value = String(centroAlmacen.id);
+      }
     };
-    casillaReposicion.addEventListener("change", aplicar);
-    aplicar();
+    selectTipo.addEventListener("change", aplicarTipo);
+    aplicarTipo();
   }
 
   if (!editable) {
@@ -633,7 +692,11 @@ async function vistaRequisicionForm(id) {
   if (editable) {
     const selectProyecto = grid.querySelector("#proyecto_id");
     const proyectoActual = () =>
-      requisicion ? requisicion.proyecto_id : casillaReposicion.checked ? null : selectProyecto?.value;
+      requisicion
+        ? requisicion.proyecto_id
+        : tipoActual() === "proyecto"
+          ? selectProyecto?.value
+          : null;
     await cargarBom(proyectoActual());
     if (!id) {
       // Otro proyecto: sus líneas de la BOM son otras. El prellenado de "?proyecto=ID" también
@@ -649,7 +712,7 @@ async function vistaRequisicionForm(id) {
         redibujarItems();
       };
       selectProyecto?.addEventListener("change", alCambiarProyecto);
-      casillaReposicion.addEventListener("change", alCambiarProyecto);
+      selectTipo.addEventListener("change", alCambiarProyecto);
     }
   }
   redibujarItems();
@@ -707,16 +770,15 @@ async function vistaRequisicionForm(id) {
       }
       datos.items = lineas;
 
-      if (casillaReposicion?.checked) {
-        delete datos.proyecto_id;
-        datos.reposicion = true;
+      // Lo que no corresponde al tipo no se envía (el servidor lo rechazaría).
+      const deProyecto = tipoActual() === "proyecto";
+      if (!id) {
+        if (deProyecto) delete datos.centro_costo_id;
+        else delete datos.proyecto_id;
       }
+      const sobra = deProyecto ? "centro_costo_id" : "proyecto_id";
       const faltantes = camposCabecera.filter(
-        (c) =>
-          c.tipo !== "estatico" &&
-          c.requerido &&
-          !datos[c.nombre] &&
-          !(c.nombre === "proyecto_id" && datos.reposicion)
+        (c) => c.tipo !== "estatico" && c.requerido && !datos[c.nombre] && c.nombre !== sobra
       );
       if (faltantes.length > 0) {
         mensaje.append(alerta("error", "Completa los campos obligatorios marcados con *."));
@@ -786,7 +848,8 @@ async function vistaRequisicionForm(id) {
     // Entrega desde almacén al proyecto (con permiso; el servidor también lo exige).
     const { puedeRegistrarInventario } = window.selectorInventario;
     const porEntregar = window.comprasAlmacen.lineasPorEntregar(requisicion);
-    if (requisicion.proyecto_id && requisicion.estado !== "cerrada" && puedeRegistrarInventario() && porEntregar.length > 0) {
+    // Fase 7c: se entregan las de proyecto, mantenimiento y administrativas; la reposición no.
+    if (requisicion.tipo !== "reposicion" && requisicion.estado !== "cerrada" && puedeRegistrarInventario() && porEntregar.length > 0) {
       const entregar = boton("Entregar desde almacén", () =>
         window.comprasAlmacen.dialogoEntrega(requisicion, () => vistaRequisicionForm(id))
       );

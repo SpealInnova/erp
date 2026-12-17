@@ -23,6 +23,8 @@ const CAMPOS_ITEM = {
   nivel: opcion(NIVELES),
   stock_minimo: cantidad.min(0).nullable().optional(),
   novedad: texto(255),
+  // Fase 7c: lo que se recibe de este ítem queda en cuarentena hasta que Calidad decida.
+  requiere_inspeccion: z.boolean().optional(),
 };
 
 const crearItemSchema = z.object({
@@ -68,6 +70,23 @@ const listarMovimientosQuerySchema = esquemaListado({
 
 const listarPrestamosQuerySchema = esquemaListado({ vencidos: unoOCero });
 
+// Cuarentena (Fase 7c): por decidir (por omisión), con algo rechazado o ya decididas.
+const listarCuarentenaQuerySchema = esquemaListado({
+  estado: z.preprocess(
+    vacioComoAusente,
+    z.enum(["pendiente", "rechazada", "decidida"]).optional().default("pendiente")
+  ),
+  item_id: z.preprocess(vacioComoAusente, id.optional()),
+});
+
+// La decisión de Calidad; las reglas (suma, motivo) son de dominio/cuarentena.js.
+const decisionCuarentenaSchema = z.object({
+  cantidad_aceptada: cantidad.min(0),
+  cantidad_rechazada: cantidad.min(0),
+  motivo_rechazo: texto(500),
+  observaciones: texto(500),
+});
+
 // Carga inicial: el archivo que entrega multer (su contenido lo revisa el servicio).
 const MAX_ARCHIVO_CARGA = 5 * 1024 * 1024;
 const archivoCargaSchema = z.object({
@@ -83,5 +102,7 @@ module.exports = {
   listarItemsQuerySchema,
   listarMovimientosQuerySchema,
   listarPrestamosQuerySchema,
+  listarCuarentenaQuerySchema,
+  decisionCuarentenaSchema,
   archivoCargaSchema,
 };

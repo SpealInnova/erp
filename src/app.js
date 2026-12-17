@@ -38,6 +38,10 @@ const { crearMisActividadesRutas } = require("./rutas/misActividadesRutas");
 const { crearTareasRutas } = require("./rutas/tareasRutas");
 const { crearCopiasRutas } = require("./rutas/copiasRutas");
 const { crearAuditoriaRutas } = require("./rutas/auditoriaRutas");
+const {
+  crearCentrosCostoRutas,
+  crearNivelesAprobacionRutas,
+} = require("./rutas/configuracionComprasRutas");
 const { crearListadoMaestroServiciosRutas } = require("./rutas/listadoMaestroServiciosRutas");
 const { crearArchivosAdjuntosRutas } = require("./rutas/archivosAdjuntosRutas");
 const { crearTablerosRutas } = require("./rutas/tablerosRutas");
@@ -186,6 +190,8 @@ function crearApp() {
   app.use("/equipos", requireAuth, crearEquiposRutas(pool));
   app.use("/versiones", requireAuth, crearVersionesRutas(pool));
   app.use("/inventario", requireAuth, crearInventarioRutas(pool));
+  app.use("/centros-costo", requireAuth, crearCentrosCostoRutas(pool));
+  app.use("/niveles-aprobacion", requireAuth, crearNivelesAprobacionRutas(pool));
 
   app.use(manejadorErrores);
 

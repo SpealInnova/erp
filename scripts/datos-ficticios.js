@@ -8,7 +8,9 @@
 // "[Ficticio] …" (hospital, IPS domiciliaria, metalmecánica y distribuidora de gases) con 9
 // proyectos de las dos líneas de SPEAL, equipos y gases, cada uno con su expediente y su BOM
 // (scripts/datos-ficticios/modelos.js): cinco expedientes liberados (uno con un cambio de diseño
-// aprobado) y cuatro pendientes. Sin requisiciones ni OC: las crea el equipo al probar.
+// aprobado) y cuatro pendientes. Sin requisiciones ni OC: las crea el equipo al probar. Desde la
+// Fase 7c, 8 ítems piden inspección al recibir (cuarentena); los centros de costo y el nivel de
+// aprobación de las OC los crean las migraciones.
 //
 // - staging: la excepción que el usuario autorizó (2026-12-04) para probar la 2c; se carga
 //   después de desplegarla y solo cuando el usuario lo pide. Entra con una cuenta admin cuyas

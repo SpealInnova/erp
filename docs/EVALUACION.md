@@ -12,7 +12,7 @@ vacía en cada corrida). Llevan conteos y códigos
 
 | Comando | Dónde corre | Qué hace |
 |---|---|---|
-| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D20 (solo lectura) |
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D21 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
@@ -112,6 +112,7 @@ cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** s
 | D18 Cierre verificado | Proyecto cerrado sin lo a. técnico (FAT conforme y acta de entrega), b. documental (críticas aprobadas), c. administrativo (OC pagadas y requisiciones cerradas) o d. contractual (acta de cierre) del cierre (desde la 7a solo los datos anteriores) |
 | D19 Identificación y liberación del diseño | a. Expediente liberado sin código del diseño · b. Expediente liberado con un incumplimiento crítico: riesgo no aceptable, validación o módulo lógico no conforme, o pre-liberación "no aprobada" (desde la 7b solo los datos anteriores) |
 | D20 Fallas en campo | a. Falla llevada a diseño sin evaluación técnica (causa y análisis) (desde la 7b solo los datos anteriores) |
+| D21 Inspección al recibir y niveles de aprobación de OC | a. Recibido en cuarentena hace más de 15 días sin la decisión de Calidad · b. OC aprobada por un cargo distinto del de su nivel (ni admin ni Gerente General) |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -682,6 +683,45 @@ Segunda etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 4.2, 4.7, 6.3 
     llevadas a diseño;
   - revisión de sitio local: 68 de 68 pantallas.
 
+## Fase 7c: compras y almacén (2026-12-16)
+
+Tercera etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 5.2 y 5.6, y niveles de
+aprobación de OC por monto).
+
+- **Tipo de requisición y centro de costo (5.2):** `src/dominio/tiposRequisicion.js`. Proyecto,
+  reposición de almacén, mantenimiento o administrativa. La de proyecto lleva el proyecto; las
+  otras tres, un centro de costo activo y ningún proyecto (400). La BOM solo aplica a las de
+  proyecto. Mantenimiento y administrativa se entregan y la salida guarda el centro; la
+  reposición no se entrega. Centros de costo nuevos (`centros_costo`, ALM, MTO y ADM al
+  arrancar), que administra el Director Administrativo y Financiero (permiso
+  `gestionar_centros_costo`). Las requisiciones anteriores sin proyecto quedan reposición con ALM.
+- **Inspección al recibir (5.6):** `src/dominio/cuarentena.js`. Un ítem marcado "Requiere
+  inspección" se recibe en cuarentena (`recepciones_oc_cuarentena`): cuenta como recibido para la
+  OC pero no está disponible. Calidad (permiso nuevo `liberar_cuarentena`, Jefe SIG), otra
+  persona que quien recibió, acepta y rechaza por partes, una sola vez; rechazar pide motivo. Lo
+  aceptado entra al kardex al neto sin IVA; lo rechazado vuelve a quedar pendiente en la OC y se
+  lista como "por devolver al proveedor". Pestaña Almacén › Cuarentena.
+- **Niveles de aprobación de OC:** `src/dominio/nivelesAprobacion.js`. Tabla de montos (total con
+  IVA) y cargos (`niveles_aprobacion`), que configuran solo el admin y el Gerente General
+  (`configurar_aprobaciones`). Arranca con un nivel igual a lo de antes: desde $0, Director
+  Administrativo y Financiero. Aprueba el cargo del nivel, nunca quien creó la OC; admin y
+  Gerente General aprueban cualquiera. El permiso `aprobar_oc` se retiró.
+- **Migraciones 124 a 132:** aditivas y repetibles (3 tablas nuevas, 4 columnas y 3 de datos: los
+  centros iniciales, el tipo de las requisiciones anteriores y el nivel inicial).
+  `docs/prechequeo-produccion.sql`, secciones 30 a 32.
+- **Escenario:** una requisición de mantenimiento (centro MTO) con un filtro que pide inspección,
+  su OC aprobada por nivel, recibida en cuarentena, 3 aceptadas y 1 rechazada, y la entrega
+  cargada al centro. Prevenidas nuevas: mantenimiento sin centro o con proyecto (400), entregar
+  lo que está en cuarentena (409), aceptar más de lo recibido y rechazar sin motivo (400). Los
+  datos ficticios traen 8 ítems que piden inspección.
+- **Medición (2026-12-16, `erp_eval`):**
+  - escenario: 4 provocadas, 26 prevenidas (21 en la 7b); 93 peticiones, 323 campos digitados y
+    156 elegidos (85, 302 y 147 en la 7b: la requisición de mantenimiento, su OC, la recepción,
+    la decisión y la entrega);
+  - auditor: D21.a en 0 de 2 líneas en cuarentena, D21.b en 0 de 548 OC aprobadas;
+  - revisión de sitio local: 71 de 71 pantallas (68 más Cuarentena, Centros de costo y Niveles
+    de aprobación).
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -792,5 +832,14 @@ Segunda etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 4.2, 4.7, 6.3 
   sola vez con el análisis en el motivo, 409 después del cambio; en la pantalla, el diálogo de la
   FAT por criterios y el bloque "Evaluación de la falla"). D19 y D20 en
   `tests/integration/auditoriaDesconexiones.test.js`.
+- `tests/unit/comprasCalidad.test.js`, `tests/integration/comprasCalidad.test.js` y
+  `tests/e2e/compras-calidad.spec.js`: la Fase 7c (centros de costo con permiso, código repetido
+  409, inactivo 400 y auditoría; requisición de mantenimiento con centro y entrega cargada al
+  centro, de proyecto con centro 400; niveles con permiso, monto repetido 409 y el de $0 que no
+  se quita; OC por nivel, cargo distinto 403 con el cargo en el mensaje, la propia 403 y el
+  Gerente General sí; marcar la inspección con permiso; cuarentena con permiso, otra persona,
+  cantidades 400, una sola vez 409, costo neto, pendiente en la OC, "por devolver", auditoría y
+  avisos; en la pantalla, la casilla del ítem, el tipo y el centro de la requisición, quién
+  aprueba la OC y el diálogo "Decidir"). D21 en `tests/integration/auditoriaDesconexiones.test.js`.
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

@@ -29,7 +29,7 @@ function crearOrdenesCompraControlador(pool) {
 
   async function obtener(req, res) {
     const id = Number(req.params.id);
-    const orden = await ordenesCompraServicio.obtenerDetalle(pool, id);
+    const orden = await ordenesCompraServicio.obtenerDetalle(pool, id, req.usuario.id);
     res.status(200).json({ orden });
   }
 

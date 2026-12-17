@@ -34,7 +34,7 @@
   ];
   const DIAS_POR_VENCER = 3;
   const QUIEN = {
-    aprobar_oc: "Dirección Administrativa y Financiera (o Gerencia)",
+    aprobar_oc: "El cargo de su nivel de aprobación por monto (o Gerencia)",
     pagar_oc: "Dirección Administrativa, Contabilidad (o Gerencia)",
     aprobar_diseno: "Dirección de Operaciones o Jefe de I+D+i",
     comercial: "Comercial",

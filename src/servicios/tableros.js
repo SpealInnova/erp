@@ -2,6 +2,12 @@ const tablerosRepositorio = require("../repositorios/tablerosRepositorio");
 const { ESTADOS: ESTADOS_PROYECTO } = require("../dominio/estadoProyecto");
 const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
+const { nivelPara } = require("../dominio/nivelesAprobacion");
+const nivelesAprobacion = require("./nivelesAprobacion");
+
+// Fase 7c: el cargo que aprueba cada OC según el nivel de su total (con IVA); el front
+// muestra "Aprobar" solo a ese cargo (o a un superusuario) y el servidor lo valida.
+const cargoQueAprueba = (niveles, valor) => (nivelPara(niveles, valor) || {}).cargo || null;
 
 // Fases en ejecución, en el orden del flujo. "Prospecto" todavía no es un
 // proyecto en curso y "cerrado"/"cancelado" ya terminaron.
@@ -76,11 +82,12 @@ function armarCotizacionesPorMes(cotizaciones, meses) {
   return [...porMes.values()];
 }
 
-function armarAprobaciones(ordenes, cambios, cotizaciones, hoyTexto) {
+function armarAprobaciones(ordenes, cambios, cotizaciones, hoyTexto, niveles = []) {
   const deOrdenes = ordenes.map((o) => ({
     tipo: "orden_compra",
     id: o.id,
     creado_por: o.created_by,
+    nivel_cargo: cargoQueAprueba(niveles, o.valor),
     codigo: o.numero_oc,
     titulo: o.primer_item
       ? `${o.primer_item}${o.items > 1 ? ` y ${o.items - 1} ítem(s) más` : ""}`
@@ -128,6 +135,7 @@ async function obtenerTableroGerencial(pool, { hoy = hoyEnColombia() } = {}) {
     cambios,
     expedientesSinLiberar,
     carga,
+    niveles,
   ] = await Promise.all([
     tablerosRepositorio.contarProyectosPorEstado(pool),
     tablerosRepositorio.listarCarteraProyectos(pool, FASES_ACTIVAS),
@@ -137,6 +145,7 @@ async function obtenerTableroGerencial(pool, { hoy = hoyEnColombia() } = {}) {
     tablerosRepositorio.listarCambiosDisenoPendientes(pool),
     tablerosRepositorio.contarExpedientesSinLiberar(pool),
     tablerosRepositorio.contarActividadesAbiertasPorResponsable(pool, ESTADOS_TERMINADOS),
+    nivelesAprobacion.listar(pool),
   ]);
 
   const cartera = armarCartera(carteraFilas, comprometido, hoyTexto);
@@ -172,7 +181,7 @@ async function obtenerTableroGerencial(pool, { hoy = hoyEnColombia() } = {}) {
       carga.filter((c) => !c.usuario_id),
       "abiertas"
     ),
-    aprobaciones: armarAprobaciones(ordenes, cambios, cotizaciones, hoyTexto),
+    aprobaciones: armarAprobaciones(ordenes, cambios, cotizaciones, hoyTexto, niveles),
   };
 }
 
@@ -378,16 +387,18 @@ async function obtenerTableroCompras(pool, { hoy = hoyEnColombia() } = {}) {
   const anio = hoyTexto.slice(0, 4);
   const desde6Meses = `${ultimosMeses(hoy, MESES_HISTORIA)[0]}-01`;
 
-  const [filasReq, filasOC, proveedores, totalProveedores, presupuestos] = await Promise.all([
-    tablerosRepositorio.listarRequisiciones(pool),
-    tablerosRepositorio.listarOrdenesCompra(pool),
-    tablerosRepositorio.listarProveedoresCalificados(pool),
-    tablerosRepositorio.contarProveedores(pool),
-    tablerosRepositorio.listarPresupuestoProyectos(pool, [
-      ...ESTADOS_TERMINADOS,
-      ESTADOS_PROYECTO.PROSPECTO,
-    ]),
-  ]);
+  const [filasReq, filasOC, proveedores, totalProveedores, presupuestos, niveles] =
+    await Promise.all([
+      tablerosRepositorio.listarRequisiciones(pool),
+      tablerosRepositorio.listarOrdenesCompra(pool),
+      tablerosRepositorio.listarProveedoresCalificados(pool),
+      tablerosRepositorio.contarProveedores(pool),
+      tablerosRepositorio.listarPresupuestoProyectos(pool, [
+        ...ESTADOS_TERMINADOS,
+        ESTADOS_PROYECTO.PROSPECTO,
+      ]),
+      nivelesAprobacion.listar(pool),
+    ]);
   const [cambiosReq, cambiosOC] = await Promise.all([
     tablerosRepositorio.listarCambiosDeEstado(
       pool,
@@ -452,9 +463,9 @@ async function obtenerTableroCompras(pool, { hoy = hoyEnColombia() } = {}) {
     null
   );
 
-  const porAprobar = ocEn(ESTADOS_OC.PTE_APROBAR).sort(
-    (a, b) => b.dias_en_estado - a.dias_en_estado
-  );
+  const porAprobar = ocEn(ESTADOS_OC.PTE_APROBAR)
+    .sort((a, b) => b.dias_en_estado - a.dias_en_estado)
+    .map((o) => ({ ...o, nivel_cargo: cargoQueAprueba(niveles, o.valor) }));
   const porPagar = ocEn(ESTADOS_OC.APROBADA_PTE_PAGO);
   const reqAOc = requisiciones
     .filter((r) => r.primera_oc && r.primera_oc >= desde6Meses)

@@ -171,7 +171,13 @@ const {
   ErrorMovimientoIncompleto,
   ErrorItemConStock,
 } = require("../dominio/erroresInventario");
-const { ErrorCompraIncompleta, ErrorCompraNoCabe } = require("../dominio/erroresCompras");
+const {
+  ErrorCompraIncompleta,
+  ErrorCompraNoCabe,
+  ErrorCentroCostoNoEncontrado,
+  ErrorNivelNoEncontrado,
+  ErrorCuarentenaNoEncontrada,
+} = require("../dominio/erroresCompras");
 const { ErrorLineaBomNoEncontrada } = require("../dominio/erroresBom");
 const { ErrorTareaNoEncontrada } = require("../dominio/erroresTareas");
 const { ErrorCopiaEnCurso } = require("../dominio/erroresCopias");
@@ -272,6 +278,13 @@ function manejadorErrores(error, req, res, next) {
     return res.status(409).json({ error: error.message, faltantes: error.faltantes });
   }
   if (error instanceof ErrorProveedorNoEncontrado) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (
+    error instanceof ErrorCentroCostoNoEncontrado ||
+    error instanceof ErrorNivelNoEncontrado ||
+    error instanceof ErrorCuarentenaNoEncontrada
+  ) {
     return res.status(404).json({ error: error.message });
   }
   if (error instanceof ErrorNitDuplicado) {

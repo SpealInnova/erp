@@ -198,7 +198,7 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
 
       const director = await request(app).get("/auth/perfil").set(como("director"));
       expect(director.body.usuario.permisos).toEqual(
-        expect.arrayContaining(["aprobar_oc", "pagar_oc", "versionar_oc"])
+        expect.arrayContaining(["pagar_oc", "versionar_oc", "gestionar_centros_costo"])
       );
       expect(director.body.usuario.permisos).not.toContain("aprobar_diseno");
 

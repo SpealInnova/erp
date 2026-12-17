@@ -8,6 +8,8 @@
 // - Ninguno queda bajo el mínimo: el stock mínimo, cuando lo hay, está muy por debajo de la
 //   cantidad inicial.
 // - Todo código empieza por PREFIJO: así se encuentran y se borran (`--borrar`).
+// - Fase 7c: los de INSPECCION piden inspección al recibir (`requiere_inspeccion`): al recibirlos
+//   en una OC quedan en cuarentena hasta que Calidad los acepte o rechace.
 
 const PREFIJO = "FIC-";
 
@@ -181,6 +183,19 @@ const FILAS = [
   ["BOL-POR", "material", "Oxigenoterapia", "Bolso portacilindro para cilindro portátil", "und", 0],
 ];
 
+// Sensores, gases patrón, válvulas de cilindro y tubería limpia para oxígeno: sin existencias, se
+// compran y se inspeccionan al recibir.
+const INSPECCION = new Set([
+  "SEN-O2Z",
+  "FIL-BAC",
+  "GAS-P21",
+  "GAS-PN2",
+  "VAL-870",
+  "VAL-580",
+  "TUB-CUK34",
+  "REG-870",
+]);
+
 const CATALOGO = FILAS.map(
   ([codigo, tipo, categoria, descripcion, unidad, cantidad, costo, minimo, ubicacion]) => {
     const item = {
@@ -192,6 +207,7 @@ const CATALOGO = FILAS.map(
       marca: "Ficticia",
       novedad: "[Ficticio] Dato de prueba de la Fase 2c: se borra después.",
     };
+    if (INSPECCION.has(codigo)) item.requiere_inspeccion = true;
     if (cantidad > 0) {
       const [area, bloque, nivel] = ubicacion;
       Object.assign(item, {

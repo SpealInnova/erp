@@ -90,8 +90,10 @@ test("ítem con stock, salida al proyecto, Solicitar y reposición; préstamo y 
   // Requisición de reposición ya llena desde el ítem
   await fila.getByRole("button", { name: `Abrir ${cable}` }).click();
   await page.getByRole("link", { name: "Crear requisición de reposición" }).click();
-  await expect(page.locator("#reposicion")).toBeChecked();
+  // Fase 7c: tipo "Reposición de almacén" con el centro de costo del almacén.
+  await expect(page.locator("#tipo")).toHaveValue("reposicion");
   await expect(page.locator("#proyecto_id")).toBeHidden();
+  await expect(page.locator("#centro_costo_id option:checked")).toHaveText(/^ALM/);
   // La línea queda ligada al ítem (Fase 2b): su código, descripción y unidad.
   await expect(page.getByLabel("Ítem del inventario").first()).toHaveValue(cable);
   await expect(page.locator(".tabla-items tbody tr").first()).toContainText("Cable E2E");

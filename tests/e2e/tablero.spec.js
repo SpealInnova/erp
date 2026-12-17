@@ -67,7 +67,8 @@ test.describe("Tablero gerencial y navegación por módulos", () => {
       "aria-current",
       "page"
     );
-    await expect(pestanas.getByRole("link")).toHaveCount(4);
+    // Fase 7c: más Centros de costo y Niveles de aprobación.
+    await expect(pestanas.getByRole("link")).toHaveCount(6);
 
     await page.goto("/inicio#/proyectos");
     await expect(pestanas).toBeHidden();

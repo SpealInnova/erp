@@ -3,7 +3,9 @@ const { PERMISOS, GERENTE_GENERAL, esSuperusuario, tienePermiso } = require("../
 const { ErrorSinPermiso, ErrorAutoAprobacion } = require("../dominio/erroresPermisos");
 
 const ACCIONES = {
-  aprobar_oc: "Aprobar órdenes de compra",
+  configurar_aprobaciones: "Configurar los niveles de aprobación",
+  gestionar_centros_costo: "Administrar los centros de costo",
+  liberar_cuarentena: "Aceptar o rechazar lo recibido en cuarentena",
   pagar_oc: "Marcar órdenes de compra como pagadas o contabilizadas",
   aprobar_cotizacion: "Decidir cotizaciones en aprobación",
   aprobar_diseno: "Liberar expedientes y aprobar cambios de diseño",

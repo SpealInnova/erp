@@ -1,6 +1,7 @@
 const { z } = require("zod");
 const { esquemaListado, filtroEstado } = require("./listados");
 const { ESTADOS } = require("../dominio/estadoRequisicion");
+const { TIPOS, problemasCabecera } = require("../dominio/tiposRequisicion");
 
 const idOpcional = z.union([z.null(), z.coerce.number().int().positive()]).optional();
 const cantidad = z.coerce.number().positive().multipleOf(0.01);
@@ -38,43 +39,40 @@ const itemSchema = z
 
 const PROCEDENCIAS = ["nacional", "importacion", "almacen"];
 
-// Sin proyecto es una reposición de almacén (la que propone el stock mínimo):
-// hay que marcarla, para que olvidar el proyecto no la vuelva reposición.
+// Fase 7c: el tipo (proyecto, reposición, mantenimiento o administrativa) y su centro de
+// costo; las reglas son de dominio/tiposRequisicion.js. Sin tipo se toma "proyecto", o
+// "reposicion" con reposicion: true (antes de la 7c la reposición se marcaba así), para que
+// olvidar el proyecto no la vuelva reposición.
 const crearRequisicionSchema = z
   .object({
     // La columna admite 20 caracteres: más largo era un error 500.
     numero_requisicion: z.string().trim().min(1).max(20),
+    tipo: z.enum(Object.values(TIPOS)).optional(),
     proyecto_id: z.union([z.null(), z.coerce.number().int().positive()]).optional(),
+    centro_costo_id: idOpcional,
     reposicion: z.boolean().optional().default(false),
     procedencia: z.enum(PROCEDENCIAS),
     items: z.array(itemSchema).min(1),
   })
-  .superRefine((datos, ctx) => {
-    if (datos.reposicion && datos.proyecto_id) {
+  .transform(({ reposicion, ...datos }, ctx) => {
+    const tipo = datos.tipo || (reposicion ? TIPOS.REPOSICION : TIPOS.PROYECTO);
+    if (reposicion && tipo !== TIPOS.REPOSICION) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["proyecto_id"],
-        message: "Una reposición de almacén no lleva proyecto.",
+        path: ["tipo"],
+        message: "Una requisición marcada como reposición es de tipo reposición.",
       });
     }
-    if (!datos.reposicion && !datos.proyecto_id) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["proyecto_id"],
-        message: "Elige el proyecto o marca la requisición como reposición de almacén.",
-      });
-    }
-    if (datos.reposicion && datos.procedencia === "almacen") {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["procedencia"],
-        message: "Una reposición de almacén se compra: no puede salir del almacén.",
-      });
-    }
+    problemasCabecera({ ...datos, tipo }).forEach(({ campo, mensaje }) =>
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [campo], message: mensaje })
+    );
+    return { ...datos, tipo, proyecto_id: datos.proyecto_id || null };
   });
 
+// El tipo y el proyecto no cambian; el centro de costo sí (en las que no son de proyecto).
 const actualizarRequisicionSchema = z.object({
   procedencia: z.enum(PROCEDENCIAS).optional(),
+  centro_costo_id: z.coerce.number().int().positive().optional(),
   items: z.array(itemSchema).optional(),
 });
 

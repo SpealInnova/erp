@@ -11,7 +11,9 @@ const { aLimites } = require("../repositorios/consultaListado");
 const { insertarConCodigoUnico } = require("./codigoUnico");
 const { enTransaccion } = require("./transaccion");
 const versiones = require("./versiones");
-const { exigirPermiso, exigirOtroAprobador } = require("./autorizacion");
+const { exigirPermiso } = require("./autorizacion");
+const nivelesAprobacion = require("./nivelesAprobacion");
+const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const { ErrorEliminacionBloqueada } = require("../dominio/erroresVersiones");
 const { formatearCodigoOC } = require("../dominio/codigoOrdenCompra");
 const { transicionar, ESTADOS } = require("../dominio/estadoOrdenCompra");
@@ -62,10 +64,15 @@ async function obtenerConItems(pool, id) {
   return { ...orden, items, totales: totalesOrden(items), recepcion: estadoRecepcion(items) };
 }
 
-// Para la pantalla: además, las recepciones registradas.
-async function obtenerDetalle(pool, id) {
+// Para la pantalla: además, las recepciones registradas y, con el usuario (Fase 7c), quién
+// la aprueba según su nivel y si este usuario puede.
+async function obtenerDetalle(pool, id, usuarioId = null) {
   const orden = await obtenerConItems(pool, id);
-  return { ...orden, recepciones: await recepcionesRepositorio.listarPorOrden(pool, id) };
+  const detalle = { ...orden, recepciones: await recepcionesRepositorio.listarPorOrden(pool, id) };
+  if (!usuarioId) return detalle;
+  const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
+  const niveles = await nivelesAprobacion.listar(pool);
+  return { ...detalle, aprobacion: nivelesAprobacion.aprobacionOrden(niveles, orden, usuario) };
 }
 
 async function exigirProveedor(pool, proveedorId) {
@@ -221,11 +228,12 @@ async function prepararLineas(conexion, requisicion, items, { ordenId = 0, anter
 }
 
 // Una línea ya recibida en almacén no se quita, no cambia de código y no baja
-// de lo recibido.
+// de lo recibido. Lo que pasó por cuarentena cuenta como recepción aunque Calidad lo haya
+// rechazado todo (Fase 7c).
 function exigirRecibidoIntacto(vigentes, lineas) {
   const nuevas = new Map(lineas.filter((l) => l.id).map((l) => [l.id, l]));
   for (const previa of vigentes) {
-    if (!(previa.recibido > 0)) continue;
+    if (!(previa.recibido > 0) && !(previa.lineas_cuarentena > 0)) continue;
     const nueva = nuevas.get(previa.id);
     if (!nueva) {
       throw new ErrorCompraNoCabe(
@@ -431,9 +439,9 @@ async function actualizarOrdenCompra(pool, id, datos, usuarioId) {
   return actualizada;
 }
 
-// Permiso que exige cada estado destino (matriz en dominio/permisos.js).
+// Permiso que exige pagar o contabilizar (matriz en dominio/permisos.js). Aprobar la exige el
+// nivel de aprobación de su total (Fase 7c, servicios/nivelesAprobacion.js).
 const PERMISO_POR_DESTINO = {
-  [ESTADOS.APROBADA_PTE_PAGO]: "aprobar_oc",
   [ESTADOS.PAGA]: "pagar_oc",
   [ESTADOS.CONTABILIZADA]: "pagar_oc",
 };
@@ -442,13 +450,11 @@ async function cambiarEstadoOrdenCompra(pool, id, estadoDestino, usuarioId) {
   const anterior = await obtenerConItems(pool, id);
   transicionar(anterior.estado, estadoDestino);
 
-  const permiso = PERMISO_POR_DESTINO[estadoDestino];
-  if (permiso) {
-    const usuario = await exigirPermiso(pool, usuarioId, permiso);
-    if (estadoDestino === ESTADOS.APROBADA_PTE_PAGO) {
-      exigirOtroAprobador(usuario, anterior.created_by);
-    }
+  if (estadoDestino === ESTADOS.APROBADA_PTE_PAGO) {
+    await nivelesAprobacion.exigirAprobadorDeOrden(pool, anterior, usuarioId);
   }
+  const permiso = PERMISO_POR_DESTINO[estadoDestino];
+  if (permiso) await exigirPermiso(pool, usuarioId, permiso);
 
   const opciones =
     estadoDestino === ESTADOS.APROBADA_PTE_PAGO

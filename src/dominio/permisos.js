@@ -15,8 +15,14 @@ const ALMACENISTA = "Coordinador de Almacén / Almacenista";
 const AUXILIAR_COMPRAS_ALMACEN = "Auxiliar de compras y almacen";
 
 const PERMISOS = {
-  // Pasar una OC de "pendiente de aprobar" a "aprobada, pendiente de pago".
-  aprobar_oc: [DIR_ADMINISTRATIVO],
+  // Aprobar una OC ya no es un permiso fijo: la aprueba el cargo del nivel de aprobación de su
+  // total (tabla niveles_aprobacion, dominio/nivelesAprobacion.js; Fase 7c, 2026-12-16).
+  // Configurar los niveles: solo el rol admin y el Gerente General.
+  configurar_aprobaciones: [],
+  // Crear, renombrar y desactivar centros de costo (Fase 7c, decisión del usuario, 2026-12-16).
+  gestionar_centros_costo: [DIR_ADMINISTRATIVO],
+  // Aceptar o rechazar lo recibido en cuarentena (Fase 7c, decisión del usuario, 2026-12-16).
+  liberar_cuarentena: [JEFE_SIG],
   // Marcar una OC como pagada o contabilizada.
   pagar_oc: [DIR_ADMINISTRATIVO, "Contador General", "Auxiliar contable"],
   // Decidir una cotización que está en aprobación (enviarla o devolverla).

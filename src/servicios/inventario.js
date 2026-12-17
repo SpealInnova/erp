@@ -6,6 +6,7 @@ const auditoria = require("./auditoria");
 const notificaciones = require("./notificaciones");
 const { enTransaccion } = require("./transaccion");
 const { exigirAlgunPermiso } = require("./autorizacion");
+const { PERMISO_LIBERAR } = require("../dominio/cuarentena");
 const { exigirProyectoActivo } = require("./coherenciaProyecto");
 const { aLimites } = require("../repositorios/consultaListado");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
@@ -57,7 +58,13 @@ function textoFecha(fecha) {
 
 // El ítem con su estado de stock (la NOVEDAD del formato).
 function conEstado(item) {
-  return { ...item, estado_stock: estadoStock(item), cantidad_sugerida: cantidadSugerida(item) };
+  return {
+    ...item,
+    requiere_inspeccion: Boolean(Number(item.requiere_inspeccion)),
+    en_cuarentena: Number(item.en_cuarentena || 0),
+    estado_stock: estadoStock(item),
+    cantidad_sugerida: cantidadSugerida(item),
+  };
 }
 
 async function obtenerItem(pool, id) {
@@ -308,7 +315,12 @@ async function crearItem(pool, datos, usuarioId) {
 // Edita los datos del ítem; la cantidad y el costo solo cambian con movimientos.
 async function actualizarItem(pool, id, datos, usuarioId) {
   const anterior = await obtenerItem(pool, id);
-  await exigirPermisoDeTipo(pool, usuarioId, anterior.tipo);
+  // La marca de inspección la ponen almacén o Calidad (Fase 7c); lo demás, solo almacén.
+  const soloInspeccion = Object.keys(datos).every((campo) => campo === "requiere_inspeccion");
+  await exigirAlgunPermiso(pool, usuarioId, [
+    ...clavesDeTipo(anterior.tipo),
+    ...(soloInspeccion ? [PERMISO_LIBERAR] : []),
+  ]);
   if (datos.tipo && datos.tipo !== anterior.tipo) {
     await exigirPermisoDeTipo(pool, usuarioId, datos.tipo);
   }

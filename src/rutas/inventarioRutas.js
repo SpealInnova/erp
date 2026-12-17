@@ -27,6 +27,9 @@ function crearInventarioRutas(pool) {
   router.get("/prestamos", envolverAsync(controlador.listarPrestamos));
   router.get("/por-recibir", envolverAsync(controlador.porRecibir));
   router.get("/por-entregar", envolverAsync(controlador.porEntregar));
+  router.get("/cuarentena", envolverAsync(controlador.listarCuarentena));
+  router.get("/cuarentena/:id", envolverAsync(controlador.obtenerCuarentena));
+  router.post("/cuarentena/:id/decision", envolverAsync(controlador.decidirCuarentena));
   router.post("/carga-inicial/revision", subirExcel, envolverAsync(controlador.revisarCarga));
   router.post("/carga-inicial", subirExcel, envolverAsync(controlador.cargarInicial));
 

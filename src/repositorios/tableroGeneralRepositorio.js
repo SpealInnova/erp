@@ -1,4 +1,5 @@
 const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
+const { totalSql } = require("./valorOrdenCompra");
 // Consultas del tablero general: lo de cada usuario, de todos sus proyectos.
 
 // Proyectos en los que participa: es su responsable, tiene actividades
@@ -91,7 +92,21 @@ async function contarPorAprobar(pool, usuarioId) {
   };
 }
 
+// OC pendientes de aprobar con su total con IVA: el servicio cuenta las del nivel del usuario
+// (Fase 7c, niveles de aprobación).
+async function listarOcPorAprobar(pool) {
+  const [filas] = await pool.query(
+    `SELECT oc.id, oc.created_by, COALESCE(SUM(${totalSql("oci")}), 0) AS total
+       FROM ordenes_compra oc
+       LEFT JOIN orden_compra_items oci ON oci.orden_compra_id = oc.id
+      WHERE oc.deleted_at IS NULL AND oc.estado = 'pte_aprobar'
+      GROUP BY oc.id, oc.created_by`
+  );
+  return filas.map((f) => ({ ...f, total: Number(f.total) }));
+}
+
 module.exports = {
+  listarOcPorAprobar,
   proyectosDeUsuario,
   cumplimientoDelMes,
   finalizadasDeLaSemana,

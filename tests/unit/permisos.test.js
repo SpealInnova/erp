@@ -16,8 +16,19 @@ describe("Matriz de permisos por cargo", () => {
   });
 
   test("cada cargo tiene solo los permisos de su fila", () => {
-    expect(tienePermiso(usuario("Director Administrativo y Financiero"), "aprobar_oc")).toBe(true);
-    expect(tienePermiso(usuario("Coordinador de Compras"), "aprobar_oc")).toBe(false);
+    expect(tienePermiso(usuario("Director Administrativo y Financiero"), "pagar_oc")).toBe(true);
+    expect(tienePermiso(usuario("Coordinador de Compras"), "pagar_oc")).toBe(false);
+    // Fase 7c: la OC la aprueba el cargo de su nivel (no hay permiso aprobar_oc).
+    expect(CLAVES).not.toContain("aprobar_oc");
+    expect(
+      tienePermiso(usuario("Director Administrativo y Financiero"), "gestionar_centros_costo")
+    ).toBe(true);
+    expect(tienePermiso(usuario("Jefe Sistema Integrado De Gestion"), "liberar_cuarentena")).toBe(
+      true
+    );
+    expect(permisosDe(usuario("Director Administrativo y Financiero"))).not.toContain(
+      "configurar_aprobaciones"
+    );
     expect(tienePermiso(usuario("Coordinador de Compras"), "versionar_oc")).toBe(true);
     expect(tienePermiso(usuario("Jefe de I+D+i"), "aprobar_diseno")).toBe(true);
     expect(permisosDe(usuario("Técnico Mantenimiento y Ensamble"))).toEqual([]);
@@ -28,7 +39,7 @@ describe("Matriz de permisos por cargo", () => {
     expect(tienePermiso(usuario("Jefe de Producción e Instalaciones"), "versionar_acta")).toBe(
       true
     );
-    expect(tienePermiso(usuario("  director administrativo  y financiero "), "aprobar_oc")).toBe(
+    expect(tienePermiso(usuario("  director administrativo  y financiero "), "pagar_oc")).toBe(
       true
     );
     expect(permisosDe(usuario("GERENTE GENERAL"))).toEqual(CLAVES);

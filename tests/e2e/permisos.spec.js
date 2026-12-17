@@ -68,11 +68,15 @@ test("un cargo sin permisos ve los documentos pero no sus acciones restringidas"
   await colega.goto("/inicio#/tablero");
   await expect(colega.getByText("Tu cargo no tiene acceso a este tablero")).toBeVisible();
 
-  // Ficha de la OC: sin selector de estado ni botón de nueva versión
+  // Ficha de la OC: quién la aprueba (su nivel, Fase 7c), sin selector de estado ni botón de
+  // nueva versión
   await colega.goto(`/inicio#/ordenes-compra/${orden.id}`);
   await expect(
-    colega.getByText("La aprueba el Director Administrativo y Financiero")
+    colega.getByText(
+      "La aprueba Director Administrativo y Financiero (nivel desde $0,00 con IVA) o el Gerente General"
+    )
   ).toBeVisible();
+  await expect(colega.getByText("No te corresponde aprobarla.")).toBeVisible();
   await expect(colega.locator("#nuevo_estado")).toHaveCount(0);
   await expect(colega.getByText("Tu cargo no crea versiones de este documento")).toBeVisible();
   await expect(colega.getByRole("button", { name: "Crear nueva versión" })).toHaveCount(0);

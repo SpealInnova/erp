@@ -8,4 +8,27 @@ class ErrorCompraIncompleta extends Error {}
 // más) o el documento ya no admite el cambio: 409. El mensaje dice cuánto queda.
 class ErrorCompraNoCabe extends Error {}
 
-module.exports = { ErrorCompraIncompleta, ErrorCompraNoCabe };
+// Fase 7c: centro de costo, nivel de aprobación o línea en cuarentena que no existe: 404.
+class ErrorCentroCostoNoEncontrado extends Error {
+  constructor() {
+    super("Centro de costo no encontrado");
+  }
+}
+class ErrorNivelNoEncontrado extends Error {
+  constructor() {
+    super("Nivel de aprobación no encontrado");
+  }
+}
+class ErrorCuarentenaNoEncontrada extends Error {
+  constructor() {
+    super("No se encontró lo recibido en cuarentena");
+  }
+}
+
+module.exports = {
+  ErrorCompraIncompleta,
+  ErrorCompraNoCabe,
+  ErrorCentroCostoNoEncontrado,
+  ErrorNivelNoEncontrado,
+  ErrorCuarentenaNoEncontrada,
+};

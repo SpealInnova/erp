@@ -625,6 +625,116 @@ async function recorrer(api, s, evidencia) {
     costo_real: Number(ficha.costo_real),
   };
   codigos.prevenidas = prevenidas;
+
+  // 4c. Fase 7c (Calidad 5.2 y 5.6): una requisición de mantenimiento con su centro de costo y
+  // un repuesto que requiere inspección: lo recibido queda en cuarentena hasta que Calidad
+  // decide; lo aceptado entra al almacén y lo rechazado vuelve a quedar pendiente en la OC.
+  const { centros } = (await api.get("/centros-costo?activos=1")).datos;
+  const mto = centros.find((c) => c.codigo === "MTO");
+  const deMantenimiento = (n, extra) => ({
+    numero_requisicion: `REQ-E-${s}-${n}`,
+    tipo: "mantenimiento",
+    procedencia: "nacional",
+    items: [{ descripcion: "Filtro de aire", cantidad: 1, unidad: "und" }],
+    ...extra,
+  });
+  await intento(
+    "Requisición de mantenimiento sin centro de costo",
+    "Calidad 5.2",
+    "/requisiciones",
+    deMantenimiento("X3", {}),
+    400
+  );
+  await intento(
+    "Requisición de mantenimiento ligada a un proyecto",
+    "Calidad 5.2",
+    "/requisiciones",
+    deMantenimiento("X4", { centro_costo_id: mto.id, proyecto_id: proyecto.id }),
+    400
+  );
+  const filtro = await item("MAT-FILT", "Filtro coalescente para compresor", "und");
+  await api.put(
+    `/inventario/items/${filtro.id}`,
+    { requiere_inspeccion: true },
+    "Almacén: inspección al recibir"
+  );
+  const reqMto = (
+    await api.post(
+      "/requisiciones",
+      {
+        numero_requisicion: `REQ-E-${s}-M1`,
+        tipo: "mantenimiento",
+        centro_costo_id: mto.id,
+        procedencia: "nacional",
+        items: [{ inventario_item_id: filtro.id, cantidad: 4 }],
+      },
+      "Requisiciones"
+    )
+  ).principal;
+  const ocMto = await orden(reqMto, proveedores[1], [
+    {
+      requisicion_item_id: reqMto.items[0].id,
+      cantidad: 4,
+      precio_unitario: 250000,
+      iva_pct: 19,
+    },
+  ]);
+  await api.patch(
+    `/ordenes-compra/${ocMto.id}/estado`,
+    { estado: "aprobada_pte_pago" },
+    "Órdenes de compra: estados"
+  );
+  await recibir(ocMto, [[ocMto.items[0], 4]], `REM-${s}-M`);
+  await intento(
+    "Entregar lo que está en cuarentena",
+    "Calidad 5.6",
+    `/requisiciones/${reqMto.id}/entregas`,
+    { items: [{ requisicion_item_id: reqMto.items[0].id, cantidad: 1 }] },
+    409
+  );
+  const [enCuarentena] = (await api.get(`/inventario/cuarentena?item_id=${filtro.id}`)).datos
+    .lineas;
+  const decision = `/inventario/cuarentena/${enCuarentena.id}/decision`;
+  await intento(
+    "Aceptar más de lo recibido",
+    "Calidad 5.6",
+    decision,
+    { cantidad_aceptada: 5, cantidad_rechazada: 0 },
+    400
+  );
+  await intento(
+    "Rechazar sin motivo",
+    "Calidad 5.6",
+    decision,
+    { cantidad_aceptada: 3, cantidad_rechazada: 1 },
+    400
+  );
+  await api.post(
+    decision,
+    { cantidad_aceptada: 3, cantidad_rechazada: 1, motivo_rechazo: "Empaque roto" },
+    "Calidad: inspección"
+  );
+  await api.post(
+    `/requisiciones/${reqMto.id}/entregas`,
+    {
+      entregado_a: "Técnico de mantenimiento",
+      items: [{ requisicion_item_id: reqMto.items[0].id, cantidad: 3 }],
+    },
+    "Almacén: entregas"
+  );
+  const ocMtoDespues = (await api.get(`/ordenes-compra/${ocMto.id}`)).datos.orden;
+  const { movimientos: kardexFiltro } = (
+    await api.get(`/inventario/movimientos?item_id=${filtro.id}`)
+  ).datos;
+  const lineaMto = ocMtoDespues.items[0];
+  codigos.calidad7c = {
+    requisicion: reqMto.numero_requisicion,
+    oc: ocMto.numero_oc,
+    pendiente_oc: Number(lineaMto.cantidad) - Number(lineaMto.recibido),
+    entradas: kardexFiltro.filter((m) => m.tipo === "entrada").length,
+    centro_salida: kardexFiltro.find((m) => m.tipo === "salida")?.centro_costo_codigo || null,
+    nivel: ocMtoDespues.aprobacion?.nivel?.cargo || null,
+  };
   // Desde la 3a: un expediente por modelo, los equipos hasta la cantidad y la FAT de cada uno.
   await intento(
     "Otro expediente del mismo modelo (rediseñarlo)",
@@ -1103,8 +1213,15 @@ async function principal() {
   console.log(
     `Falla en campo del reporte ${c.reporte}: ${falla ? `${falla.codigo_expediente}, cambio N° ${falla.numero} (${falla.estado}) ✓` : "no llegó al expediente ✗"}`
   );
+  const q = c.calidad7c;
+  const calidadOk = q.pendiente_oc === 1 && q.entradas === 1 && q.centro_salida === "MTO";
   console.log(
-    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a y la 7b (el ERP las rechaza):"
+    `Fase 7c: ${q.requisicion} (mantenimiento) y ${q.oc}, aprobada por nivel (${q.nivel}). ${
+      calidadOk ? "✓" : "✗"
+    } la cuarentena aceptó 3 (una entrada al kardex) y rechazó 1, que quedó pendiente en la OC; la salida se cargó al centro ${q.centro_salida}`
+  );
+  console.log(
+    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a, la 7b y la 7c (el ERP las rechaza):"
   );
   c.prevenidas.forEach((p) =>
     console.log(
@@ -1125,7 +1242,8 @@ async function principal() {
     c.prevenidas.some((p) => !p.ok) ||
     !cuadra ||
     !presupuestoOk ||
-    !falla
+    !falla ||
+    !calidadOk
   ) {
     process.exitCode = 1;
   }

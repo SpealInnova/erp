@@ -396,3 +396,39 @@ FROM usuarios
 WHERE deleted_at IS NULL AND activo = 1
   AND cargo IN ('Jefe de Soporte Tecnico y mantenimiento', 'Jefe de I+D+i')
 ORDER BY cargo, nombre;
+
+-- 30) Requisiciones sin proyecto (Fase 7c): la migración 127 las vuelve
+--     reposiciones de almacén con el centro de costo ALM. Las de proyecto quedan
+--     de tipo "proyecto". Aquí, cuántas cambiarán y si alguna está abierta.
+SELECT estado, COUNT(*) AS requisiciones_sin_proyecto
+FROM requisiciones
+WHERE deleted_at IS NULL AND proyecto_id IS NULL
+GROUP BY estado
+ORDER BY estado;
+
+-- 31) Aprobación de OC por nivel (Fase 7c): el nivel inicial (desde $0) es del
+--     Director Administrativo y Financiero, el mismo cargo del permiso anterior
+--     aprobar_oc. OC por aprobar hoy (las aprobará ese cargo, el Gerente General
+--     o el rol admin, siempre otra persona que quien la creó) y usuarios activos
+--     con ese cargo.
+SELECT estado, COUNT(*) AS ordenes
+FROM ordenes_compra
+WHERE deleted_at IS NULL AND aprobado_por IS NULL
+GROUP BY estado
+ORDER BY estado;
+
+SELECT id, nombre, cargo
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo = 'Director Administrativo y Financiero'
+ORDER BY nombre;
+
+-- 32) Inspección al recibir (Fase 7c): ningún ítem nace con requiere_inspeccion
+--     (lo marcan almacén o Calidad). Quién decidirá la cuarentena
+--     (liberar_cuarentena) y quién administrará los centros de costo
+--     (gestionar_centros_costo): usuarios activos con el cargo exacto.
+SELECT id, nombre, cargo
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo IN ('Jefe Sistema Integrado De Gestion', 'Director Administrativo y Financiero')
+ORDER BY cargo, nombre;

@@ -1,5 +1,7 @@
 const { listarPaginado } = require("./consultaListado");
 const { ESTADOS_APROBADA } = require("../dominio/valorOrdenCompra");
+const { DESTINO_REQUISICION_SQL } = require("./destinoRequisicion");
+const { RECIBIDO_LINEA_OC_SQL } = require("./recibidoOc");
 
 async function contarPorAnio(pool, anio) {
   const [filas] = await pool.query(
@@ -35,8 +37,8 @@ async function obtenerPorId(pool, id) {
 // trae resueltos los nombres que la tabla muestra. Devuelve { filas, total }.
 async function listar(pool, { limite, offset, q, estado }) {
   return listarPaginado(pool, {
-    columnas:
-      "oc.*, pr.razon_social AS proveedor_nombre, r.numero_requisicion, p.codigo_pry AS proyecto_codigo",
+    columnas: `oc.*, pr.razon_social AS proveedor_nombre, r.numero_requisicion,
+      p.codigo_pry AS proyecto_codigo, ${DESTINO_REQUISICION_SQL} AS destino`,
     desde: `FROM ordenes_compra oc
        LEFT JOIN proveedores pr ON pr.id = oc.proveedor_id
        LEFT JOIN requisiciones r ON r.id = oc.requisicion_id
@@ -60,17 +62,17 @@ async function bloquear(conexion, id) {
   return filas[0] || null;
 }
 
-// Líneas con código que aún no llegan completas al almacén.
+// Líneas con código que aún no llegan completas al almacén (lo que está en cuarentena ya
+// llegó; lo rechazado vuelve a estar por recibir, recibidoOc.js).
 const LINEA_POR_RECIBIR = `oci.inventario_item_id IS NOT NULL
-  AND oci.cantidad > (SELECT COALESCE(SUM(m.cantidad), 0) FROM inventario_movimientos m
-                      WHERE m.orden_compra_item_id = oci.id AND m.tipo = 'entrada')`;
+  AND oci.cantidad > ${RECIBIDO_LINEA_OC_SQL("oci")}`;
 
 // OC aprobadas con algo por recibir (pestaña "Por recibir" de Almacén).
 async function listarPorRecibir(pool, { limite, offset, q }) {
   return listarPaginado(pool, {
     columnas: `oc.id, oc.numero_oc, oc.estado, DATE_FORMAT(oc.aprobado_en, '%Y-%m-%d') AS aprobada,
       pr.razon_social AS proveedor, r.id AS requisicion_id, r.numero_requisicion,
-      COALESCE(p.codigo_pry, 'Reposición almacén') AS codigo_pry,
+      ${DESTINO_REQUISICION_SQL} AS codigo_pry,
       (SELECT COUNT(*) FROM orden_compra_items oci WHERE oci.orden_compra_id = oc.id
          AND ${LINEA_POR_RECIBIR}) AS lineas_por_recibir`,
     desde: `FROM ordenes_compra oc
