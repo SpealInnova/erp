@@ -243,10 +243,13 @@ module.exports = async function globalTeardown() {
     const clientesE2E =
       "SELECT id FROM clientes WHERE created_by IN (?) OR nombre_razon_social LIKE ?";
     const cotizacionesE2E = `SELECT id FROM cotizaciones WHERE cliente_id IN (${clientesE2E})`;
-    await pool.query(
-      `DELETE FROM cotizacion_items WHERE cotizacion_id IN (${cotizacionesE2E})`,
-      parametrosE2E
-    );
+    // ítems y requisitos del cliente (Fase 7d)
+    for (const tabla of ["cotizacion_items", "cotizacion_requisitos"]) {
+      await pool.query(
+        `DELETE FROM ${tabla} WHERE cotizacion_id IN (${cotizacionesE2E})`,
+        parametrosE2E
+      );
+    }
     await pool.query(
       `DELETE FROM cotizaciones WHERE cliente_id IN (${clientesE2E})`,
       parametrosE2E
@@ -254,6 +257,13 @@ module.exports = async function globalTeardown() {
     await pool.query("DELETE FROM clientes WHERE created_by IN (?) OR nombre_razon_social LIKE ?", [
       idsUsuarios,
       `${PREFIJO_DATOS_E2E}%`,
+    ]);
+    // niveles de aprobación que crearon (Fase 7d: se agregan y se quitan); los de base no
+    await pool.query("DELETE FROM niveles_aprobacion WHERE created_by IN (?) AND monto_desde > 0", [
+      idsUsuarios,
+    ]);
+    await pool.query("UPDATE niveles_aprobacion SET updated_by = NULL WHERE updated_by IN (?)", [
+      idsUsuarios,
     ]);
     await pool.query("DELETE FROM usuarios WHERE id IN (?)", [idsUsuarios]);
   } finally {

@@ -68,6 +68,8 @@ describe("auditor de desconexiones", () => {
     pryF8: `PRY-F8-${s}`,
     rstF9: `RST-F9-${s}`,
     ocF10: `OC-F10-${s}`,
+    cotF11: `COT-F11-${s}`,
+    cotF11b: `COT-F11B-${s}`,
   };
 
   beforeAll(async () => {
@@ -224,6 +226,10 @@ describe("auditor de desconexiones", () => {
 
     // S: todo en regla, en Seguimiento
     const cotS = await cotizacion(C.cotS, "aceptada", "Planta PSA 30 Nm3/h");
+    // con el costo de sus ítems (Fase 7d, D22.a)
+    await pool.query("UPDATE cotizacion_items SET costo_unitario = 6000 WHERE cotizacion_id = ?", [
+      cotS,
+    ]);
     const pryS = await proyecto(C.pryS, {
       cotizacion_id: cotS,
       presupuesto_estimado: 10000,
@@ -626,6 +632,35 @@ describe("auditor de desconexiones", () => {
       created_at: dias(-20),
     });
 
+    // Fase 7d: F11 se envió con el costo de sus ítems (no cuenta en D22.a, a diferencia de las
+    // aceptadas sin costo) y la decidió en aprobación un Coordinador de Compras (D22.b); F11B
+    // la decidió el Gerente Comercial, que es el nivel desde $0.
+    const comercialF11 = await insertar("usuarios", {
+      nombre: "Comercial auditoría",
+      correo: `auditoria-comercial-${s}@speal.test`,
+      password_hash: "x",
+      rol: "tester",
+      cargo: "Gerente Comercial",
+      activo: 1,
+    });
+    const decididaPor = async (numero, usuarioId) => {
+      const id = await cotizacion(numero, "enviada", "Planta con costo");
+      await pool.query(
+        "UPDATE cotizacion_items SET costo_unitario = 6000 WHERE cotizacion_id = ?",
+        [id]
+      );
+      await insertar("auditoria", {
+        tabla: "cotizaciones",
+        registro_id: id,
+        accion: "actualizar",
+        usuario_id: usuarioId,
+        datos_anteriores: JSON.stringify({ estado: "aprobacion" }),
+        datos_nuevos: JSON.stringify({ estado: "enviada" }),
+      });
+    };
+    await decididaPor(C.cotF11, comprasF10);
+    await decididaPor(C.cotF11b, comercialF11);
+
     medicion = await auditar(leer);
   });
 
@@ -715,6 +750,14 @@ describe("auditor de desconexiones", () => {
     expect(indicador("D21.a").casos).toContain(`${C.ocF10} · FIL-AUD-${s}`);
     expect(indicador("D21.b").casos).toContain(C.ocF10);
     expect(indicador("D21.b").casos).not.toContain(C.ocF2b);
+  });
+
+  // Fase 7d: lo enviado sin costo (antes de la 7d) y lo decidido fuera del nivel.
+  test("D22 muestra las cotizaciones enviadas sin costo y las decididas por otro cargo", () => {
+    expect(indicador("D22.a").casos).toContain(C.cotSuelta);
+    expect(indicador("D22.a").casos).not.toContain(C.cotF11);
+    expect(indicador("D22.b").casos).toContain(C.cotF11);
+    expect(indicador("D22.b").casos).not.toContain(C.cotF11b);
   });
 
   // Fase 6c: el cambio aprobado de F2 no tiene evaluación de impacto (anterior a la 6c).

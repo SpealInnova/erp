@@ -142,10 +142,17 @@ describirSiHayBD("CRUD de Cotizaciones (integración contra BD real)", () => {
       .send({
         cliente_id: clienteId,
         asesor_comercial_id: usuarioId,
+        // Fase 7d: con costo en cada ítem (pasar a aprobación lo pide)
         items: [
-          { descripcion: "Equipo", cantidad: 1, valor_unitario: 1000 },
-          { descripcion: "Visita", cantidad: 1, valor_unitario: 0 },
-          { descripcion: "Cortesía", cantidad: 1, valor_unitario: 500, descuento_porcentaje: 100 },
+          { descripcion: "Equipo", cantidad: 1, valor_unitario: 1000, costo_unitario: 600 },
+          { descripcion: "Visita", cantidad: 1, valor_unitario: 0, costo_unitario: 0 },
+          {
+            descripcion: "Cortesía",
+            cantidad: 1,
+            valor_unitario: 500,
+            costo_unitario: 200,
+            descuento_porcentaje: 100,
+          },
         ],
       });
     const { id, numero_cotizacion: numero } = creada.body.cotizacion;
@@ -193,8 +200,14 @@ describirSiHayBD("CRUD de Cotizaciones (integración contra BD real)", () => {
       .send({
         fecha_validez: "2099-12-31",
         items: [
-          { descripcion: "Equipo", cantidad: 1, valor_unitario: 1000 },
-          { descripcion: "Cortesía", cantidad: 1, valor_unitario: 500, descuento_porcentaje: 100 },
+          { descripcion: "Equipo", cantidad: 1, valor_unitario: 1000, costo_unitario: 600 },
+          {
+            descripcion: "Cortesía",
+            cantidad: 1,
+            valor_unitario: 500,
+            costo_unitario: 200,
+            descuento_porcentaje: 100,
+          },
         ],
       });
     expect(corregida.status).toBe(200);

@@ -3,7 +3,7 @@
 // adivinar zonas horarias (mysql2 serializa DATE como ISO en UTC).
 
 const { subtotalSql, totalSql } = require("./valorOrdenCompra");
-const { comprometidoDe, pagadoDe } = require("./costoProyecto");
+const { comprometidoDe, pagadoDe, costoRealDe } = require("./costoProyecto");
 const { ESTADOS_APROBADA } = require("../dominio/valorOrdenCompra");
 const { DESTINO_REQUISICION_SQL } = require("./destinoRequisicion");
 
@@ -275,8 +275,41 @@ async function contarActividadesAbiertasPorResponsable(pool, estadosCerrados) {
   }));
 }
 
+// Fase 7d (fila 7.2): proyectos con cotizaciones aceptadas ligadas y las sumas de su
+// rentabilidad, antes de IVA (las mismas cotizaciones del presupuesto automático; el servicio
+// completa la cuenta con src/dominio/margenCotizacion.js).
+async function listarRentabilidadProyectos(pool, estados) {
+  const deAceptadas = `FROM cotizacion_items ci
+       JOIN cotizaciones q ON q.id = ci.cotizacion_id
+      WHERE q.proyecto_id = p.id AND q.estado = 'aceptada' AND q.deleted_at IS NULL`;
+  const [filas] = await pool.query(
+    `SELECT p.id, p.codigo_pry, p.nombre_proyecto, p.estado,
+            (SELECT COALESCE(SUM(ci.cantidad * ci.valor_unitario
+               * (1 - ci.descuento_porcentaje / 100)), 0) ${deAceptadas}) AS venta_neta,
+            (SELECT COALESCE(SUM(ci.cantidad * ci.costo_unitario), 0) ${deAceptadas}) AS costo_estimado,
+            (SELECT COUNT(*) ${deAceptadas} AND ci.costo_unitario IS NULL) AS items_sin_costo,
+            (${comprometidoDe("p.id")}) AS comprometido,
+            ${costoRealDe("p.id")} AS costo_real
+       FROM proyectos p
+      WHERE p.deleted_at IS NULL AND p.estado IN (?)
+        AND EXISTS (SELECT 1 FROM cotizaciones q
+                     WHERE q.proyecto_id = p.id AND q.estado = 'aceptada' AND q.deleted_at IS NULL)
+      ORDER BY p.id DESC`,
+    [estados]
+  );
+  return filas.map((f) => ({
+    ...f,
+    venta_neta: Number(f.venta_neta),
+    costo_estimado: Number(f.costo_estimado),
+    items_sin_costo: Number(f.items_sin_costo),
+    comprometido: Number(f.comprometido),
+    costo_real: Number(f.costo_real),
+  }));
+}
+
 module.exports = {
   VALOR_ITEM_COTIZACION,
+  listarRentabilidadProyectos,
   contarProyectosPorEstado,
   listarCarteraProyectos,
   sumarComprometidoPorProyecto,

@@ -27,7 +27,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
 - Datos obligatorios de cliente y cotización: `src/dominio/datosObligatorios.js` es la única fuente
   (dato, cómo afecta que falte y a quién). La API los devuelve en `faltantes` (listas y detalle) y
   el front solo los pinta. Crear un cliente exige los 6 datos (Zod); editar se puede por partes, sin
-  vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`).
+  vaciar ninguno. Pasar una cotización a `enviada` con faltantes da 409 (`ErrorDatosIncompletos`);
+  desde la 7d, también pasarla a `aprobacion` sin el costo de todos sus ítems.
 - Liberación del expediente de diseño: `src/dominio/liberacionExpediente.js` es la única fuente (los
   9 puntos más, desde la 6a, la gestión de riesgos y, desde la 6d, la planificación y el módulo
   lógico; los datos de cada registro, cómo afecta que
@@ -295,6 +296,42 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     pendientes, `nivel_cargo`.
   - Lo anterior no se toca: el auditor muestra D21 (cuarentena sin decidir de más de 15 días y
     OC aprobadas por un cargo distinto del de su nivel).
+- Comercial, costos y rentabilidad (Fase 7d, decisiones del 2026-12-17, retroalimentación de
+  Calidad): `src/dominio/margenCotizacion.js` (venta, costo, margen y rentabilidad),
+  `src/dominio/nivelesAprobacion.js` (niveles de OC y de cotización) y
+  `src/dominio/requisitosCotizacion.js` son las únicas fuentes.
+  - Costo (`cotizacion_items.costo_unitario`, sin IVA; NULL = sin costo): venta neta = Σ cantidad
+    × valor × (1 − descuento %), antes de IVA; margen = (venta − costo) / venta, `null` si falta
+    algún costo o no hay venta. "N ítems sin costo" es un faltante en borrador, revisión y
+    aprobación (`ESTADOS_CON_COSTO` en `datosObligatorios.js`): pasar a aprobación o enviar da
+    409 (`ErrorDatosIncompletos`). Una nueva versión de una cotización en aprobación no deja ítems
+    sin costo (409). Las listas traen `items_sin_costo`, `venta_neta`, `costo_estimado` y
+    `descuento_max`.
+  - Niveles de cotización (`niveles_aprobacion.documento = 'cotizacion'`, más `descuento_desde` y
+    `margen_hasta`, solo por encima de $0; en OC y en el de $0, 400): un nivel aplica si el total
+    con IVA llega a su monto, si algún descuento es mayor a su límite o si el margen, cuando se
+    conoce, es menor al suyo (estricto); decide el de mayor monto que aplique (`nivelCotizacion`,
+    `motivosNivel`). Sacarla de aprobación (enviar o devolver) la hace el cargo del nivel o admin
+    y Gerente General (`exigirAprobadorDeCotizacion`, 403 con el cargo y los motivos); no se exige
+    otra persona. Arranca uno: desde $0, Gerente Comercial. `aprobar_cotizacion` ya no existe: la
+    cotización (lista y detalle) trae `aprobacion` (`nivel`, `motivos`, `resumen`,
+    `puede_aprobar`) y "Cotizaciones en aprobación" del tablero general cuenta las que el usuario
+    puede decidir. Los niveles se piden con `GET /niveles-aprobacion?documento=`.
+  - Requisitos del cliente (`cotizacion_requisitos`: `tecnico`, `comercial` o `contractual`, hasta
+    50): llegan en `requisitos` al crear y editar (reemplazan los anteriores) y con cada versión.
+    `GET /proyectos/:id/cotizaciones` trae `requisitos` (de las cotizaciones del proyecto, sin las
+    rechazadas). `GET` y `POST /expedientes-diseno/:id/requisitos-cotizacion`
+    (`src/servicios/requisitosCotizacionExpediente.js`): los técnicos de las cotizaciones
+    aceptadas del proyecto del expediente que aún no están (se comparan sin mayúsculas, tildes ni
+    espacios de más) pasan a `requisitos_entrada` con fuente "cliente", con auditoría, en una
+    transacción con el expediente bloqueado; solo pendiente (409) y con algo nuevo (409,
+    `ErrorSinRequisitosCotizacion`).
+  - Rentabilidad, antes de IVA y sin cambios en la base: `GET /proyectos/:id` trae `rentabilidad`
+    (`venta` de las aceptadas ligadas, `presupuesto_costos`, `margen_estimado`, `costo_real`,
+    `rentabilidad_real` = venta − costo real, `margen_real`; `null` sin aceptadas) y el tablero
+    gerencial, `rentabilidad` por proyecto (todos menos los cancelados, con `comprometido`).
+  - Lo anterior no se toca: el auditor muestra D22 (enviadas o aceptadas con ítems sin costo y
+    cotizaciones decididas en aprobación por un cargo distinto del de su nivel).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -482,6 +519,19 @@ una copia de producción; nunca directo a `main`.
   "Requiere inspección al recibir" (`[data-destino="inspeccion"]`). La ficha de la OC muestra
   quién la aprueba (`[data-destino="nivel_aprobacion"]`) con `aprobacion` del servidor; la lista
   de pendientes del tablero usa `puedeAprobarOc(nivelCargo, creadoPor)` (`nucleo.js`).
+- Comercial, costos y rentabilidad (Fase 7d): la cotización (`cotizaciones.js`) trae la columna
+  "Costo unitario" (vacío: "Sin costo", `.item-sin-costo`), el resumen de venta, costo y margen
+  (`[data-destino="margen"]`, misma cuenta que el dominio), los requisitos del cliente
+  (`[data-destino="requisitos_cliente"]`) y quién la decide (`[data-destino="nivel_aprobacion"]`,
+  con `aprobacion` del servidor). La pestaña Comercial › Niveles de aprobación
+  (`#/comercial/niveles-aprobacion`) es `window.vistaNivelesAprobacion("cotizacion")`
+  (`configuracionCompras.js`), con los límites de descuento y margen. La ficha del proyecto muestra
+  la rentabilidad en Presupuesto (`bloqueRentabilidadProyecto`, `proyectosComun.js`) y los
+  requisitos del cliente en Cotizaciones (`cotizacionesProyecto.js`); el tablero gerencial,
+  "Rentabilidad por proyecto" (`#tb-rentabilidad`). En el expediente, "Cargar los de la
+  cotización" (`accionRequisitosCotizacion` en `expedientes.js`, `config.accionExtra` de
+  `renderSeccionSubrecurso`) solo aparece si hay técnicos por cargar. `resaltarFaltantes`
+  (`datosFaltantes.js`) ignora los datos de los ítems (son listas de controles).
 - BOM (Fase 2c): `bomExpediente.js` (carga después de `selectorInventario.js`) expone
   `window.seccionBomExpediente`, que el expediente guiado pinta en el paso Salidas. La requisición
   se llena desde la BOM con `#/requisiciones/nuevo?proyecto=ID&expediente=ID` (la BOM de un

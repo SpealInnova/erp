@@ -16,7 +16,11 @@ function crearCotizacionesControlador(pool) {
 
   async function listar(req, res) {
     const query = listarCotizacionesQuerySchema.parse(req.query);
-    const { filas, total } = await cotizacionesServicio.listarCotizaciones(pool, query);
+    const { filas, total } = await cotizacionesServicio.listarCotizaciones(
+      pool,
+      query,
+      req.usuario.id
+    );
     res.status(200).json({
       cotizaciones: filas,
       total,
@@ -27,7 +31,7 @@ function crearCotizacionesControlador(pool) {
 
   async function obtener(req, res) {
     const id = Number(req.params.id);
-    const cotizacion = await cotizacionesServicio.obtenerConFaltantes(pool, id);
+    const cotizacion = await cotizacionesServicio.obtenerConFaltantes(pool, id, req.usuario.id);
     res.status(200).json({ cotizacion });
   }
 

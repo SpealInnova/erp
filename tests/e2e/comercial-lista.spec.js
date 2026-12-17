@@ -41,7 +41,9 @@ async function preparar(page, etiqueta) {
       await crear("/cotizaciones", {
         cliente_id: cliente.id,
         asesor_comercial_id: perfil.usuario.id,
-        items: [{ descripcion: "Planta", cantidad: 1, valor_unitario: 10000000 }],
+        items: [
+          { descripcion: "Planta", cantidad: 1, valor_unitario: 10000000, costo_unitario: 6000000 },
+        ],
         ...datos,
       })
     ).cotizacion;
@@ -135,8 +137,8 @@ test("cotización: no se envía hasta completar la validez, los ítems y el clie
   const cliente = await clienteViejo("Cot", { ...DATOS_CLIENTE, contacto_email: null });
   const cotizacion = await nuevaCotizacion(cliente, {
     items: [
-      { descripcion: "Planta", cantidad: 1, valor_unitario: 10000000 },
-      { descripcion: "Visita", cantidad: 1, valor_unitario: 0 },
+      { descripcion: "Planta", cantidad: 1, valor_unitario: 10000000, costo_unitario: 6000000 },
+      { descripcion: "Visita", cantidad: 1, valor_unitario: 0, costo_unitario: 0 },
     ],
   });
   const numero = cotizacion.numero_cotizacion;

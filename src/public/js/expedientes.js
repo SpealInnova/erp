@@ -585,6 +585,54 @@ function accionPlantillaFoId001(expedienteId, clave) {
     return caja;
   };
 }
+// "Cargar los de la cotización" (Fase 7d, fila 3.1): los requisitos técnicos que el cliente pidió
+// en las cotizaciones aceptadas del proyecto y que aún no están en el expediente
+// (src/servicios/requisitosCotizacionExpediente.js). Solo se ve si hay alguno por cargar.
+function accionRequisitosCotizacion(expedienteId) {
+  return (recargar) => {
+    const ruta = `/expedientes-diseno/${expedienteId}/requisitos-cotizacion`;
+    const caja = document.createElement("div");
+    caja.className = "accion-vacia";
+    caja.dataset.destino = "requisitos_cotizacion";
+    caja.hidden = true;
+    const aviso = document.createElement("div");
+    const texto = document.createElement("p");
+    texto.className = "subtitulo";
+    async function revisar() {
+      try {
+        const r = await api("GET", ruta);
+        const n = r.status === 200 && r.cuerpo.editable ? r.cuerpo.por_cargar.length : 0;
+        caja.hidden = n === 0;
+        texto.textContent = `El cliente pidió ${
+          n === 1 ? "1 requisito técnico" : `${n} requisitos técnicos`
+        } en las cotizaciones aceptadas del proyecto que aún no están aquí.`;
+      } catch {
+        caja.hidden = true; // sin conexión o sesión vencida: no se ofrece
+      }
+    }
+    const cargar = boton(
+      "Cargar los de la cotización",
+      async () => {
+        cargar.disabled = true;
+        aviso.replaceChildren();
+        try {
+          const r = await api("POST", ruta);
+          if (r.status !== 201) throw new Error(r.cuerpo?.error || "No se pudieron cargar.");
+          await recargar();
+          await revisar();
+        } catch (error) {
+          if (error.message !== "sesion-expirada") aviso.append(alerta("error", error.message));
+        } finally {
+          cargar.disabled = false;
+        }
+      },
+      true
+    );
+    caja.append(texto, cargar, aviso);
+    revisar();
+    return caja;
+  };
+}
 const OPCIONES_CIERRE = [
   { valor: "no", texto: "No" },
   { valor: "si", texto: "Sí" },
@@ -633,6 +681,10 @@ function subrecursosExpediente(opcionesUsuarios, contexto = {}) {
       nombreSingular: "requisito",
       ayuda:
         "Qué debe cumplir el diseño: lo pide el cliente, una norma o la ley. Cada requisito tendrá después su verificación.",
+      // Fase 7d: los técnicos del cliente, desde las cotizaciones aceptadas del proyecto.
+      ...(contexto.expedienteId
+        ? { accionExtra: accionRequisitosCotizacion(contexto.expedienteId) }
+        : {}),
       campos: [
         { nombre: "requisito", etiqueta: "Requisito", requerido: true },
         { nombre: "valor", etiqueta: "Valor" },
@@ -925,6 +977,8 @@ function construirInputCeldaSubrecurso(config, valor) {
 // config.rutaBase: recurso padre de la API (por defecto el expediente);
 // config.accionVacia(recargar): elemento que se muestra solo cuando la lista
 // está vacía (p. ej. cargar los parámetros del formato en un reporte);
+// config.accionExtra(recargar): elemento que se muestra con la sección editable, vacía o no
+// (Fase 7d: "Cargar los de la cotización"; él mismo decide si se ve);
 // config.faltaEn(registro): campos que le faltan, para resaltarlos;
 // config.efectos: [{ campo, texto }], qué cambia en el ERP al completarlos;
 // config.sinEliminar: los registros no se eliminan;
@@ -1016,6 +1070,7 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
 
   // se crea antes de la primera carga, que decide si se muestra
   const accionVacia = editable && config.accionVacia ? config.accionVacia(() => cargar()) : null;
+  const accionExtra = editable && config.accionExtra ? config.accionExtra(() => cargar()) : null;
 
   async function cargar(inicial = false) {
     mensaje.replaceChildren();
@@ -1218,6 +1273,7 @@ async function renderSeccionSubrecurso(expedienteId, config, editable, alCargar)
   if (config.ayuda) tarjeta.append(ayuda);
   tarjeta.append(mensaje, tabla);
   if (accionVacia) tarjeta.append(accionVacia);
+  if (accionExtra) tarjeta.append(accionExtra);
   if (editable) tarjeta.append(formAgregar);
   await cargar(true);
   return tarjeta;

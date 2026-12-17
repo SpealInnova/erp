@@ -138,7 +138,60 @@ function renderSeccionPresupuestoProyecto(proyecto) {
   nota.textContent =
     "Cifras antes de IVA. Costo real = consumido de almacén + compras directas (servicios y cargos sin código). Lo comprado con código entra al almacén y cuenta cuando sale al proyecto.";
   tarjeta.append(fila, nota);
+  tarjeta.append(bloqueRentabilidadProyecto(proyecto.rentabilidad, dato, pesos));
   return tarjeta;
+}
+
+// Fase 7d (fila 7.2): venta, presupuesto de costos y rentabilidad real, antes de IVA, con las
+// cotizaciones aceptadas del proyecto (src/dominio/margenCotizacion.js). Sin aceptadas lo dice.
+function bloqueRentabilidadProyecto(r, dato, pesos) {
+  const bloque = document.createElement("div");
+  bloque.dataset.destino = "rentabilidad";
+  bloque.style.marginTop = "20px";
+  const titulo = document.createElement("h4");
+  titulo.style.margin = "0 0 12px";
+  titulo.textContent = "Rentabilidad";
+  bloque.append(titulo);
+  if (!r) {
+    const p = document.createElement("p");
+    p.className = "subtitulo";
+    p.textContent =
+      "Sin cotizaciones aceptadas ligadas: no hay valor de venta para calcular la rentabilidad.";
+    bloque.append(p);
+    return bloque;
+  }
+  const porcentaje = (v) =>
+    v === null || v === undefined ? "—" : `${Number(v).toFixed(2).replace(".", ",")} %`;
+  const fila = document.createElement("div");
+  fila.style.display = "flex";
+  fila.style.gap = "24px";
+  fila.style.flexWrap = "wrap";
+  fila.append(dato("Venta (cotizaciones aceptadas)", pesos(r.venta)));
+  fila.append(
+    dato(
+      "Presupuesto de costos",
+      r.presupuesto_costos === null
+        ? `Faltan costos en ${r.items_sin_costo === 1 ? "1 ítem" : `${r.items_sin_costo} ítems`}`
+        : pesos(r.presupuesto_costos),
+      r.presupuesto_costos === null ? "warn" : null
+    )
+  );
+  fila.append(dato("Margen estimado", porcentaje(r.margen_estimado)));
+  fila.append(
+    dato(
+      "Rentabilidad real",
+      `${r.rentabilidad_real < 0 ? "-" : ""}${pesos(Math.abs(r.rentabilidad_real))}`,
+      r.rentabilidad_real < 0 ? "crit" : "good"
+    )
+  );
+  fila.append(dato("Margen real", porcentaje(r.margen_real)));
+  const nota = document.createElement("p");
+  nota.className = "subtitulo";
+  nota.style.margin = "12px 0 0";
+  nota.textContent =
+    "Rentabilidad real = venta − costo real. El presupuesto de costos sale del costo estimado de cada ítem de las cotizaciones aceptadas.";
+  bloque.append(fila, nota);
+  return bloque;
 }
 
 async function apiSubirArchivo(ruta, formData) {

@@ -28,11 +28,21 @@ const listarCentrosQuerySchema = z.object({
 const documento = z.enum(Object.values(DOCUMENTOS)).default(DOCUMENTOS.ORDEN_COMPRA);
 const montoDesde = z.coerce.number().nonnegative().max(1e13).multipleOf(0.01);
 const cargo = z.string().trim().min(1).max(100);
+// Fase 7d: límites de los niveles de cotización (null = sin ese límite; "" también).
+const limite = (min, max) =>
+  z.preprocess(
+    (v) => (v === "" ? null : v),
+    z.coerce.number().min(min).max(max).multipleOf(0.01).nullable()
+  );
+const limites = {
+  descuento_desde: limite(0, 100).optional(),
+  margen_hasta: limite(-100, 100).optional(),
+};
 
-const crearNivelSchema = z.object({ documento, monto_desde: montoDesde, cargo });
+const crearNivelSchema = z.object({ documento, monto_desde: montoDesde, cargo, ...limites });
 
 const actualizarNivelSchema = z
-  .object({ monto_desde: montoDesde.optional(), cargo: cargo.optional() })
+  .object({ monto_desde: montoDesde.optional(), cargo: cargo.optional(), ...limites })
   .refine((d) => Object.keys(d).length > 0, "No hay nada que cambiar");
 
 const listarNivelesQuerySchema = z.object({ documento });

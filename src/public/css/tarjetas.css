@@ -720,7 +720,8 @@ tr.fila-vencida td:first-child {
 
 .campo-falta input,
 .campo-falta select,
-.tarjeta-ancha .tabla-items td.item-en-cero input {
+.tarjeta-ancha .tabla-items td.item-en-cero input,
+.tarjeta-ancha .tabla-items td.item-sin-costo input {
   background: var(--warn-tint);
   border-color: var(--warn);
 }
@@ -744,7 +745,7 @@ tr.fila-vencida td:first-child {
 }
 
 .tabla-items.tabla-cotizacion {
-  min-width: 780px;
+  min-width: 900px;
 }
 
 .pdet .tabla-items th,
@@ -753,20 +754,31 @@ tr.fila-vencida td:first-child {
 }
 
 .tabla-cotizacion th:nth-child(2),
-.tabla-cotizacion th:nth-child(4),
-.tabla-cotizacion th:nth-child(5) {
-  width: 11%;
+.tabla-cotizacion th:nth-child(5),
+.tabla-cotizacion th:nth-child(6) {
+  width: 10%;
 }
 
 .tabla-items.tabla-cotizacion th:first-child {
-  width: 25%;
+  width: 22%;
 }
 
-.tabla-cotizacion th:nth-child(3) {
-  width: 17%;
+/* valor y costo unitario (Fase 7d) */
+.tabla-cotizacion th:nth-child(3),
+.tabla-cotizacion th:nth-child(4) {
+  width: 14%;
 }
 
-.tabla-cotizacion th:nth-child(7) {
+.tabla-cotizacion th:nth-child(8) {
+  width: 92px;
+}
+
+/* requisitos del cliente (Fase 7d): tipo, descripción y quitar */
+.tabla-items.tabla-requisitos td:first-child {
+  width: 160px;
+}
+
+.tabla-items.tabla-requisitos td:nth-child(3) {
   width: 92px;
 }
 
@@ -786,7 +798,8 @@ tr.fila-vencida td:first-child {
   font-size: 0.9375rem;
 }
 
-td.item-en-cero {
+td.item-en-cero,
+td.item-sin-costo {
   font-weight: 600;
   color: #9a520f;
 }

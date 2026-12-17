@@ -25,8 +25,9 @@ const PERMISOS = {
   liberar_cuarentena: [JEFE_SIG],
   // Marcar una OC como pagada o contabilizada.
   pagar_oc: [DIR_ADMINISTRATIVO, "Contador General", "Auxiliar contable"],
-  // Decidir una cotización que está en aprobación (enviarla o devolverla).
-  aprobar_cotizacion: ["Gerente Comercial"],
+  // Decidir una cotización en aprobación ya no es un permiso fijo: la decide el cargo de su nivel
+  // (niveles_aprobacion con documento "cotizacion": monto, descuento y margen; Fase 7d,
+  // 2026-12-17). Arranca con un nivel desde $0 del Gerente Comercial, igual que antes.
   // Liberar un expediente de diseño y aprobar o rechazar cambios de diseño.
   aprobar_diseno: [DIR_OPERACIONES, "Jefe de I+D+i"],
   // Aprobar la configuración del módulo lógico (FO-ID-001, hoja Configuración módulo; Fase 6e,

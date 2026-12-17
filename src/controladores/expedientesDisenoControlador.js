@@ -1,5 +1,6 @@
 const expedientesDisenoServicio = require("../servicios/expedientesDiseno");
 const plantillaFoId001 = require("../servicios/plantillaFoId001");
+const requisitosCotizacionExpediente = require("../servicios/requisitosCotizacionExpediente");
 const {
   crearExpedienteSchema,
   actualizarExpedienteSchema,
@@ -68,6 +69,17 @@ function crearExpedientesDisenoControlador(pool) {
     res.status(201).json(resultado);
   }
 
+  // Fase 7d: los requisitos técnicos de las cotizaciones aceptadas que faltan en el expediente.
+  async function requisitosCotizacion(req, res) {
+    const id = Number(req.params.id);
+    res.status(200).json(await requisitosCotizacionExpediente.porCargar(pool, id));
+  }
+
+  async function cargarRequisitosCotizacion(req, res) {
+    const id = Number(req.params.id);
+    res.status(201).json(await requisitosCotizacionExpediente.cargar(pool, id, req.usuario.id));
+  }
+
   async function eliminar(req, res) {
     const id = Number(req.params.id);
     await expedientesDisenoServicio.eliminarExpediente(pool, id, req.usuario.id);
@@ -82,6 +94,8 @@ function crearExpedientesDisenoControlador(pool) {
     actualizar,
     cambiarEstado,
     cargarPlantilla,
+    requisitosCotizacion,
+    cargarRequisitosCotizacion,
     eliminar,
   };
 }

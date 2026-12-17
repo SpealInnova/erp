@@ -50,6 +50,7 @@ const PANTALLAS = [
   "almacen/cuarentena",
   "compras/centros-costo",
   "compras/niveles-aprobacion",
+  "comercial/niveles-aprobacion",
   "expedientes-diseno",
   "reportes-servicio",
   "equipos",

@@ -241,6 +241,12 @@ const SECCIONES_POR_MODULO = {
     { seccion: "resumen-comercial", texto: "Resumen", ruta: "#/comercial" },
     { seccion: "cotizaciones", texto: "Cotizaciones", ruta: "#/cotizaciones" },
     { seccion: "clientes", texto: "Clientes", ruta: "#/clientes" },
+    // Fase 7d: quién aprueba cada cotización (monto, descuento y margen; configuracionCompras.js).
+    {
+      seccion: "niveles-aprobacion-cotizacion",
+      texto: "Niveles de aprobación",
+      ruta: "#/comercial/niveles-aprobacion",
+    },
   ],
   compras: [
     { seccion: "resumen-compras", texto: "Resumen", ruta: "#/compras" },

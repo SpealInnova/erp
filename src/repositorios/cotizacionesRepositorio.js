@@ -5,10 +5,15 @@ const {
   CAMPOS_CLIENTE,
   ESTADOS_CON_VALIDEZ,
   ESTADOS_CON_DATOS,
+  ESTADOS_CON_COSTO,
 } = require("../dominio/datosObligatorios");
 
 const DE_ITEMS = "FROM cotizacion_items ci WHERE ci.cotizacion_id = q.id";
 const HAY_ITEM_EN_CERO = `EXISTS (SELECT 1 ${DE_ITEMS} AND ci.valor_unitario = 0)`;
+// Fase 7d: ítems sin costo estimado (dominio/margenCotizacion.js).
+const HAY_ITEM_SIN_COSTO = `EXISTS (SELECT 1 ${DE_ITEMS} AND ci.costo_unitario IS NULL)`;
+// Valor de una línea antes de IVA (presupuesto del proyecto, Fase 4: src/dominio/comercialEntrega.js).
+const SUBTOTAL_ITEM = "ci.cantidad * ci.valor_unitario * (1 - ci.descuento_porcentaje / 100)";
 const DESDE = `FROM cotizaciones q
        LEFT JOIN clientes c ON c.id = q.cliente_id
        LEFT JOIN usuarios u ON u.id = q.asesor_comercial_id`;
@@ -22,6 +27,11 @@ const COLUMNAS_FILA = [
   `(SELECT COALESCE(SUM(${VALOR_ITEM_COTIZACION}), 0) ${DE_ITEMS}) AS valor`,
   `(SELECT COUNT(*) ${DE_ITEMS}) AS items_total`,
   `(SELECT COUNT(*) ${DE_ITEMS} AND ci.valor_unitario = 0) AS items_en_cero`,
+  // Fase 7d: las sumas del margen y del nivel de aprobación (margenCotizacion.completarResumen).
+  `(SELECT COUNT(*) ${DE_ITEMS} AND ci.costo_unitario IS NULL) AS items_sin_costo`,
+  `(SELECT COALESCE(SUM(${SUBTOTAL_ITEM}), 0) ${DE_ITEMS}) AS venta_neta`,
+  `(SELECT COALESCE(SUM(ci.cantidad * ci.costo_unitario), 0) ${DE_ITEMS}) AS costo_estimado`,
+  `(SELECT COALESCE(MAX(ci.descuento_porcentaje), 0) ${DE_ITEMS}) AS descuento_max`,
   ...CAMPOS_CLIENTE.map((campo) => `c.${campo} AS cliente__${campo}`),
 ].join(", ");
 
@@ -32,7 +42,15 @@ function aFila(fila) {
     cliente[campo] = datos[`cliente__${campo}`];
     delete datos[`cliente__${campo}`];
   });
-  return { ...datos, valor: Number(datos.valor), cliente };
+  return {
+    ...datos,
+    valor: Number(datos.valor),
+    items_sin_costo: Number(datos.items_sin_costo),
+    venta_neta: Number(datos.venta_neta),
+    costo_estimado: Number(datos.costo_estimado),
+    descuento_max: Number(datos.descuento_max),
+    cliente,
+  };
 }
 
 async function contarPorAnio(pool, anio) {
@@ -84,8 +102,9 @@ async function listar(pool, { limite, offset, q, estado, clienteId, conFaltantes
   const parametros = [];
   if (conFaltantes) {
     condiciones.push(`((q.estado IN (?) AND q.fecha_validez IS NULL)
-      OR (q.estado IN (?) AND (${HAY_ITEM_EN_CERO} OR ${CLIENTE_INCOMPLETO})))`);
-    parametros.push(ESTADOS_CON_VALIDEZ, ESTADOS_CON_DATOS);
+      OR (q.estado IN (?) AND (${HAY_ITEM_EN_CERO} OR ${CLIENTE_INCOMPLETO}))
+      OR (q.estado IN (?) AND ${HAY_ITEM_SIN_COSTO}))`);
+    parametros.push(ESTADOS_CON_VALIDEZ, ESTADOS_CON_DATOS, ESTADOS_CON_COSTO);
   }
   const { filas, total } = await listarPaginado(pool, {
     columnas: COLUMNAS_FILA,
@@ -143,9 +162,6 @@ async function listarProyectosQueLaUsan(pool, cotizacionId) {
   return filas;
 }
 
-// Valor de una línea antes de IVA (presupuesto del proyecto, Fase 4: src/dominio/comercialEntrega.js).
-const SUBTOTAL_ITEM = "ci.cantidad * ci.valor_unitario * (1 - ci.descuento_porcentaje / 100)";
-
 // Las cotizaciones del proyecto (Fase 4), con su valor antes y después de IVA. Incluye la de
 // origen aunque no esté ligada (proyecto_id NULL: origen de varios proyectos, "por revisar").
 async function listarDeProyecto(pool, proyectoId) {
@@ -172,7 +188,8 @@ async function listarConItemsDeProyecto(pool, proyectoId) {
   );
   if (cotizaciones.length === 0) return [];
   const [items] = await pool.query(
-    `SELECT cotizacion_id, cantidad, valor_unitario, descuento_porcentaje
+    `SELECT cotizacion_id, cantidad, valor_unitario, costo_unitario, descuento_porcentaje,
+       iva_porcentaje
      FROM cotizacion_items WHERE cotizacion_id IN (?)`,
     [cotizaciones.map((c) => c.id)]
   );

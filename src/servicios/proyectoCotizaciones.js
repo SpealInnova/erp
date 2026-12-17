@@ -1,4 +1,6 @@
 const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio");
+const cotizacionRequisitosRepositorio = require("../repositorios/cotizacionRequisitosRepositorio");
+const { rentabilidadProyecto } = require("../dominio/margenCotizacion");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const auditoria = require("./auditoria");
 const coherencia = require("./coherenciaProyecto");
@@ -29,6 +31,13 @@ async function obtenerProyecto(pool, proyectoId) {
 async function presupuestoCalculado(pool, proyectoId) {
   const cotizaciones = await cotizacionesRepositorio.listarConItemsDeProyecto(pool, proyectoId);
   return comercial.presupuestoDeCotizaciones(cotizaciones);
+}
+
+// Fase 7d (fila 7.2): venta, presupuesto de costos, rentabilidad real y márgenes, antes de IVA,
+// con las cotizaciones aceptadas del proyecto (dominio/margenCotizacion.js). null sin aceptadas.
+async function rentabilidad(pool, proyectoId, costoReal) {
+  const cotizaciones = await cotizacionesRepositorio.listarConItemsDeProyecto(pool, proyectoId);
+  return rentabilidadProyecto(cotizaciones, costoReal);
 }
 
 const iguales = (a, b) => a !== null && b !== null && Math.abs(Number(a) - Number(b)) < 0.005;
@@ -126,6 +135,8 @@ async function listarCotizaciones(pool, proyectoId) {
     },
     // para "Ligar cotización"
     disponibles: await cotizacionesRepositorio.listarAceptadasSinProyecto(pool, proyecto.cliente_id),
+    // Fase 7d: requisitos del cliente de sus cotizaciones (sin las rechazadas)
+    requisitos: await cotizacionRequisitosRepositorio.listarDeProyecto(pool, proyectoId),
   };
 }
 
@@ -167,6 +178,7 @@ async function usarPresupuestoDeCotizaciones(pool, proyectoId, usuarioId) {
 
 module.exports = {
   presupuestoCalculado,
+  rentabilidad,
   recalcularPresupuesto,
   exigirPresupuestoNoManual,
   exigirLigable,

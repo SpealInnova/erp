@@ -7,7 +7,6 @@ const ACCIONES = {
   gestionar_centros_costo: "Administrar los centros de costo",
   liberar_cuarentena: "Aceptar o rechazar lo recibido en cuarentena",
   pagar_oc: "Marcar órdenes de compra como pagadas o contabilizadas",
-  aprobar_cotizacion: "Decidir cotizaciones en aprobación",
   aprobar_diseno: "Liberar expedientes y aprobar cambios de diseño",
   aprobar_modulo_logico: "Aprobar la configuración del módulo lógico",
   aprobar_actividad_critica: "Aprobar actividades críticas y marcar cuáles lo son",

@@ -5,6 +5,7 @@ const notificacionesRepositorio = require("../repositorios/notificacionesReposit
 const repo = require("../repositorios/tableroGeneralRepositorio");
 const { tienePermiso } = require("../dominio/permisos");
 const nivelesAprobacion = require("./nivelesAprobacion");
+const { DOCUMENTOS } = require("../dominio/nivelesAprobacion");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
 
 const UN_DIA_MS = 24 * 60 * 60 * 1000;
@@ -47,6 +48,8 @@ async function obtenerTableroGeneral(pool, usuarioId, { hoy = hoyEnColombia() } 
     avisos,
     ocPendientes,
     niveles,
+    cotizacionesEnAprobacion,
+    nivelesCotizacion,
   ] = await Promise.all([
     proyectoActividadesRepositorio.listarPendientesDeUsuario(pool, usuarioId),
     tareasRepositorio.listarDeUsuario(pool, usuarioId, { origen: "todas", estado: "abiertas" }),
@@ -57,6 +60,8 @@ async function obtenerTableroGeneral(pool, usuarioId, { hoy = hoyEnColombia() } 
     notificacionesRepositorio.listarPorUsuario(pool, usuarioId, 5),
     repo.listarOcPorAprobar(pool),
     nivelesAprobacion.listar(pool),
+    repo.listarCotizacionesEnAprobacion(pool),
+    nivelesAprobacion.listar(pool, DOCUMENTOS.COTIZACION),
   ]);
 
   // Pendientes propios: actividades (asignadas o sin responsable de sus
@@ -111,10 +116,14 @@ async function obtenerTableroGeneral(pool, usuarioId, { hoy = hoyEnColombia() } 
       enlace: "#/ordenes-compra",
     });
   }
-  if (tienePermiso(usuario, "aprobar_cotizacion") && porAprobar.cotizaciones_en_aprobacion) {
+  // Fase 7d: las cotizaciones en aprobación que decide su cargo (por el nivel de cada una).
+  const cotizacionesDelNivel = cotizacionesEnAprobacion.filter(
+    (c) => nivelesAprobacion.aprobacionCotizacion(nivelesCotizacion, c, usuario).puede_aprobar
+  ).length;
+  if (cotizacionesDelNivel) {
     aprobaciones.push({
       texto: "Cotizaciones en aprobación",
-      n: porAprobar.cotizaciones_en_aprobacion,
+      n: cotizacionesDelNivel,
       enlace: "#/comercial",
     });
   }

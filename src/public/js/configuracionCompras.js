@@ -10,6 +10,8 @@
    - #/compras/niveles-aprobacion: qué cargo aprueba una OC según su total con
      IVA. Los configuran el admin y el Gerente General
      (configurar_aprobaciones); el nivel desde $0 no se quita.
+   - #/comercial/niveles-aprobacion (Fase 7d): lo mismo para las cotizaciones,
+     con los límites de descuento y margen de cada nivel.
 
    Los consulta cualquiera con sesión. Las reglas son del servidor
    (src/servicios/centrosCosto.js y nivelesAprobacion.js).
@@ -175,32 +177,58 @@
 
   // -------------------------------------------------------- Niveles de aprobación
 
-  async function vistaNivelesAprobacion(editarId = null) {
-    marcarMenu("niveles-aprobacion");
+  // Fase 7d: también los de las cotizaciones (módulo Comercial), con sus límites de descuento y
+  // margen: un nivel de cotización aplica si el total llega a su monto, si algún descuento pasa
+  // su límite o si el margen queda por debajo del suyo.
+  const DOCUMENTOS_NIVEL = {
+    orden_compra: {
+      menu: "niveles-aprobacion",
+      titulo: "Niveles de aprobación de órdenes de compra",
+      explicacion:
+        "Cada orden de compra la aprueba el cargo del nivel que corresponde a su total con IVA (el de mayor monto que no lo pase). El Gerente General aprueba cualquiera; nadie aprueba una orden que creó.",
+      ruta: "#/compras/niveles-aprobacion",
+    },
+    cotizacion: {
+      menu: "niveles-aprobacion-cotizacion",
+      titulo: "Niveles de aprobación de cotizaciones",
+      explicacion:
+        "Cada cotización en aprobación la decide el cargo del nivel de mayor monto que le aplique. Un nivel aplica si el total con IVA llega a su monto, si algún ítem tiene un descuento mayor a su límite o si el margen queda por debajo del suyo (el margen sale del costo de los ítems, que se pide para pasar a aprobación). El Gerente General decide cualquiera.",
+      ruta: "#/comercial/niveles-aprobacion",
+    },
+  };
+  const porcentaje = (v) =>
+    v === null || v === undefined
+      ? "—"
+      : `${Number(v).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %`;
+  const numeroONulo = (v) => (v === undefined || v === "" ? null : Number(v));
+
+  async function vistaNivelesAprobacion(documento = "orden_compra", editarId = null) {
+    const doc = DOCUMENTOS_NIVEL[documento];
+    const deCotizacion = documento === "cotizacion";
+    marcarMenu(doc.menu);
     mostrarCargando();
-    const r = await api("GET", "/niveles-aprobacion");
-    contenido.replaceChildren(encabezado("Niveles de aprobación de órdenes de compra"));
-    contenido.append(
-      crear(
-        "p",
-        "subtitulo",
-        "Cada orden de compra la aprueba el cargo del nivel que corresponde a su total con IVA (el de mayor monto que no lo pase). El Gerente General aprueba cualquiera; nadie aprueba una orden que creó."
-      )
-    );
+    const r = await api("GET", `/niveles-aprobacion?documento=${documento}`);
+    contenido.replaceChildren(encabezado(doc.titulo));
+    contenido.append(crear("p", "subtitulo", doc.explicacion));
     if (r.status !== 200) {
       contenido.append(alerta("error", "No se pudieron cargar los niveles."));
       return;
     }
     const niveles = r.cuerpo.niveles;
     const editable = puede("configurar_aprobaciones");
-    const recargar = () => vistaNivelesAprobacion();
+    const recargar = () => vistaNivelesAprobacion(documento);
     contenido.append(
       tabla(
-        ["Desde (total con IVA)", "La aprueba", ""],
+        [
+          "Desde (total con IVA)",
+          ...(deCotizacion ? ["O descuento mayor a", "O margen menor a"] : []),
+          "La aprueba",
+          "",
+        ],
         niveles.map((n) => {
           const acciones = crear("span");
           if (editable) {
-            const editar = boton("Editar", () => vistaNivelesAprobacion(n.id), true);
+            const editar = boton("Editar", () => vistaNivelesAprobacion(documento, n.id), true);
             editar.setAttribute("aria-label", `Editar el nivel desde ${pesos(n.monto_desde)}`);
             acciones.append(editar);
             if (Number(n.monto_desde) > 0) {
@@ -221,8 +249,15 @@
               acciones.append(" ", quitar);
             }
           }
+          const base = Number(n.monto_desde) === 0;
           return [
             { contenido: pesos(n.monto_desde), clase: "nowrap" },
+            ...(deCotizacion
+              ? [
+                  base ? "Aplica siempre" : porcentaje(n.descuento_desde),
+                  base ? "" : porcentaje(n.margen_hasta),
+                ]
+              : []),
             n.cargo,
             { contenido: acciones },
           ];
@@ -236,6 +271,7 @@
       return;
     }
     const opcionesCargo = CARGOS.map((c) => ({ valor: c, texto: c }));
+    // El nivel desde $0 no cambia su monto ni lleva límites (aplica siempre).
     const campos = (conMonto) => [
       ...(conMonto
         ? [
@@ -247,6 +283,16 @@
             },
           ]
         : []),
+      ...(deCotizacion && conMonto
+        ? [
+            {
+              nombre: "descuento_desde",
+              etiqueta: "O si un descuento es mayor a (%)",
+              tipo: "number",
+            },
+            { nombre: "margen_hasta", etiqueta: "O si el margen es menor a (%)", tipo: "number" },
+          ]
+        : []),
       {
         nombre: "cargo",
         etiqueta: "Cargo que aprueba",
@@ -255,20 +301,33 @@
         opciones: opcionesCargo,
       },
     ];
+    const limites = (datos) =>
+      deCotizacion && datos.monto_desde !== undefined
+        ? {
+            descuento_desde: numeroONulo(datos.descuento_desde),
+            margen_hasta: numeroONulo(datos.margen_hasta),
+          }
+        : {};
+    const texto = (v) => (v === null || v === undefined ? "" : String(v));
     const enEdicion = niveles.find((n) => n.id === editarId);
     contenido.append(
       enEdicion
         ? formulario({
             titulo: `Editar el nivel desde ${pesos(enEdicion.monto_desde)}`,
-            // El nivel desde $0 no cambia su monto.
             campos: campos(Number(enEdicion.monto_desde) > 0),
-            valores: { monto_desde: String(enEdicion.monto_desde), cargo: enEdicion.cargo },
+            valores: {
+              monto_desde: String(enEdicion.monto_desde),
+              descuento_desde: texto(enEdicion.descuento_desde),
+              margen_hasta: texto(enEdicion.margen_hasta),
+              cargo: enEdicion.cargo,
+            },
             textoGuardar: "Guardar cambios",
             alGuardar: (datos) =>
               api("PUT", `/niveles-aprobacion/${enEdicion.id}`, {
                 ...(datos.monto_desde !== undefined
                   ? { monto_desde: Number(datos.monto_desde) }
                   : {}),
+                ...limites(datos),
                 cargo: datos.cargo,
               }),
             alListo: recargar,
@@ -279,7 +338,9 @@
             textoGuardar: "Agregar nivel",
             alGuardar: (datos) =>
               api("POST", "/niveles-aprobacion", {
+                documento,
                 monto_desde: Number(datos.monto_desde),
+                ...limites(datos),
                 cargo: datos.cargo,
               }),
             alListo: recargar,
@@ -288,5 +349,5 @@
   }
 
   window.vistaCentrosCosto = () => vistaCentrosCosto();
-  window.vistaNivelesAprobacion = () => vistaNivelesAprobacion();
+  window.vistaNivelesAprobacion = (documento) => vistaNivelesAprobacion(documento);
 })();

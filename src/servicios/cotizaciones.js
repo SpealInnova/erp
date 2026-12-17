@@ -1,5 +1,9 @@
 const cotizacionesRepositorio = require("../repositorios/cotizacionesRepositorio");
 const cotizacionItemsRepositorio = require("../repositorios/cotizacionItemsRepositorio");
+const cotizacionRequisitosRepositorio = require("../repositorios/cotizacionRequisitosRepositorio");
+const nivelesAprobacion = require("./nivelesAprobacion");
+const { DOCUMENTOS } = require("../dominio/nivelesAprobacion");
+const { completarResumen, sinCosto: esSinCosto } = require("../dominio/margenCotizacion");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
@@ -48,7 +52,9 @@ async function obtenerConItems(pool, id) {
     throw new ErrorCotizacionNoEncontrada();
   }
   const items = await cotizacionItemsRepositorio.listarPorCotizacion(pool, id);
-  return { ...cotizacion, items };
+  // Fase 7d: los requisitos del cliente van con la cotización (y en la foto de cada versión).
+  const requisitos = await cotizacionRequisitosRepositorio.listarPorCotizacion(pool, id);
+  return { ...cotizacion, items, requisitos };
 }
 
 async function crearCotizacion(pool, datos, usuarioId) {
@@ -89,6 +95,7 @@ async function crearCotizacion(pool, datos, usuarioId) {
       })
   );
   await cotizacionItemsRepositorio.insertarMuchos(pool, id, datos.items);
+  await cotizacionRequisitosRepositorio.insertarMuchos(pool, id, datos.requisitos);
 
   const cotizacion = await obtenerConItems(pool, id);
 
@@ -110,18 +117,37 @@ function faltantesDe(fila, estado = fila.estado) {
     estado,
     fechaValidez: fila.fecha_validez,
     itemsEnCero: Number(fila.items_en_cero),
+    itemsSinCosto: Number(fila.items_sin_costo),
     cliente: fila.cliente,
   });
 }
 
-function conFaltantes(fila) {
-  const datos = { ...fila, faltantes: faltantesDe(fila) };
+// Fase 7d: margen y nivel de aprobación con las sumas de la fila (sin leer los ítems).
+const resumenDeFila = (fila) => completarResumen({ ...fila, total: fila.valor });
+
+function conFaltantes(fila, niveles, usuario) {
+  const datos = {
+    ...fila,
+    faltantes: faltantesDe(fila),
+    aprobacion: nivelesAprobacion.aprobacionCotizacion(
+      niveles,
+      { resumen: resumenDeFila(fila) },
+      usuario
+    ),
+  };
   delete datos.cliente; // solo servía para el cálculo
   return datos;
 }
 
-// Página de la lista con búsqueda y filtro; devuelve { filas, total }.
-async function listarCotizaciones(pool, query) {
+const nivelesYUsuario = (pool, usuarioId) =>
+  Promise.all([
+    nivelesAprobacion.listar(pool, DOCUMENTOS.COTIZACION),
+    usuarioId ? usuariosRepositorio.buscarPorId(pool, usuarioId) : null,
+  ]);
+
+// Página de la lista con búsqueda y filtro; devuelve { filas, total }. Cada fila trae lo que
+// le falta y su aprobación (nivel, motivos, margen y si este usuario la decide).
+async function listarCotizaciones(pool, query, usuarioId = null) {
   const { pagina, tamanoPagina, q, estado, faltantes, cliente_id } = query;
   const { filas, total } = await cotizacionesRepositorio.listar(pool, {
     ...aLimites({ pagina, tamanoPagina }),
@@ -130,20 +156,24 @@ async function listarCotizaciones(pool, query) {
     clienteId: cliente_id,
     conFaltantes: faltantes,
   });
-  return { filas: filas.map(conFaltantes), total };
+  const [niveles, usuario] = await nivelesYUsuario(pool, usuarioId);
+  return { filas: filas.map((f) => conFaltantes(f, niveles, usuario)), total };
 }
 
-// Para mostrarla: con lo que le falta y los proyectos que la usan. La auditoría
-// y las versiones usan obtenerConItems, sin estos datos calculados.
-async function obtenerConFaltantes(pool, id) {
+// Para mostrarla: con lo que le falta, los proyectos que la usan y su aprobación (Fase 7d:
+// nivel, motivos, margen y si este usuario la decide). La auditoría y las versiones usan
+// obtenerConItems, sin estos datos calculados.
+async function obtenerConFaltantes(pool, id, usuarioId = null) {
   const cotizacion = await obtenerConItems(pool, id);
   const fila = await cotizacionesRepositorio.obtenerFila(pool, id);
   const proyectos = await cotizacionesRepositorio.listarProyectosQueLaUsan(pool, id);
+  const [niveles, usuario] = await nivelesYUsuario(pool, usuarioId);
   return {
     ...cotizacion,
     cliente_nombre: fila.cliente_nombre,
     asesor_nombre: fila.asesor_nombre,
     faltantes: faltantesDe(fila),
+    aprobacion: nivelesAprobacion.aprobacionCotizacion(niveles, cotizacion, usuario),
     proyectos,
   };
 }
@@ -163,7 +193,7 @@ async function actualizarCotizacion(pool, id, datos, usuarioId, opciones = {}) {
     }
   }
 
-  const { items, ...cabecera } = datos;
+  const { items, requisitos, ...cabecera } = datos;
   if (Object.keys(cabecera).length > 0) {
     await cotizacionesRepositorio.actualizar(pool, id, cabecera);
   }
@@ -171,8 +201,25 @@ async function actualizarCotizacion(pool, id, datos, usuarioId, opciones = {}) {
     if (items.length === 0) {
       throw new ErrorItemsVacios();
     }
+    // Fase 7d: una cotización en aprobación no se queda sin costos (su margen decide quién la
+    // aprueba): una nueva versión con ítems sin costo da 409.
+    const sinCosto = items.filter(esSinCosto).length;
+    if (anterior.estado === ESTADOS.APROBACION && sinCosto > 0) {
+      throw new ErrorDatosIncompletos(
+        faltantesCotizacion({
+          estado: ESTADOS.APROBACION,
+          itemsSinCosto: sinCosto,
+          cliente: {},
+        }).filter((f) => f.campo === "costo_unitario"),
+        "dejar sin costo una cotización en aprobación"
+      );
+    }
     await cotizacionItemsRepositorio.eliminarPorCotizacion(pool, id);
     await cotizacionItemsRepositorio.insertarMuchos(pool, id, items);
+  }
+  if (requisitos) {
+    await cotizacionRequisitosRepositorio.eliminarPorCotizacion(pool, id);
+    await cotizacionRequisitosRepositorio.insertarMuchos(pool, id, requisitos);
   }
 
   const actualizada = await obtenerConItems(pool, id);
@@ -192,10 +239,19 @@ async function actualizarCotizacion(pool, id, datos, usuarioId, opciones = {}) {
 async function cambiarEstadoCotizacion(pool, id, estadoDestino, usuarioId) {
   const anterior = await obtenerConItems(pool, id);
   transicionar(anterior.estado, estadoDestino);
-  // Sacar una cotización de "en aprobación" (enviarla o devolverla a borrador)
-  // es decidir sobre ella.
+  // Sacar una cotización de "en aprobación" (enviarla o devolverla a borrador) es decidir
+  // sobre ella: lo hace el cargo de su nivel de aprobación (Fase 7d, niveles por monto,
+  // descuento y margen; antes, el permiso fijo aprobar_cotizacion).
   if (anterior.estado === ESTADOS.APROBACION) {
-    await exigirPermiso(pool, usuarioId, "aprobar_cotizacion");
+    await nivelesAprobacion.exigirAprobadorDeCotizacion(pool, anterior, usuarioId);
+  }
+  // Fase 7d: pasa a aprobación solo con el costo de todos sus ítems (sin él no hay margen).
+  if (estadoDestino === ESTADOS.APROBACION) {
+    const fila = await cotizacionesRepositorio.obtenerFila(pool, id);
+    const sinCosto = faltantesDe(fila, estadoDestino).filter((f) => f.campo === "costo_unitario");
+    if (sinCosto.length > 0) {
+      throw new ErrorDatosIncompletos(sinCosto, "pasar la cotización a aprobación");
+    }
   }
   if (estadoDestino === ESTADOS.ENVIADA) {
     const fila = await cotizacionesRepositorio.obtenerFila(pool, id);

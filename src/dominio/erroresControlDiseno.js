@@ -26,4 +26,19 @@ class ErrorModuloIncompleto extends Error {
   }
 }
 
-module.exports = { ErrorSeccionConRegistros, ErrorSalidaInvalida, ErrorModuloIncompleto };
+// "Cargar los de la cotización" (Fase 7d) sin requisitos técnicos nuevos en las cotizaciones
+// aceptadas del proyecto: 409.
+class ErrorSinRequisitosCotizacion extends Error {
+  constructor() {
+    super(
+      "No hay requisitos técnicos nuevos en las cotizaciones aceptadas del proyecto: ya están todos o no se registraron."
+    );
+  }
+}
+
+module.exports = {
+  ErrorSeccionConRegistros,
+  ErrorSalidaInvalida,
+  ErrorModuloIncompleto,
+  ErrorSinRequisitosCotizacion,
+};

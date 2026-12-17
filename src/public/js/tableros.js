@@ -745,6 +745,57 @@
     ]);
   }
 
+  // Fase 7d (fila 7.2): venta, presupuesto de costos, comprometido, costo real y rentabilidad
+  // real de cada proyecto (src/dominio/margenCotizacion.js).
+  function tablaRentabilidad(el, filas) {
+    const pctTexto = (v) => (v === null || v === undefined ? "—" : `${num(v, 1)} %`);
+    const signo = (v) => (v < 0 ? `−${copTexto(-v)}` : copTexto(v));
+    tabla(
+      el,
+      [
+        {
+          k: "codigo_pry",
+          t: "Proyecto",
+          html: (f) =>
+            `<a class="code" href="#/proyectos/${f.id}">${esc(f.codigo_pry)}</a><div class="sub-celda">${esc(
+              f.nombre_proyecto
+            )} · ${esc(textoEstadoProyecto(f.estado))}</div>`,
+        },
+        { k: "venta", t: "Venta", num: true, html: (f) => esc(copTexto(f.venta)) },
+        {
+          k: "presupuesto_costos",
+          t: "Ppto. de costos",
+          num: true,
+          orden: (f) => (f.presupuesto_costos === null ? -1 : f.presupuesto_costos),
+          html: (f) =>
+            f.presupuesto_costos === null
+              ? pillHTML("warn", `Faltan costos (${f.items_sin_costo})`)
+              : `${esc(copTexto(f.presupuesto_costos))}<div class="sub-celda">margen ${esc(
+                  pctTexto(f.margen_estimado)
+                )}</div>`,
+        },
+        {
+          k: "comprometido",
+          t: "Comprometido",
+          num: true,
+          html: (f) => esc(copTexto(f.comprometido)),
+        },
+        { k: "costo_real", t: "Costo real", num: true, html: (f) => esc(copTexto(f.costo_real)) },
+        {
+          k: "rentabilidad_real",
+          t: "Rentabilidad real",
+          num: true,
+          html: (f) =>
+            `${esc(signo(f.rentabilidad_real))}<div class="sub-celda">${esc(
+              pctTexto(f.margen_real)
+            )}</div>`,
+        },
+      ],
+      filas,
+      { vacio: "No hay proyectos con cotizaciones aceptadas." }
+    );
+  }
+
   function pintarTableroGerencial(raiz, t) {
     const hoy = aFecha(t.hoy);
     const sinResponsable = t.actividades_sin_responsable;
@@ -785,6 +836,12 @@
             sinResponsable ? `${num(sinResponsable)} sin responsable` : "proyectos en curso"
           }</span></div>
           <div class="barchart" id="tb-carga"></div>
+        </section>
+      </div>
+      <div class="g12">
+        <section class="card" aria-labelledby="tb-rent-t" data-destino="rentabilidad">
+          <div class="card-title"><h3 id="tb-rent-t">Rentabilidad por proyecto</h3><span class="hint">en curso y cerrados con cotización aceptada · antes de IVA · clic en un encabezado para ordenar</span></div>
+          <div class="tbl-wrap"><table class="tbl compacta" id="tb-rentabilidad"></table></div>
         </section>
       </div>`;
 
@@ -844,6 +901,8 @@
     });
 
     graficaCotizadoAceptado(raiz.querySelector("#tb-cot"), t.cotizaciones_por_mes);
+
+    tablaRentabilidad(raiz.querySelector("#tb-rentabilidad"), t.rentabilidad || []);
 
     barrasHorizontales(
       raiz.querySelector("#tb-carga"),

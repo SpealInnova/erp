@@ -7,12 +7,15 @@ async function insertarMuchos(pool, cotizacionId, items) {
     item.descripcion,
     item.cantidad,
     item.valor_unitario,
+    // Fase 7d: costo unitario estimado sin IVA (NULL = sin costo).
+    item.costo_unitario ?? null,
     item.descuento_porcentaje ?? 0,
     item.iva_porcentaje ?? 19,
   ]);
   await pool.query(
     `INSERT INTO cotizacion_items
-      (cotizacion_id, descripcion, cantidad, valor_unitario, descuento_porcentaje, iva_porcentaje)
+      (cotizacion_id, descripcion, cantidad, valor_unitario, costo_unitario,
+       descuento_porcentaje, iva_porcentaje)
      VALUES ?`,
     [valores]
   );

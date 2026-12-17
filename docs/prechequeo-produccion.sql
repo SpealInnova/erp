@@ -432,3 +432,23 @@ FROM usuarios
 WHERE deleted_at IS NULL AND activo = 1
   AND cargo IN ('Jefe Sistema Integrado De Gestion', 'Director Administrativo y Financiero')
 ORDER BY cargo, nombre;
+
+-- 33) Costo de las cotizaciones (Fase 7d): la migración 133 agrega el costo
+--     unitario de cada ítem, vacío en todas las cotizaciones de antes. Las
+--     abiertas no pasarán a aprobación ni se enviarán hasta tener el costo de
+--     todos sus ítems: las que estén en aprobación se devuelven a borrador o se
+--     corrigen con una nueva versión. Aquí, cuántas hay abiertas por estado.
+SELECT estado, COUNT(*) AS cotizaciones_abiertas
+FROM cotizaciones
+WHERE deleted_at IS NULL AND estado IN ('borrador', 'revision', 'aprobacion')
+GROUP BY estado
+ORDER BY estado;
+
+-- 34) Aprobación de cotizaciones por nivel (Fase 7d): el nivel inicial (desde
+--     $0) es del Gerente Comercial, el mismo cargo del permiso anterior
+--     aprobar_cotizacion. Usuarios activos con ese cargo.
+SELECT id, nombre, cargo
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo = 'Gerente Comercial'
+ORDER BY nombre;

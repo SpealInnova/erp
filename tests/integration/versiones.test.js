@@ -242,7 +242,7 @@ describirSiHayBD("Bloqueo de eliminación y versiones de documentos (integració
         cliente_id: ids.cliente,
         asesor_comercial_id: ids.usuario,
         fecha_validez: "2099-12-31",
-        items: [{ descripcion: "Planta", cantidad: 1, valor_unitario: 5000 }],
+        items: [{ descripcion: "Planta", cantidad: 1, valor_unitario: 5000, costo_unitario: 3000 }],
       });
       expect(creada.status).toBe(201);
       const id = creada.body.cotizacion.id;

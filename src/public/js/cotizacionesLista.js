@@ -178,9 +178,10 @@
   function ayudaCotizacion(cotizacion, editable) {
     if (editable) return "";
     if (SIN_ENVIAR.includes(cotizacion.estado)) {
+      // Fase 7d: la decide el cargo de su nivel de aprobación.
       const quien =
-        cotizacion.estado === "aprobacion" && !puede("aprobar_cotizacion")
-          ? " (lo hace el Gerente Comercial)"
+        cotizacion.estado === "aprobacion" && !cotizacion.aprobacion?.puede_aprobar
+          ? ` (lo hace ${cotizacion.aprobacion?.nivel?.cargo || "el Gerente General"})`
           : "";
       return `Para corregir la validez o los ítems, devuélvela a Borrador${quien} o crea una nueva versión.`;
     }
@@ -204,8 +205,12 @@
       () => (window.location.hash = `#/cotizaciones/${cotizacion.id}/nueva-version`),
       true
     );
-    const controlDe = (f) =>
-      f.campo === "items" ? form.querySelector(".item-en-cero input") : form.elements[f.campo];
+    const controlDe = (f) => {
+      if (f.campo === "items") return form.querySelector(".item-en-cero input");
+      // Fase 7d: el primer ítem sin costo
+      if (f.campo === "costo_unitario") return form.querySelector(".item-sin-costo input");
+      return form.elements[f.campo];
+    };
     const proyectosLigados = (cotizacion.proyectos || []).map((p) => p.codigo_pry);
     if (editable) {
       resaltarFaltantes(

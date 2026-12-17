@@ -63,6 +63,14 @@ const ITEMS_EN_CERO = {
   afecta: ["Asesor comercial", "Gerente Comercial", "Proyectos"],
 };
 
+// Fase 7d (filas 2.5 y 2.6): el costo estimado de cada ítem (dominio/margenCotizacion.js).
+const ITEMS_SIN_COSTO = {
+  campo: "costo_unitario",
+  efecto:
+    "Sin el costo no se calcula el margen ni se sabe qué nivel aprueba la cotización: no pasa a aprobación. Tampoco entra al presupuesto de costos del proyecto.",
+  afecta: ["Asesor comercial", "Gerente Comercial", "Proyectos"],
+};
+
 const CAMPOS_CLIENTE = DATOS_CLIENTE.map((d) => d.campo);
 
 // En qué estados de la cotización se exige cada cosa. Aceptada: la validez ya
@@ -70,6 +78,9 @@ const CAMPOS_CLIENTE = DATOS_CLIENTE.map((d) => d.campo);
 const ABIERTOS = [ESTADOS.BORRADOR, ESTADOS.REVISION, ESTADOS.APROBACION, ESTADOS.ENVIADA];
 const ESTADOS_CON_VALIDEZ = ABIERTOS;
 const ESTADOS_CON_DATOS = [...ABIERTOS, ESTADOS.ACEPTADA];
+// El costo se pide hasta la aprobación; pasar a "aprobacion" sin él da 409. Las enviadas y
+// aceptadas de antes de la 7d no lo piden: el auditor las muestra en D22.a.
+const ESTADOS_CON_COSTO = [ESTADOS.BORRADOR, ESTADOS.REVISION, ESTADOS.APROBACION];
 
 function vacio(valor) {
   return valor === null || valor === undefined || String(valor).trim() === "";
@@ -80,11 +91,19 @@ function faltantesCliente(cliente) {
 }
 
 // itemsEnCero: cuántos ítems tienen valor unitario 0 (uno con 100 % de
-// descuento no cuenta: es la forma de dar algo sin cobro).
-function faltantesCotizacion({ estado, fechaValidez, itemsEnCero, cliente }) {
+// descuento no cuenta: es la forma de dar algo sin cobro). itemsSinCosto: cuántos no
+// tienen costo estimado (Fase 7d).
+function faltantesCotizacion({ estado, fechaValidez, itemsEnCero, itemsSinCosto = 0, cliente }) {
   const faltantes = [];
   if (ESTADOS_CON_VALIDEZ.includes(estado) && vacio(fechaValidez)) {
     faltantes.push({ ...VALIDEZ, de: "cotizacion" });
+  }
+  if (ESTADOS_CON_COSTO.includes(estado) && itemsSinCosto > 0) {
+    faltantes.push({
+      ...ITEMS_SIN_COSTO,
+      etiqueta: itemsSinCosto === 1 ? "1 ítem sin costo" : `${itemsSinCosto} ítems sin costo`,
+      de: "cotizacion",
+    });
   }
   if (ESTADOS_CON_DATOS.includes(estado)) {
     if (itemsEnCero > 0) {
@@ -115,6 +134,7 @@ module.exports = {
   CAMPOS_CLIENTE,
   ESTADOS_CON_VALIDEZ,
   ESTADOS_CON_DATOS,
+  ESTADOS_CON_COSTO,
   faltantesCliente,
   faltantesCotizacion,
   resumirFaltantes,

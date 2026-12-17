@@ -73,12 +73,32 @@ async function recorrer(api, s, evidencia) {
     }
     return cot;
   }
+  // Fase 7d: cada ítem con su costo estimado (margen) y los requisitos del cliente.
   const principal = await cotizacionAceptada(
     [
-      { descripcion: PRODUCTO, cantidad: 1, valor_unitario: 150000000 },
-      { descripcion: "Instalación y puesta en marcha", cantidad: 1, valor_unitario: 12000000 },
+      {
+        descripcion: PRODUCTO,
+        cantidad: 1,
+        valor_unitario: 150000000,
+        costo_unitario: 105000000,
+      },
+      {
+        descripcion: "Instalación y puesta en marcha",
+        cantidad: 1,
+        valor_unitario: 12000000,
+        costo_unitario: 7000000,
+      },
     ],
-    "Cotización principal"
+    "Cotización principal",
+    {
+      requisitos: [
+        { tipo: "tecnico", descripcion: "Caudal de oxígeno" },
+        { tipo: "tecnico", descripcion: "Pureza de oxígeno" },
+        { tipo: "tecnico", descripcion: "Presión de salida" },
+        { tipo: "comercial", descripcion: "Anticipo del 50 % y saldo contra entrega" },
+        { tipo: "contractual", descripcion: "Garantía de 24 meses" },
+      ],
+    }
   );
 
   // 2. Proyecto ligado a la principal; el presupuesto sale de la cotización (Fase 4)
@@ -98,7 +118,14 @@ async function recorrer(api, s, evidencia) {
   codigos.proyecto = proyecto.codigo_pry;
   // La cotización adicional se crea desde el proyecto y, aceptada, suma al presupuesto.
   const adicional = await cotizacionAceptada(
-    [{ descripcion: "Kit de repuestos para 2 años", cantidad: 1, valor_unitario: 8000000 }],
+    [
+      {
+        descripcion: "Kit de repuestos para 2 años",
+        cantidad: 1,
+        valor_unitario: 8000000,
+        costo_unitario: 5000000,
+      },
+    ],
     "Cotización adicional",
     { proyecto_id: proyecto.id }
   );
@@ -133,14 +160,17 @@ async function recorrer(api, s, evidencia) {
     ["Pureza de oxígeno", "93 % ± 3"],
     ["Presión de salida", "4 bar"],
   ];
+  // Fase 7d (Calidad 3.1): los técnicos que el cliente pidió en la cotización se cargan con
+  // "Cargar los de la cotización" y se completan con su valor y criterio.
+  await api.post(`${exp}/requisitos-cotizacion`, {}, "Expediente: requisitos del cliente");
+  const { requisitos: cargados } = (await api.get(`${exp}/requisitos-entrada`)).datos;
   const requisitoIds = [];
   for (const [requisito, valor] of requisitos) {
-    const { principal: registrado } = await api.post(
-      `${exp}/requisitos-entrada`,
+    const registrado = cargados.find((r) => r.requisito === requisito);
+    await api.put(
+      `${exp}/requisitos-entrada/${registrado.id}`,
       {
-        requisito,
         valor,
-        fuente: "Cotización principal",
         criterio_aceptacion: `≥ ${valor}`,
         evidencia: "Ficha técnica",
         cumple: "si",
@@ -735,6 +765,59 @@ async function recorrer(api, s, evidencia) {
     centro_salida: kardexFiltro.find((m) => m.tipo === "salida")?.centro_costo_codigo || null,
     nivel: ocMtoDespues.aprobacion?.nivel?.cargo || null,
   };
+
+  // 4d. Fase 7d (Calidad 2.5, 2.6, 3.1 y 7.2): sin el costo de cada ítem no hay margen ni
+  // aprobación; los requisitos del cliente quedan en la ficha y en el expediente; la ficha
+  // muestra la rentabilidad.
+  const sinCosto = (
+    await api.post(
+      "/cotizaciones",
+      {
+        cliente_id: cliente.id,
+        asesor_comercial_id: yo,
+        fecha_validez: hoy(),
+        items: [{ descripcion: "Visita de diagnóstico", cantidad: 1, valor_unitario: 900000 }],
+      },
+      "Cotización sin costo"
+    )
+  ).principal;
+  await api.patch(
+    `/cotizaciones/${sinCosto.id}/estado`,
+    { estado: "revision" },
+    "Cotización sin costo"
+  );
+  await intento(
+    "Pasar a aprobación una cotización sin el costo de sus ítems",
+    "Calidad 2.6",
+    `/cotizaciones/${sinCosto.id}/estado`,
+    { estado: "aprobacion" },
+    409,
+    "PATCH"
+  );
+  await intento(
+    "Nivel de cotización desde $0 con límite de descuento",
+    "Calidad 2.5",
+    "/niveles-aprobacion",
+    { documento: "cotizacion", monto_desde: 0, descuento_desde: 5, cargo: "Gerente General" },
+    400
+  );
+  await intento(
+    "Cargar los requisitos de la cotización en un expediente liberado",
+    "Calidad 3.1",
+    `${exp}/requisitos-cotizacion`,
+    {},
+    409
+  );
+  const fichaPrincipal = (await api.get(`/cotizaciones/${principal.id}`)).datos.cotizacion;
+  const fichaProyecto = (await api.get(`/proyectos/${proyecto.id}`)).datos.proyecto;
+  const deProyecto = (await api.get(`/proyectos/${proyecto.id}/cotizaciones`)).datos;
+  codigos.calidad7d = {
+    margen_principal: fichaPrincipal.aprobacion?.resumen?.margen ?? null,
+    nivel_principal: fichaPrincipal.aprobacion?.nivel?.cargo || null,
+    requisitos_proyecto: deProyecto.requisitos.length,
+    requisitos_expediente: cargados.filter((r) => r.fuente === "cliente").length,
+    rentabilidad: fichaProyecto.rentabilidad,
+  };
   // Desde la 3a: un expediente por modelo, los equipos hasta la cantidad y la FAT de cada uno.
   await intento(
     "Otro expediente del mismo modelo (rediseñarlo)",
@@ -1220,8 +1303,28 @@ async function principal() {
       calidadOk ? "✓" : "✗"
     } la cuarentena aceptó 3 (una entrada al kardex) y rechazó 1, que quedó pendiente en la OC; la salida se cargó al centro ${q.centro_salida}`
   );
+  const d = c.calidad7d;
+  const coma = (v) => String(v).replace(".", ",");
+  const r7d = d.rentabilidad || {};
+  // venta 170.000.000 y costo estimado 117.000.000 (principal 112.000.000 + adicional 5.000.000)
+  const costosOk =
+    r7d.venta === 170000000 &&
+    r7d.presupuesto_costos === 117000000 &&
+    d.requisitos_proyecto === 5 &&
+    d.requisitos_expediente === 3;
   console.log(
-    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a, la 7b y la 7c (el ERP las rechaza):"
+    `Fase 7d: la principal tiene margen de ${coma(d.margen_principal)} % y la decide ${d.nivel_principal}; ${
+      d.requisitos_proyecto
+    } requisitos del cliente en la ficha y ${d.requisitos_expediente} técnicos cargados al expediente. ${
+      costosOk ? "✓" : "✗"
+    } venta ${pesos(r7d.venta || 0)}, presupuesto de costos ${pesos(
+      r7d.presupuesto_costos || 0
+    )}, costo real ${pesos(r7d.costo_real || 0)}, rentabilidad real ${pesos(
+      r7d.rentabilidad_real || 0
+    )} (${coma(r7d.margen_real)} %)`
+  );
+  console.log(
+    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6 y la 7a a la 7d (el ERP las rechaza):"
   );
   c.prevenidas.forEach((p) =>
     console.log(
@@ -1243,7 +1346,8 @@ async function principal() {
     !cuadra ||
     !presupuestoOk ||
     !falla ||
-    !calidadOk
+    !calidadOk ||
+    !costosOk
   ) {
     process.exitCode = 1;
   }

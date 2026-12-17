@@ -6,10 +6,13 @@ const {
   DOCUMENTOS,
   PERMISO_CONFIGURAR,
   nivelPara,
+  nivelCotizacion,
+  motivosNivel,
   puedeAprobar,
   validarNivel,
   exigirQuitable,
 } = require("../dominio/nivelesAprobacion");
+const { resumenCotizacion } = require("../dominio/margenCotizacion");
 const { esSuperusuario } = require("../dominio/permisos");
 const { ErrorSinPermiso } = require("../dominio/erroresPermisos");
 const { ErrorNivelNoEncontrado } = require("../dominio/erroresCompras");
@@ -33,7 +36,7 @@ async function obtener(pool, id) {
 
 async function crear(pool, { documento = DOCUMENTOS.ORDEN_COMPRA, ...datos }, usuarioId) {
   await exigirPermiso(pool, usuarioId, PERMISO_CONFIGURAR);
-  const valido = validarNivel(await listar(pool, documento), datos);
+  const valido = validarNivel(await listar(pool, documento), datos, documento);
   const id = await nivelesRepositorio.crear(pool, { ...valido, documento, created_by: usuarioId });
   const nivel = await obtener(pool, id);
   await auditoria.registrar(pool, {
@@ -50,11 +53,19 @@ async function crear(pool, { documento = DOCUMENTOS.ORDEN_COMPRA, ...datos }, us
 async function actualizar(pool, id, datos, usuarioId) {
   await exigirPermiso(pool, usuarioId, PERMISO_CONFIGURAR);
   const anterior = await obtener(pool, id);
-  const valido = validarNivel(await listar(pool, anterior.documento), {
-    id,
-    monto_desde: datos.monto_desde ?? anterior.monto_desde,
-    cargo: datos.cargo ?? anterior.cargo,
-  });
+  // Un límite enviado como null se quita; uno que no se envía se conserva.
+  const limite = (campo) => (campo in datos ? datos[campo] : anterior[campo]);
+  const valido = validarNivel(
+    await listar(pool, anterior.documento),
+    {
+      id,
+      monto_desde: datos.monto_desde ?? anterior.monto_desde,
+      cargo: datos.cargo ?? anterior.cargo,
+      descuento_desde: limite("descuento_desde"),
+      margen_hasta: limite("margen_hasta"),
+    },
+    anterior.documento
+  );
   await nivelesRepositorio.actualizar(pool, id, { ...valido, updated_by: usuarioId });
   const nivel = await obtener(pool, id);
   await auditoria.registrar(pool, {
@@ -114,6 +125,48 @@ async function exigirAprobadorDeOrden(pool, orden, usuarioId) {
   return usuario;
 }
 
+const resumenDe = (cotizacion) => cotizacion.resumen || resumenCotizacion(cotizacion.items);
+
+// Fase 7d: quién aprueba una cotización (con sus ítems o su resumen) y si este usuario puede
+// hacerlo: { nivel, motivos, resumen, puede_aprobar }. Lo usan la cotización, su lista y los
+// tableros.
+function aprobacionCotizacion(niveles, cotizacion, usuario) {
+  const resumen = resumenDe(cotizacion);
+  const nivel = nivelCotizacion(niveles, resumen);
+  return {
+    nivel: nivel && {
+      id: nivel.id,
+      monto_desde: nivel.monto_desde,
+      descuento_desde: nivel.descuento_desde,
+      margen_hasta: nivel.margen_hasta,
+      cargo: nivel.cargo,
+    },
+    motivos: motivosNivel(nivel, resumen),
+    resumen,
+    puede_aprobar: puedeAprobar(usuario, nivel),
+  };
+}
+
+// Decidir una cotización en aprobación (enviarla o devolverla): el cargo de su nivel o un
+// superusuario. Devuelve el usuario.
+async function exigirAprobadorDeCotizacion(pool, cotizacion, usuarioId) {
+  const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
+  const niveles = await listar(pool, DOCUMENTOS.COTIZACION);
+  const {
+    nivel,
+    motivos,
+    puede_aprobar: puede,
+  } = aprobacionCotizacion(niveles, cotizacion, usuario);
+  if (!puede) {
+    const porque = motivos.length ? ` (${motivos.join("; ")})` : "";
+    const quien = nivel ? `${nivel.cargo}${porque}` : "el Gerente General";
+    throw new ErrorSinPermiso(
+      `La cotización ${cotizacion.numero_cotizacion} la decide ${quien} o el Gerente General.`
+    );
+  }
+  return usuario;
+}
+
 module.exports = {
   listar,
   obtener,
@@ -122,4 +175,6 @@ module.exports = {
   eliminar,
   aprobacionOrden,
   exigirAprobadorDeOrden,
+  aprobacionCotizacion,
+  exigirAprobadorDeCotizacion,
 };

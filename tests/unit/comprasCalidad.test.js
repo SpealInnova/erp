@@ -145,6 +145,8 @@ describe("niveles de aprobación de OC", () => {
     expect(validarNivel(niveles, { monto_desde: 5000000, cargo: "jefe de proyectos" })).toEqual({
       monto_desde: 5000000,
       cargo: "Jefe de Proyectos",
+      descuento_desde: null,
+      margen_hasta: null,
     });
     expect(() => validarNivel(niveles, { monto_desde: 1, cargo: "Cargo inventado" })).toThrow(
       /catálogo/

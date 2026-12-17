@@ -149,10 +149,14 @@ async function obtenerProyectoConResumen(pool, id) {
   // Costo antes de IVA (Fase 2b): comprometido, pagado, consumido de almacén,
   // compras directas y costo real (src/repositorios/costoProyecto.js).
   // presupuesto_automatico (Fase 4): con cotizaciones aceptadas no se edita a mano.
+  // rentabilidad (Fase 7d, fila 7.2): venta, presupuesto de costos y rentabilidad real (null
+  // sin cotizaciones aceptadas; src/dominio/margenCotizacion.js).
+  const costo = await obtenerCosto(pool, id);
   return {
     ...proyecto,
-    ...(await obtenerCosto(pool, id)),
+    ...costo,
     presupuesto_automatico: (await proyectoCotizaciones.presupuestoCalculado(pool, id)) !== null,
+    rentabilidad: await proyectoCotizaciones.rentabilidad(pool, id, costo.costo_real),
   };
 }
 

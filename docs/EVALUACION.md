@@ -12,7 +12,7 @@ vacía en cada corrida). Llevan conteos y códigos
 
 | Comando | Dónde corre | Qué hace |
 |---|---|---|
-| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D21 (solo lectura) |
+| `npm run auditar -- local` | base de `DB_*` | Mide D1 a D22 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
@@ -113,6 +113,7 @@ cuentan todos los registros y no suman al total de casos. Las marcadas **[I]** s
 | D19 Identificación y liberación del diseño | a. Expediente liberado sin código del diseño · b. Expediente liberado con un incumplimiento crítico: riesgo no aceptable, validación o módulo lógico no conforme, o pre-liberación "no aprobada" (desde la 7b solo los datos anteriores) |
 | D20 Fallas en campo | a. Falla llevada a diseño sin evaluación técnica (causa y análisis) (desde la 7b solo los datos anteriores) |
 | D21 Inspección al recibir y niveles de aprobación de OC | a. Recibido en cuarentena hace más de 15 días sin la decisión de Calidad · b. OC aprobada por un cargo distinto del de su nivel (ni admin ni Gerente General) |
+| D22 Costo, margen y aprobación de las cotizaciones | a. Cotización enviada o aceptada con ítems sin costo (sin margen) · b. Cotización decidida en aprobación por un cargo distinto del de su nivel (ni admin ni Gerente General) (desde la 7d solo los datos anteriores) |
 
 Cada indicador tiene un id estable (`D4.c`), que sirve para comparar mediciones entre fases.
 
@@ -722,6 +723,51 @@ aprobación de OC por monto).
   - revisión de sitio local: 71 de 71 pantallas (68 más Cuarentena, Centros de costo y Niveles
     de aprobación).
 
+## Fase 7d: comercial, costos y rentabilidad (2026-12-17)
+
+Cuarta etapa de los ajustes pedidos por Calidad (SIG-HSEQ, filas 2.5, 2.6, 3.1 y 7.2). Lo de la
+fila 2.1 (prospecto, cliente y facturable) y la 2.3 (monedas e impuestos por país) queda para la
+7d-2.
+
+- **Costo y margen (2.6):** `src/dominio/margenCotizacion.js`. Cada ítem de la cotización lleva
+  su costo unitario estimado sin IVA (`cotizacion_items.costo_unitario`; vacío = sin costo).
+  Venta neta = Σ cantidad × valor × (1 − descuento %), antes de IVA; margen = (venta − costo) /
+  venta. Pasar a aprobación exige el costo de todos los ítems (409, "N ítems sin costo" en "Falta
+  por completar", también en borrador y revisión); una nueva versión de una cotización en
+  aprobación no puede dejar ítems sin costo (409).
+- **Aprobación por nivel (2.5):** `src/dominio/nivelesAprobacion.js`. Los niveles de la 7c sirven
+  también para las cotizaciones (`documento = 'cotizacion'`), con dos límites opcionales por
+  encima de $0: "descuento mayor a" y "margen menor a". Un nivel aplica si el total con IVA llega
+  a su monto, si algún descuento pasa su límite o si el margen (cuando se conoce) queda por debajo
+  del suyo; decide el nivel de mayor monto que aplique, y admin y Gerente General deciden
+  cualquiera. Arranca uno: desde $0, Gerente Comercial (lo de antes). El permiso
+  `aprobar_cotizacion` se retiró. Pestaña Comercial › Niveles de aprobación.
+- **Requisitos del cliente (3.1):** `src/dominio/requisitosCotizacion.js`. La cotización registra
+  requisitos técnicos, comerciales y contractuales (`cotizacion_requisitos`; se guardan con cada
+  versión). La ficha del proyecto muestra los de sus cotizaciones (origen y ligadas, sin las
+  rechazadas). En el expediente, "Cargar los de la cotización" pasa los técnicos de las
+  cotizaciones aceptadas del proyecto a los requisitos de entrada (fuente "cliente"), sin repetir
+  los que ya están; solo con el expediente pendiente (409).
+- **Rentabilidad (7.2):** sin cambios en la base. La ficha del proyecto (Presupuesto) y el tablero
+  gerencial muestran la venta (cotizaciones aceptadas, antes de IVA), el presupuesto de costos (su
+  costo estimado), lo comprometido, el costo real y la rentabilidad real (venta − costo real) con
+  su margen. El tablero lista todos los proyectos con cotizaciones aceptadas, menos los cancelados.
+- **Migraciones 133 a 136:** aditivas y repetibles (1 tabla nueva, 3 columnas, el documento en
+  `niveles_aprobacion` y 1 de datos: el nivel inicial de cotizaciones).
+  `docs/prechequeo-produccion.sql`, secciones 33 y 34.
+- **Escenario:** la cotización principal y la adicional llevan su costo; la principal, 5
+  requisitos del cliente, y sus 3 técnicos pasan al expediente con "Cargar los de la cotización".
+  Prevenidas nuevas: cotización sin costo a aprobación (409), nivel de $0 con límite (400) y
+  cargar los requisitos en un expediente liberado (409). Los datos ficticios no crean
+  cotizaciones (el equipo las crea al probar).
+- **Medición (2026-12-17, `erp_eval`):**
+  - escenario: 4 provocadas, 29 prevenidas (26 en la 7c); 96 peticiones, 334 campos digitados y
+    159 elegidos (93, 323 y 156 en la 7c: los costos, los requisitos y la cotización sin costo);
+    venta $170.000.000, presupuesto de costos $117.000.000, margen de la principal 30,86 %;
+  - auditor: D22.a en 548 de 550 cotizaciones enviadas o aceptadas (las de antes de la 7d),
+    D22.b en 0 de 550 decididas en aprobación;
+  - revisión de sitio local: 72 de 72 pantallas (71 más Comercial › Niveles de aprobación).
+
 ## Pruebas
 
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
@@ -841,5 +887,14 @@ aprobación de OC por monto).
   cantidades 400, una sola vez 409, costo neto, pendiente en la OC, "por devolver", auditoría y
   avisos; en la pantalla, la casilla del ítem, el tipo y el centro de la requisición, quién
   aprueba la OC y el diálogo "Decidir"). D21 en `tests/integration/auditoriaDesconexiones.test.js`.
+- `tests/unit/comercialCostos.test.js`, `tests/integration/comercialCostos.test.js` y
+  `tests/e2e/comercial-costos.spec.js`: la Fase 7d (venta, costo, margen y descuento; el margen
+  cuenta solo si se conoce; nivel por monto, descuento o margen, con sus motivos; límites solo en
+  cotizaciones y por encima de $0, 400; sin costo no pasa a aprobación 409 ni una versión lo
+  quita; el cargo del nivel decide y otro 403; requisitos que se reemplazan al editar, tipo
+  inválido 400; rentabilidad en la ficha y el tablero; "Cargar los de la cotización" sin repetir,
+  una vez y solo pendiente, con auditoría; en la pantalla, la columna de costo, el margen, los
+  requisitos, quién la decide, la ficha del proyecto, el expediente, el tablero y los niveles de
+  Comercial). D22 en `tests/integration/auditoriaDesconexiones.test.js`.
 - `tests/unit/archivosDriveLocal.test.js`: el Drive local solo se activa con una base local y no
   escribe fuera de su carpeta.

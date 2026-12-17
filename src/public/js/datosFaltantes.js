@@ -123,7 +123,10 @@
     form.querySelectorAll(".campo-falta-nota").forEach((el) => el.remove());
     campos.forEach((nombre) => {
       const control = form.elements[nombre];
-      const campo = control?.closest(".campo");
+      // un dato de los ítems (p. ej. costo_unitario, Fase 7d) es una lista de controles: su
+      // tabla ya lo marca
+      if (!(control instanceof Element)) return;
+      const campo = control.closest(".campo");
       if (!campo) return;
       campo.classList.add("campo-falta");
       const nota = crear("span", "campo-falta-nota", "Falta este dato");

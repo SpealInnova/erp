@@ -4,6 +4,7 @@ const { ESTADOS: ESTADOS_COTIZACION } = require("../dominio/estadoCotizacion");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
 const { nivelPara } = require("../dominio/nivelesAprobacion");
 const nivelesAprobacion = require("./nivelesAprobacion");
+const { completarResumen, rentabilidadDeResumen } = require("../dominio/margenCotizacion");
 
 // Fase 7c: el cargo que aprueba cada OC según el nivel de su total (con IVA); el front
 // muestra "Aprobar" solo a ese cargo (o a un superusuario) y el servidor lo valida.
@@ -68,6 +69,18 @@ function armarCartera(filas, comprometidoPorProyecto, hoyTexto) {
       vencido: Boolean(p.fecha_fin && p.fecha_fin < hoyTexto),
     };
   });
+}
+
+// Fase 7d (fila 7.2): rentabilidad de cada proyecto con cotizaciones aceptadas, antes de IVA.
+function armarRentabilidad(filas) {
+  return filas.map((f) => ({
+    id: f.id,
+    codigo_pry: f.codigo_pry,
+    nombre_proyecto: f.nombre_proyecto,
+    estado: f.estado,
+    comprometido: f.comprometido,
+    ...rentabilidadDeResumen(completarResumen(f), f.costo_real),
+  }));
 }
 
 function armarCotizacionesPorMes(cotizaciones, meses) {
@@ -136,6 +149,7 @@ async function obtenerTableroGerencial(pool, { hoy = hoyEnColombia() } = {}) {
     expedientesSinLiberar,
     carga,
     niveles,
+    rentabilidad,
   ] = await Promise.all([
     tablerosRepositorio.contarProyectosPorEstado(pool),
     tablerosRepositorio.listarCarteraProyectos(pool, FASES_ACTIVAS),
@@ -146,6 +160,13 @@ async function obtenerTableroGerencial(pool, { hoy = hoyEnColombia() } = {}) {
     tablerosRepositorio.contarExpedientesSinLiberar(pool),
     tablerosRepositorio.contarActividadesAbiertasPorResponsable(pool, ESTADOS_TERMINADOS),
     nivelesAprobacion.listar(pool),
+    // todos menos los cancelados: un prospecto con cotización aceptada ya tiene venta, y en los
+    // cerrados se ve la rentabilidad final
+    tablerosRepositorio.listarRentabilidadProyectos(pool, [
+      ESTADOS_PROYECTO.PROSPECTO,
+      ...FASES_ACTIVAS,
+      ESTADOS_PROYECTO.CERRADO,
+    ]),
   ]);
 
   const cartera = armarCartera(carteraFilas, comprometido, hoyTexto);
@@ -182,6 +203,7 @@ async function obtenerTableroGerencial(pool, { hoy = hoyEnColombia() } = {}) {
       "abiertas"
     ),
     aprobaciones: armarAprobaciones(ordenes, cambios, cotizaciones, hoyTexto, niveles),
+    rentabilidad: armarRentabilidad(rentabilidad),
   };
 }
 

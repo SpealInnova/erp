@@ -145,6 +145,9 @@ function enrutarRuta(ruta, parametros) {
   if (/^#\/almacen\/cuarentena$/.test(ruta)) return window.vistaAlmacenCuarentena();
   if (/^#\/compras\/centros-costo$/.test(ruta)) return window.vistaCentrosCosto();
   if (/^#\/compras\/niveles-aprobacion$/.test(ruta)) return window.vistaNivelesAprobacion();
+  if (/^#\/comercial\/niveles-aprobacion$/.test(ruta)) {
+    return window.vistaNivelesAprobacion("cotizacion");
+  }
 
   if (/^#\/ordenes-compra\/nuevo$/.test(ruta)) return vistaOrdenCompraForm(null);
   const editarOC = ruta.match(/^#\/ordenes-compra\/(\d+)$/);

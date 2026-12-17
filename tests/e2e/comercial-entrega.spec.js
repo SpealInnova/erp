@@ -71,6 +71,7 @@ const linea = (descripcion, cantidad, valor, descuento = 0) => ({
   descripcion,
   cantidad,
   valor_unitario: valor,
+  costo_unitario: Math.round(valor * 0.6),
   descuento_porcentaje: descuento,
   iva_porcentaje: 19,
 });

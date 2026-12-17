@@ -23,6 +23,58 @@
 
   const pesos = (valor) => `$${formatearMoneda(Number(valor) || 0)}`;
   const activo = (proyecto) => !["cerrado", "cancelado"].includes(proyecto.estado);
+  const TIPOS_REQUISITO = {
+    tecnico: "Técnico",
+    comercial: "Comercial",
+    contractual: "Contractual",
+  };
+
+  // Fase 7d (fila 3.1): lo que el cliente pidió en las cotizaciones del proyecto (sin las
+  // rechazadas), por tipo y con la cotización de la que viene.
+  function bloqueRequisitosCliente(requisitos) {
+    const bloque = crear("div", "requisitos-cliente");
+    bloque.dataset.destino = "requisitos_cliente";
+    bloque.style.marginTop = "16px";
+    bloque.append(crear("h4", "", "Requisitos del cliente"));
+    if (!requisitos.length) {
+      bloque.append(
+        crear("p", "muted", "Las cotizaciones del proyecto no tienen requisitos del cliente.")
+      );
+      return bloque;
+    }
+    const t = crear("table", "tabla-kardex");
+    const cabecera = crear("tr");
+    ["Tipo", "Requisito", "Cotización"].forEach((texto) => {
+      const th = crear("th", "", texto);
+      th.scope = "col";
+      cabecera.append(th);
+    });
+    const thead = crear("thead");
+    thead.append(cabecera);
+    const cuerpo = crear("tbody");
+    requisitos.forEach((r) => {
+      const fila = crear("tr");
+      const enlace = crear("a", "", r.numero_cotizacion);
+      enlace.href = `#/cotizaciones/${r.cotizacion_id}`;
+      const tdCot = crear("td");
+      tdCot.append(
+        enlace,
+        " ",
+        pill(textoEstadoCotizacion(r.estado), tipoPillCotizacion(r.estado))
+      );
+      fila.append(
+        crear("td", "", TIPOS_REQUISITO[r.tipo] || r.tipo),
+        crear("td", "", r.descripcion),
+        tdCot
+      );
+      cuerpo.append(fila);
+    });
+    t.append(thead, cuerpo);
+    const envoltura = crear("div", "tabla-desplazable");
+    envoltura.append(t);
+    bloque.append(envoltura);
+    return bloque;
+  }
 
   // Petición con su mensaje de error; devuelve el cuerpo si salió bien (200).
   async function pedir(metodo, ruta, datos, mensaje, error) {
@@ -220,7 +272,7 @@
       if (cuerpo) await despuesDeCambiar(cuerpo, "Presupuesto actualizado con las cotizaciones.");
     }
 
-    function pintar({ cotizaciones, presupuesto, disponibles }) {
+    function pintar({ cotizaciones, presupuesto, disponibles, requisitos = [] }) {
       const cabecera = crear("div", "bom-cabecera");
       cabecera.append(crear("h3", "", "Cotizaciones"));
       cabecera.append(
@@ -267,6 +319,7 @@
           )
         );
       }
+      tarjeta.append(bloqueRequisitosCliente(requisitos));
     }
 
     const r = await api("GET", base);

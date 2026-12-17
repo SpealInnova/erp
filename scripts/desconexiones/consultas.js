@@ -1,5 +1,5 @@
 // Las 15 desconexiones entre los datos de los proyectos (evaluación del 2026-12-03), más las de la
-// Fase 6 (D16 y D17), la 7a (D18), la 7b (D19 y D20) y la 7c (D21), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
+// Fase 6 (D16 y D17), la 7a (D18), la 7b (D19 y D20), la 7c (D21) y la 7d (D22), cada una con las consultas que la miden. Solo lectura: cada consulta pasa
 // por leer() (ver lectura.js).
 //
 // Cada desconexión devuelve indicadores { texto, casos, total?, estructural? }:
@@ -18,7 +18,9 @@ const { costoRealDe } = require("../../src/repositorios/costoProyecto");
 const { ESTADOS_APROBADA } = require("../../src/dominio/valorOrdenCompra");
 const { RECIBIDO_LINEA_OC_SQL } = require("../../src/repositorios/recibidoOc");
 const { totalSql } = require("../../src/repositorios/valorOrdenCompra");
-const { nivelPara } = require("../../src/dominio/nivelesAprobacion");
+const { nivelPara, nivelCotizacion } = require("../../src/dominio/nivelesAprobacion");
+const { resumenCotizacion, sinCosto } = require("../../src/dominio/margenCotizacion");
+const { ESTADOS: ESTADOS_COTIZACION } = require("../../src/dominio/estadoCotizacion");
 const { DIAS_ALERTA: DIAS_CUARENTENA } = require("../../src/dominio/cuarentena");
 const { esSuperusuario, normalizarCargo } = require("../../src/dominio/permisos");
 const { ESTADOS: ESTADOS_OC } = require("../../src/dominio/estadoOrdenCompra");
@@ -1020,6 +1022,76 @@ const D21 = {
   },
 };
 DESCONEXIONES.push(D21);
+
+// D22 (Fase 7d): cotizaciones enviadas o aceptadas con ítems sin costo (se enviaron sin margen,
+// antes de la 7d) y cotizaciones que salieron de aprobación decididas por un cargo distinto del
+// de su nivel (src/dominio/nivelesAprobacion.js, con sus ítems de hoy; el admin y el Gerente
+// General deciden cualquiera). Antes de la 7d las aprobaba el Gerente Comercial, que es el nivel
+// inicial: esas cuadran.
+const D22 = {
+  clave: "D22",
+  titulo: "Costo, margen y aprobación de las cotizaciones",
+  async medir(leer) {
+    const items = await leer(
+      `SELECT q.id, q.numero_cotizacion AS codigo, q.estado, ci.cantidad, ci.valor_unitario,
+         ci.costo_unitario, ci.descuento_porcentaje, ci.iva_porcentaje
+       FROM cotizaciones q JOIN cotizacion_items ci ON ci.cotizacion_id = q.id
+       WHERE q.deleted_at IS NULL`
+    );
+    const cotizaciones = new Map();
+    items.forEach((f) => {
+      if (!cotizaciones.has(f.id)) {
+        cotizaciones.set(f.id, { codigo: f.codigo, estado: f.estado, items: [] });
+      }
+      cotizaciones.get(f.id).items.push(f);
+    });
+    const enviadas = [...cotizaciones.values()].filter((c) =>
+      [ESTADOS_COTIZACION.ENVIADA, ESTADOS_COTIZACION.ACEPTADA].includes(c.estado)
+    );
+    const numeroONulo = (v) => (v === null || v === undefined ? null : Number(v));
+    const niveles = (
+      await leer(
+        `SELECT monto_desde, descuento_desde, margen_hasta, cargo FROM niveles_aprobacion
+         WHERE deleted_at IS NULL AND documento = 'cotizacion'`
+      )
+    ).map((n) => ({
+      ...n,
+      monto_desde: Number(n.monto_desde),
+      descuento_desde: numeroONulo(n.descuento_desde),
+      margen_hasta: numeroONulo(n.margen_hasta),
+    }));
+    const decisiones = await leer(
+      `SELECT au.registro_id AS id, u.rol, u.cargo
+       FROM auditoria au JOIN usuarios u ON u.id = au.usuario_id
+       WHERE au.tabla = 'cotizaciones' AND au.accion = 'actualizar'
+         AND JSON_UNQUOTE(JSON_EXTRACT(au.datos_anteriores, '$.estado')) = ?
+         AND JSON_UNQUOTE(JSON_EXTRACT(au.datos_nuevos, '$.estado')) <> ?`,
+      [ESTADOS_COTIZACION.APROBACION, ESTADOS_COTIZACION.APROBACION]
+    );
+    const fueraDeNivel = new Set();
+    decisiones.forEach((d) => {
+      const cotizacion = cotizaciones.get(d.id);
+      if (!cotizacion || esSuperusuario(d)) return;
+      const nivel = nivelCotizacion(niveles, resumenCotizacion(cotizacion.items));
+      if (!nivel || normalizarCargo(nivel.cargo) !== normalizarCargo(d.cargo)) {
+        fueraDeNivel.add(cotizacion.codigo);
+      }
+    });
+    return [
+      {
+        texto: "Cotizaciones enviadas o aceptadas con ítems sin costo (sin margen)",
+        casos: codigos(enviadas.filter((c) => c.items.some(sinCosto))),
+        total: enviadas.length,
+      },
+      {
+        texto: "Cotizaciones decididas en aprobación por un cargo distinto del de su nivel",
+        casos: [...fueraDeNivel],
+        total: new Set(decisiones.map((d) => d.id)).size,
+      },
+    ];
+  },
+};
+DESCONEXIONES.push(D22);
 
 // Cuántos registros vivos hay de cada tipo (para comparar staging con producción).
 const TABLAS_CONTEO = [

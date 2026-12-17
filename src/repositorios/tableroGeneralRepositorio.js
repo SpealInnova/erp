@@ -1,5 +1,6 @@
 const { HOY_COLOMBIA_SQL: HOY } = require("../dominio/fechaColombia");
 const { totalSql } = require("./valorOrdenCompra");
+const { completarResumen } = require("../dominio/margenCotizacion");
 // Consultas del tablero general: lo de cada usuario, de todos sus proyectos.
 
 // Proyectos en los que participa: es su responsable, tiene actividades
@@ -105,8 +106,37 @@ async function listarOcPorAprobar(pool) {
   return filas.map((f) => ({ ...f, total: Number(f.total) }));
 }
 
+// Fase 7d: cotizaciones en aprobación con las sumas de su margen y su nivel
+// (margenCotizacion.completarResumen); el servicio cuenta las del nivel del usuario.
+async function listarCotizacionesEnAprobacion(pool) {
+  const neto = "ci.cantidad * ci.valor_unitario * (1 - ci.descuento_porcentaje / 100)";
+  const [filas] = await pool.query(
+    `SELECT q.id,
+            COALESCE(SUM(${neto}), 0) AS venta_neta,
+            COALESCE(SUM(${neto} * (1 + ci.iva_porcentaje / 100)), 0) AS total,
+            COALESCE(SUM(ci.cantidad * ci.costo_unitario), 0) AS costo_estimado,
+            COALESCE(MAX(ci.descuento_porcentaje), 0) AS descuento_max,
+            COALESCE(SUM(ci.id IS NOT NULL AND ci.costo_unitario IS NULL), 0) AS items_sin_costo
+       FROM cotizaciones q
+       LEFT JOIN cotizacion_items ci ON ci.cotizacion_id = q.id
+      WHERE q.deleted_at IS NULL AND q.estado = 'aprobacion'
+      GROUP BY q.id`
+  );
+  return filas.map((f) => ({
+    id: f.id,
+    resumen: completarResumen({
+      venta_neta: Number(f.venta_neta),
+      total: Number(f.total),
+      costo_estimado: Number(f.costo_estimado),
+      descuento_max: Number(f.descuento_max),
+      items_sin_costo: Number(f.items_sin_costo),
+    }),
+  }));
+}
+
 module.exports = {
   listarOcPorAprobar,
+  listarCotizacionesEnAprobacion,
   proyectosDeUsuario,
   cumplimientoDelMes,
   finalizadasDeLaSemana,

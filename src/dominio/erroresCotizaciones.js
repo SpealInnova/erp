@@ -32,8 +32,9 @@ class ErrorItemsVacios extends Error {
 
 // No se envía al cliente mientras falten datos obligatorios.
 class ErrorDatosIncompletos extends Error {
-  constructor(faltantes) {
-    super(`No se puede enviar la cotización. Falta: ${resumirFaltantes(faltantes)}.`);
+  // accion: lo que no se puede hacer (Fase 7d: también "pasar la cotización a aprobación").
+  constructor(faltantes, accion = "enviar la cotización") {
+    super(`No se puede ${accion}. Falta: ${resumirFaltantes(faltantes)}.`);
     this.faltantes = faltantes;
   }
 }

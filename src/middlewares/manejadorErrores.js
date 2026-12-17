@@ -88,6 +88,7 @@ const {
   ErrorSeccionConRegistros,
   ErrorSalidaInvalida,
   ErrorModuloIncompleto,
+  ErrorSinRequisitosCotizacion,
 } = require("../dominio/erroresControlDiseno");
 const { ErrorRequisitoNoEncontrado } = require("../dominio/erroresRequisitosEntrada");
 const { ErrorSalidaNoEncontrada } = require("../dominio/erroresSalidasDiseno");
@@ -366,7 +367,7 @@ function manejadorErrores(error, req, res, next) {
   if (error instanceof ErrorRiesgoAfectadoInvalido || error instanceof ErrorSalidaInvalida) {
     return res.status(400).json({ error: error.message });
   }
-  if (error instanceof ErrorSeccionConRegistros) {
+  if (error instanceof ErrorSeccionConRegistros || error instanceof ErrorSinRequisitosCotizacion) {
     return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorModuloIncompleto) {
