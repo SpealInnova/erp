@@ -55,7 +55,10 @@ function enColombia(fecha) {
 // sin pasar por la zona horaria ni por números de JavaScript.
 const TIPOS_COMO_TEXTO = new Set(["DATE", "DATETIME", "TIMESTAMP", "TIME", "NEWDECIMAL", "JSON"]);
 function comoTexto(campo, siguiente) {
-  return TIPOS_COMO_TEXTO.has(campo.type) ? campo.string() : siguiente();
+  // En MariaDB el JSON es un texto largo con formato "json": sin esto, el driver lo interpreta y al
+  // volcarlo cambian sus espacios, y con ellos el sello de la auditoría (Fase 7e).
+  const esTexto = TIPOS_COMO_TEXTO.has(campo.type) || campo.extendedFormat === "json";
+  return esTexto ? campo.string() : siguiente();
 }
 
 function valorSql(valor) {

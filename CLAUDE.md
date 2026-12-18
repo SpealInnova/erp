@@ -332,6 +332,28 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     gerencial, `rentabilidad` por proyecto (todos menos los cancelados, con `comprometido`).
   - Lo anterior no se toca: el auditor muestra D22 (enviadas o aceptadas con ítems sin costo y
     cotizaciones decididas en aprobación por un cargo distinto del de su nivel).
+- Integridad de la auditoría (Fase 7e, 2026-12-18, retroalimentación de Calidad):
+  `src/dominio/cadenaAuditoria.js` es la única fuente (sello, cadena y problemas).
+  - La auditoría solo la escribe `auditoria.registrar`. Nunca se edita ni se borra, tampoco desde
+    una migración o phpMyAdmin: un error se corrige con otro cambio en el ERP.
+  - Cada registro nace con la huella de su contenido en `auditoria.hash` (`HUELLA_SQL`, en
+    `src/repositorios/cadenaAuditoriaRepositorio.js`; la migración 138 usa la misma) y sin
+    `hash_anterior`. `programarSellado` (`src/servicios/integridadAuditoria.js`, cada minuto) lo
+    encadena: `hash` = SHA-256 de (hash anterior, id, fecha y huella). No se sella al escribir
+    porque las transacciones se bloquearían entre sí; por eso el orden de la cadena puede no ser el
+    de los ids. `uq_auditoria_hash_anterior` impide dos cadenas.
+  - La cadena empieza en el registro "Inicio de la cadena de integridad" (migración 138: tabla
+    `auditoria`, registro 0); los anteriores se sellan después de él.
+  - `GET /auditoria/integridad` (permiso `ver_auditoria`, solo lectura) y `npm run
+    verificar-auditoria -- local|staging|produccion [--sello <hash>]` dicen si está íntegra y qué
+    no cuadra: `alterado`, `eslabon` (falta el anterior), `ajeno` (no lo escribió el ERP) o
+    `sin_inicio`. No detecta que se borren los últimos registros ni que se rehaga la cadena
+    completa: para eso, `--sello` con el sello anotado en la prueba de recuperación.
+  - Una tabla nueva que se audite necesita su nombre en `MODULOS` (`auditoriaConsulta.js`); la
+    prueba unitaria lo exige. Las pruebas borran sus filas de auditoría: en `erp_test` la cadena
+    siempre está rota y la prueba de integración usa su propia base.
+  - Si se vuelve a desplegar una versión anterior a la 7e, lo que escriba queda sin huella y
+    saldrá como `ajeno`.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -500,7 +522,8 @@ una copia de producción; nunca directo a `main`.
   { base, recargar, mensaje })`, p. ej. "Confirmar recibido". La tabla lleva `tabla-subrecurso`
   (6c): cada columna toma el ancho de su contenido y, si no caben, la tarjeta se desplaza.
 - Permisos que solo tienen el rol admin y el Gerente General: `gestionar_copias` y
-  `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`).
+  `ver_auditoria` (pantalla `#/auditoria`, `GET /auditoria`). Arriba de los filtros, la pantalla
+  dice si la auditoría está íntegra (`[data-destino="integridad"]`, Fase 7e).
 - Almacén (`almacen.js`, carga con los módulos en IIFE): `#/almacen` (Inventario, filas
   expandibles), `#/almacen/items/<id>`, `#/almacen/movimientos` (`?proyecto=ID` o `?item=ID`),
   `#/almacen/prestamos` y `#/almacen/carga-inicial` (subir, revisar y cargar el Excel).

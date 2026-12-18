@@ -94,6 +94,54 @@ test.describe("Usuarios y auditoría", () => {
     expect(texto).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 
+  // La limpieza de las pruebas borra auditoría, así que el estado real de esta base no es fijo: se
+  // comprueba que el servidor responde y se simula cada estado para ver cómo se muestra.
+  test("dice si la auditoría sigue íntegra o si la cambiaron por fuera", async ({ page }) => {
+    const errores = [];
+    page.on("pageerror", (error) => errores.push(String(error)));
+    await iniciarSesionComo(page, USUARIO_PRINCIPAL, PASSWORD);
+    const aviso = page.locator('[data-destino="integridad"]');
+    const respuesta = page.waitForResponse((r) => r.url().endsWith("/auditoria/integridad"));
+    await page.goto("/inicio#/auditoria");
+    expect((await respuesta).status()).toBe(200);
+    await expect(aviso).toContainText(/Íntegra|La auditoría se cambió por fuera del ERP/);
+
+    const simular = async (integridad) => {
+      await page.unroute("**/auditoria/integridad");
+      await page.route("**/auditoria/integridad", (ruta) =>
+        ruta.fulfill({ json: { integridad: { desde: null, problemas: [], ...integridad } } })
+      );
+      await page.reload();
+    };
+    await simular({ estado: "integra", sellados: 1234, pendientes: 2, total_problemas: 0 });
+    await expect(aviso).toContainText("Íntegra");
+    await expect(aviso).toContainText("1.234 registros sellados");
+    await expect(aviso).toContainText("Por sellar: 2.");
+    await expect(aviso.getByRole("alert")).toHaveCount(0);
+    await page.screenshot({ path: "test-results/auditoria-integra.png" });
+
+    await simular({
+      estado: "rota",
+      sellados: 1234,
+      pendientes: 0,
+      total_problemas: 3,
+      problemas: [
+        { tipo: "alterado", registro: 15, mensaje: "El registro 15 cambió después de sellarse." },
+        { tipo: "ajeno", registro: 20, mensaje: "El registro 20 no lo escribió el ERP." },
+      ],
+    });
+    await expect(aviso.getByRole("alert")).toContainText("cambió por fuera del ERP: 3 problemas");
+    await expect(aviso.getByRole("listitem")).toHaveText([
+      "El registro 15 cambió después de sellarse.",
+      "El registro 20 no lo escribió el ERP.",
+      "Y 1 más.",
+    ]);
+    // los registros se siguen viendo
+    await expect(page.locator(".tabla-auditoria tbody tr").first()).toBeVisible();
+    await page.screenshot({ path: "test-results/auditoria-rota.png" });
+    expect(errores).toEqual([]);
+  });
+
   test("otros cargos no ven la auditoría", async ({ page }) => {
     await iniciarSesionComo(page, USUARIO_COLEGA, PASSWORD);
     await page.goto("/inicio#/usuarios");

@@ -1699,6 +1699,26 @@ a.tarea-titulo:hover,
 }
 
 /* ---------- Auditoría (#/auditoria) ---------- */
+.aud-integridad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
+.aud-rota {
+  display: block;
+}
+
+.aud-problemas {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-weight: 400;
+}
+
 .aud-filtros {
   align-items: flex-end;
 }

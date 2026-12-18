@@ -26,11 +26,36 @@ const MODULOS = {
   proveedores: { etiqueta: "Proveedor", enlace: (id) => `#/proveedores/${id}` },
   requisiciones: { etiqueta: "Requisición", enlace: (id) => `#/requisiciones/${id}` },
   ordenes_compra: { etiqueta: "Orden de compra", enlace: (id) => `#/ordenes-compra/${id}` },
+  recepciones_oc: {
+    etiqueta: "Recepción de OC",
+    enlace: (id, d) => (d.orden_compra_id ? `#/ordenes-compra/${d.orden_compra_id}` : null),
+  },
+  recepciones_oc_cuarentena: {
+    etiqueta: "Cuarentena",
+    enlace: () => "#/almacen/cuarentena",
+  },
+  inventario_items: { etiqueta: "Ítem de almacén", enlace: (id) => `#/almacen/items/${id}` },
+  inventario_movimientos: {
+    etiqueta: "Movimiento de almacén",
+    enlace: (id, d) => (d.item_id ? `#/almacen/items/${d.item_id}` : null),
+  },
+  centros_costo: { etiqueta: "Centro de costo", enlace: () => "#/compras/centros-costo" },
+  niveles_aprobacion: {
+    etiqueta: "Nivel de aprobación",
+    enlace: (id, d) =>
+      d.documento === "cotizacion"
+        ? "#/comercial/niveles-aprobacion"
+        : "#/compras/niveles-aprobacion",
+  },
   expedientes_diseno: {
     etiqueta: "Expediente de diseño",
     enlace: (id) => `#/expedientes-diseno/${id}`,
   },
   requisitos_entrada: { etiqueta: "Requisito de entrada", deExpediente: true },
+  bom_items: { etiqueta: "Línea de la lista de materiales", deExpediente: true },
+  planes_gestion_riesgos: { etiqueta: "Plan de gestión de riesgos", deExpediente: true },
+  preliberacion_criterios: { etiqueta: "Criterio de preliberación", deExpediente: true },
+  configuraciones_modulo_logico: { etiqueta: "Módulo lógico", deExpediente: true },
   salidas_diseno: { etiqueta: "Salida de diseño", deExpediente: true },
   verificaciones: { etiqueta: "Verificación", deExpediente: true },
   validaciones: { etiqueta: "Validación", deExpediente: true },
@@ -64,6 +89,8 @@ const MODULOS = {
   tareas: { etiqueta: "Tarea", enlace: (id) => `#/tareas/${id}` },
   usuarios: { etiqueta: "Usuario", enlace: (id) => `#/usuarios/${id}/editar` },
   copias_seguridad: { etiqueta: "Copia de seguridad", enlace: () => "#/copias" },
+  // Solo el registro con el que empieza la cadena de integridad (Fase 7e).
+  auditoria: { etiqueta: "Auditoría" },
 };
 
 // Lo que identifica al documento, en orden de preferencia.
@@ -76,6 +103,7 @@ const CAMPOS_IDENTIFICADORES = [
   "numero_reporte",
   "numero_acta",
   "numero_serie",
+  "codigo",
   "nombre_razon_social",
   "razon_social",
   "nombre_archivo",
@@ -87,6 +115,7 @@ const CAMPOS_IDENTIFICADORES = [
   "requisito",
   "salida",
   "peligro",
+  "cargo",
 ];
 
 // Columnas que cambian con cualquier edición y no dicen nada a quien revisa.

@@ -5,7 +5,8 @@
    Auditoría (#/auditoria): quién creó, cambió o eliminó cada registro del
    ERP, y cuándo. Solo para admin y Gerente General (permiso ver_auditoria,
    que el servidor exige). Desde Usuarios, "Ver actividad" abre esta vista
-   filtrada por esa persona (#/auditoria?usuario=ID).
+   filtrada por esa persona (#/auditoria?usuario=ID). Arriba dice si la
+   auditoría sigue íntegra (GET /auditoria/integridad, Fase 7e).
    ------------------------------------------------------------------ */
 (function () {
   const TAMANO_PAGINA = 25;
@@ -64,6 +65,9 @@
     instalacion: "instalación",
     automatica: "automática",
   };
+  // Datos de sí o no: la base los guarda como 1/0 o como true/false.
+  const SI_NO =
+    /^(activo|en_garantia|es_critica|requiere_inspeccion|no_inventariable|afecta_diseno)$/;
   const humanizar = (codigo) =>
     codigo
       .split("_")
@@ -90,7 +94,7 @@
       return formatoFechaHora(texto);
     }
     if (/^hora_/.test(campo) && /^\d{2}:\d{2}/.test(texto)) return texto.slice(0, 5);
-    if (campo === "activo" || campo === "en_garantia") return Number(texto) ? "Sí" : "No";
+    if (SI_NO.test(campo)) return texto === "true" || Number(texto) ? "Sí" : "No";
     if (/estado|tipo|prioridad|resultado|origen/.test(campo) && ES_CODIGO.test(texto)) {
       return humanizar(texto);
     }
@@ -170,6 +174,46 @@
       celdaCambios(r)
     );
     return tr;
+  }
+
+  const contar = (n, uno, varios) => `${n.toLocaleString("es-CO")} ${n === 1 ? uno : varios}`;
+
+  // Íntegra: una línea discreta. Rota: alerta con los registros que no cuadran.
+  function avisoIntegridad(i) {
+    if (i.estado === "integra") {
+      const caja = crear("p", "aud-integridad");
+      const porSellar = i.pendientes ? ` Por sellar: ${i.pendientes.toLocaleString("es-CO")}.` : "";
+      caja.append(
+        pill("Íntegra", "good"),
+        crear(
+          "span",
+          "",
+          `Ningún registro se cambió por fuera del ERP (${contar(i.sellados, "registro sellado", "registros sellados")}).${porSellar}`
+        )
+      );
+      return caja;
+    }
+    const aviso = alerta(
+      "error",
+      `La auditoría se cambió por fuera del ERP: ${contar(i.total_problemas, "problema", "problemas")}. No restaures ni borres nada y avisa a quien administra la base de datos.`
+    );
+    aviso.classList.add("aud-rota");
+    const lista = crear("ul", "aud-problemas");
+    i.problemas.forEach((p) => lista.append(crear("li", "", p.mensaje)));
+    const ocultos = i.total_problemas - i.problemas.length;
+    if (ocultos > 0) lista.append(crear("li", "", `Y ${ocultos} más.`));
+    aviso.append(lista);
+    return aviso;
+  }
+
+  async function cargarIntegridad(destino) {
+    const r = await api("GET", "/auditoria/integridad");
+    if (!destino.isConnected || r.status === 403) return;
+    destino.replaceChildren(
+      r.status === 200
+        ? avisoIntegridad(r.cuerpo.integridad)
+        : alerta("aviso", "No se pudo comprobar la integridad de la auditoría.")
+    );
   }
 
   async function vistaAuditoria() {
@@ -260,6 +304,8 @@
     resultados.append(tabla);
     const paginador = crear("div", "paginador");
 
+    const integridad = crear("div");
+    integridad.dataset.destino = "integridad";
     const tarjeta = crear("div", "tarjeta-ancha");
     tarjeta.append(controles, mensaje, resultados, paginador);
     raiz.append(
@@ -269,6 +315,7 @@
         "subtitulo",
         "Quién creó, cambió o eliminó cada registro del ERP, y cuándo. Solo la ven el administrador y el Gerente General."
       ),
+      integridad,
       tarjeta
     );
     contenido.replaceChildren(raiz);
@@ -367,7 +414,7 @@
       espera = setTimeout(alCambiar("q", fBuscar), ESPERA_BUSQUEDA_MS);
     });
 
-    await cargar();
+    await Promise.all([cargar(), cargarIntegridad(integridad)]);
   }
 
   window.vistaAuditoria = vistaAuditoria;

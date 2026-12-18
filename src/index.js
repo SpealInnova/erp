@@ -3,6 +3,7 @@ const { crearPool } = require("./config/db");
 const { ejecutarMigraciones } = require("./migrador");
 const { programarAvisos } = require("./servicios/avisosActividades");
 const { programarCopias } = require("./servicios/copiasSeguridad");
+const { programarSellado } = require("./servicios/integridadAuditoria");
 
 const PORT = process.env.PORT || 3000;
 const APP_ENV = process.env.APP_ENV || "desconocido";
@@ -23,6 +24,8 @@ async function iniciar() {
   programarAvisos(app.locals.pool);
   // Copia diaria a Drive: solo donde COPIAS_DIARIAS=1 (producción).
   programarCopias(app.locals.pool);
+  // Encadena cada minuto los registros nuevos de la auditoría (Fase 7e).
+  programarSellado(app.locals.pool);
 }
 
 iniciar().catch((error) => {

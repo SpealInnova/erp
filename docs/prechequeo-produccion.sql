@@ -452,3 +452,12 @@ FROM usuarios
 WHERE deleted_at IS NULL AND activo = 1
   AND cargo = 'Gerente Comercial'
 ORDER BY nombre;
+
+-- 35) Integridad de la auditoría (Fase 7e): las migraciones 137 y 138 agregan
+--     las columnas hash_anterior y hash, y el registro con el que empieza la
+--     cadena. Los datos de los registros anteriores no cambian: en el primer
+--     minuto se les pone su sello (unos 1.000 por segundo). Aquí, cuántos hay;
+--     registros_de_auditoria debe dar 0, porque esa marca es solo del inicio.
+SELECT COUNT(*) AS registros, MIN(creado_en) AS desde, MAX(creado_en) AS hasta,
+  SUM(tabla = 'auditoria') AS registros_de_auditoria
+FROM auditoria;

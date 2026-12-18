@@ -15,6 +15,7 @@ vacía en cada corrida). Llevan conteos y códigos
 | `npm run auditar -- local` | base de `DB_*` | Mide D1 a D22 (solo lectura) |
 | `npm run auditar -- staging` | base de staging | Igual, con `AUDITORIA_STAGING_*` |
 | `npm run auditar -- produccion` | base de producción | Igual, con `AUDITORIA_PROD_*` |
+| `npm run verificar-auditoria -- local\|staging\|produccion [--sello <hash>]` | igual que el auditor | Dice si alguien cambió la auditoría por fuera del ERP (solo lectura, Fase 7e) |
 | `npm run escenario [-- --evidencia <pdf>]` | solo `erp_eval` local | Proyecto ficticio completo por la API |
 | `npm run volumen [-- --proyectos N]` | solo `erp_eval` local | Repite el escenario N veces (50 por omisión) |
 | `npm run rendimiento [-- --veces N]` | solo `erp_eval` local | p50/p95 de listas, tableros y la BOM (20 por omisión) |
@@ -768,8 +769,45 @@ fila 2.1 (prospecto, cliente y facturable) y la 2.3 (monedas e impuestos por pa�
     D22.b en 0 de 550 decididas en aprobación;
   - revisión de sitio local: 72 de 72 pantallas (71 más Comercial › Niveles de aprobación).
 
+## Fase 7e: auditoría íntegra y prueba de recuperación (2026-12-18)
+
+Quinta etapa de los ajustes pedidos por Calidad (SIG-HSEQ, fila 7.6).
+
+- **Cadena de integridad:** `src/dominio/cadenaAuditoria.js`. Cada registro de `auditoria` lleva su
+  sello (`hash`) y el del anterior (`hash_anterior`). Cambiar, borrar o agregar un registro directo
+  en la base rompe la cadena.
+  - El registro nace con la huella de su contenido y el servidor lo encadena en el siguiente
+    minuto. Sellarlo al escribir haría que dos personas trabajando a la vez se bloquearan.
+  - Empieza en "Inicio de la cadena de integridad" (migración 138). Lo anterior también se sella,
+    en el primer minuto: desde ahí se detecta si cambia, pero no si ya había cambiado antes.
+- **Dónde se ve:** Usuarios › Auditoría dice "Íntegra" o muestra la alerta con los registros que no
+  cuadran. `npm run verificar-auditoria` hace lo mismo desde el equipo y da el último sello.
+- **Límite:** la cadena sola no descubre que se borren los últimos registros ni que alguien la
+  rehaga completa. Por eso la prueba de recuperación anota el último sello y la siguiente comprueba
+  que siga ahí (`--sello`).
+- **Historial:** la pantalla ya mostraba el antes y el después campo por campo. Ahora también
+  nombra y enlaza lo de almacén, recepciones, cuarentena, lista de materiales, gestión de riesgos,
+  módulo lógico, centros de costo y niveles de aprobación (salía el nombre de la tabla), y muestra
+  bien los datos de sí o no.
+- **Prueba de recuperación trimestral:** `docs/COPIAS_DE_SEGURIDAD.md`.
+- **Error corregido:** la copia de seguridad reescribía los datos JSON (cambiaban sus espacios) y no
+  los copiaba tal cual. No se perdían datos, pero al restaurar, el sello no habría cuadrado.
+- **Migraciones 137 y 138:** aditivas (2 columnas y su índice único; 1 registro, el de inicio). No
+  cambian los datos de los registros anteriores. `docs/prechequeo-produccion.sql`, sección 35.
+- **Medición (2026-12-18, `erp_eval`):**
+  - primer sellado: 66.264 registros en 61 s, en segundo plano; comprobar la cadena, 0,5 s;
+  - escenario: 29 prevenidas, como en la 7d; sus 139 registros se sellaron solos;
+  - después de recargar los datos ficticios: 67.472 sellados, íntegra; un registro con la fecha
+    cambiada a mano se detectó y, al devolverla, volvió a quedar íntegra;
+  - auditor: D22 sin cambios; revisión de sitio local: 72 de 72 pantallas.
+
 ## Pruebas
 
+- `tests/unit/cadenaAuditoria.test.js`, `tests/integration/integridadAuditoria.test.js` y
+  `tests/e2e/auditoria.spec.js`: la Fase 7e (sello que depende del anterior, del id, la fecha y el
+  contenido; registro cambiado, borrado, agregado a mano y tabla vaciada; registros de antes de la
+  migración; transacción que se confirma tarde o se deshace; sellados a la vez; copia restaurada en
+  otra zona horaria; permiso 403; toda tabla auditada con su nombre; el aviso en la pantalla).
 - `tests/unit/personasProyecto.test.js`, `tests/integration/personasProyecto.test.js`,
   `tests/integration/migracionResponsablesEtapa.test.js`, `tests/unit/inventarioDatos.test.js`,
   `tests/integration/inventarioDatos.test.js` y `tests/e2e/fase-responsables.spec.js`: la Fase 5
