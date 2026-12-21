@@ -237,6 +237,8 @@ ORDER BY e.codigo_expediente;
 -- 20) Expedientes pendientes con módulo lógico. Desde la 6e, para liberarlos
 --     como Aprobado piden además las 6 pruebas de funciones con "Cumple: Sí" y
 --     la aprobación del Director de Operaciones y Producción.
+--     Necesita el esquema de la 6e: en una base que aún no la tiene, da error
+--     "doesn't exist" o "Unknown column" y se omite (esos datos aún no existen).
 SELECT e.codigo_expediente, e.modelo, m.resultado
 FROM expedientes_diseno e
 JOIN configuraciones_modulo_logico m ON m.expediente_id = e.id AND m.deleted_at IS NULL
@@ -247,6 +249,8 @@ ORDER BY e.codigo_expediente;
 --     aprobar exige además la justificación técnica (los pendientes de la
 --     sección 17 la piden): estos no la tienen porque son de antes y el auditor
 --     los mostrará en D17. No se tocan; quedan por revisar.
+--     Necesita el esquema de la 6e: en una base que aún no la tiene, da error
+--     "doesn't exist" o "Unknown column" y se omite (esos datos aún no existen).
 SELECT e.codigo_expediente, c.numero, c.aprobado_en
 FROM cambios_diseno c
 JOIN expedientes_diseno e ON e.id = c.expediente_id AND e.deleted_at IS NULL
@@ -332,6 +336,8 @@ WHERE deleted_at IS NULL AND estado = 'cerrado';
 --     liberan ni con restricciones (sí se pueden rechazar). Riesgos no
 --     aceptables, validaciones no conformes, módulo lógico no conforme (o una
 --     prueba de función que no cumple) y pre-liberación "no aprobada".
+--     Necesita el esquema de la 6e: en una base que aún no la tiene, da error
+--     "doesn't exist" o "Unknown column" y se omite (esos datos aún no existen).
 SELECT e.codigo_expediente, e.modelo, e.resultado_preliberacion,
        (SELECT COUNT(*) FROM riesgos_diseno r
         WHERE r.expediente_id = e.id AND r.deleted_at IS NULL
