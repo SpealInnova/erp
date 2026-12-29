@@ -24,8 +24,9 @@
   }
   const token = leerToken();
   const sesion = token && datosDelToken(token);
+  // Al login se lleva el enlace de la tarea: después de entrar vuelve a ella.
   if (!sesion) {
-    window.location.replace("/login");
+    window.location.replace(`/login${window.location.hash}`);
     return;
   }
   const usuarioId = Number(sesion.id);
@@ -156,7 +157,13 @@
       throw { red: true };
     }
     if (respuesta.status === 401) {
+      // El servidor ya no la acepta: se olvida, para que el login no vuelva a traerlo aquí.
+      // La cola no se borra; se sube al entrar de nuevo.
       sesionVencida = true;
+      if (localStorage.getItem("erp_token_operario") === token) {
+        localStorage.removeItem("erp_token_operario");
+      }
+      if (sessionStorage.getItem("erp_token") === token) sessionStorage.removeItem("erp_token");
       throw { sesion: true };
     }
     if (respuesta.status >= 500) throw { red: true };
@@ -251,7 +258,11 @@
     barraEstado.append(crear("span", { texto }));
     if (sesionVencida) {
       barraEstado.append(
-        crear("a", { href: "/login", clase: "boton boton-pequeno", texto: "Entrar" })
+        crear("a", {
+          href: `/login${window.location.hash}`,
+          clase: "boton boton-pequeno",
+          texto: "Entrar",
+        })
       );
     } else if (pendientes.length && !conError) {
       barraEstado.append(

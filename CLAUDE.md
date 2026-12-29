@@ -660,8 +660,10 @@ una copia de producción; nunca directo a `main`.
     en orden al volver la señal, al abrir o con "Sincronizar"; un registro rechazado se muestra
     con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` guarda la
     página (primero la red) y `manifest.webmanifest` permite instalarla. La sesión del operario
-    queda en `localStorage` (`erp_token_operario`, vence en 8 h; Salir la borra, no la cola). El
-    login y `inicio.js` llevan al operario a `/operario`.
+    queda en `localStorage` (`erp_token_operario`, vence en 8 h; Salir la borra, no la cola; un
+    401 también). El login y `inicio.js` llevan al operario a `/operario`; el enlace de un aviso
+    (`#/produccion/tarea/…`, también el del correo) lo lleva directo a su tarea si esa sesión
+    sigue en el equipo, y sin ese enlace el login se muestra como siempre.
   - Módulo Producción del ERP (`produccion.js`): pestañas Tablero (`#/produccion`, con "Por
     asignar" y el diálogo "Asignar"), Novedades (`#/produccion/novedades`, responder) y Operarios
     (`#/produccion/operarios`, con `gestionar_operarios`).

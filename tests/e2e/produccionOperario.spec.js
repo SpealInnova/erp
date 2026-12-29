@@ -305,6 +305,15 @@ test.describe("Producción › tareas del operario (celular)", () => {
       )
     ).toEqual({ estado: "completada", periodos: 1, novedades: 1, fotos: 1 });
 
+    // El enlace del correo (raíz del ERP + #/produccion/tarea/:id) lo lleva a su tarea sin
+    // entrar de nuevo; sin ese enlace, el login se sigue mostrando (otra persona en el equipo).
+    await page.goto("/login");
+    await expect(page.locator("#boton-login")).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto(`/#/produccion/tarea/${ids.conSenal}`);
+    await page.waitForURL(`**/operario#/produccion/tarea/${ids.conSenal}`);
+    await expect(page.locator(".instrucciones")).toContainText("Torque de 12 N·m");
+
     // --- Producción responde la novedad (otra pestaña, con su propia sesión) ---
     const produccion = await context.newPage();
     await produccion.setViewportSize({ width: 1280, height: 900 });
@@ -337,6 +346,29 @@ test.describe("Producción › tareas del operario (celular)", () => {
     // Al operario le llega el aviso con la respuesta.
     await page.locator("#btn-avisos").click();
     await expect(page.locator("#panel-avisos")).toContainText("Respondieron tu novedad");
+
+    // Si el servidor ya no acepta la sesión, se olvida: el enlace pide entrar y, al entrar,
+    // vuelve a la tarea.
+    await page.evaluate(() => {
+      // Al entrar Producción en este navegador se borró la sesión guardada; se usa la de la
+      // pestaña, alterada para que el servidor la rechace.
+      const [cabecera, , firma] = sessionStorage.getItem("erp_token").split(".");
+      const datos = btoa(JSON.stringify({ id: 0, exp: Math.floor(Date.now() / 1000) + 3600 }));
+      localStorage.setItem("erp_token_operario", `${cabecera}.${datos}.${firma}`);
+      sessionStorage.removeItem("erp_token");
+    });
+    // Cambiar solo el # no recarga la página: se recarga para que lea la sesión.
+    await page.goto(`/operario#/produccion/tarea/${ids.sinSenal}`);
+    await page.reload();
+    await expect(page.locator("#estado-sincronizacion")).toContainText("Tu sesión venció");
+    expect(await page.evaluate(() => localStorage.getItem("erp_token_operario"))).toBeNull();
+    await page.locator("#estado-sincronizacion").getByRole("link", { name: "Entrar" }).click();
+    await page.waitForURL(`**/login#/produccion/tarea/${ids.sinSenal}`);
+    await page.fill("#correo", documentoConPuntos);
+    await page.fill("#password", PASSWORD);
+    await page.click("#boton-login");
+    await page.waitForURL(`**/operario#/produccion/tarea/${ids.sinSenal}`);
+    await expect(page.locator("#nombre-operario")).toHaveText(operario.nombre);
     expect(errores).toEqual([]);
   });
 });

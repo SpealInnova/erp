@@ -2,7 +2,8 @@
 // señal. Siempre intenta primero la red (así toma las versiones nuevas) y, si no hay, usa lo
 // guardado. Solo guarda páginas, scripts, estilos e imágenes del ERP: nunca respuestas de la
 // API (las tareas las guarda colaSinConexion.js, por usuario).
-const CACHE = "erp-operario-v1";
+// Se sube la versión cuando cambian los archivos guardados, para renovar la copia sin señal.
+const CACHE = "erp-operario-v2";
 const PRECARGA = [
   "/operario",
   "/login",

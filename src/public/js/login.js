@@ -7,6 +7,23 @@ const botonRecuperar = document.getElementById("boton-recuperar");
 const alertaLogin = document.getElementById("alerta-login");
 const alertaRecuperar = document.getElementById("alerta-recuperar");
 
+// Fase 8a: el enlace de un aviso del operario (#/produccion/tarea/…, también el del correo)
+// lo lleva directo a su tarea si su sesión sigue abierta en este equipo. Sin ese enlace, el
+// login se muestra como siempre: otra persona en el mismo equipo entra con su usuario.
+(function irALaTareaDelOperario() {
+  const destino = window.location.hash;
+  if (!/^#\/produccion\/(tarea\/\d+|mis-tareas)/.test(destino)) return;
+  const token = localStorage.getItem("erp_token_operario");
+  if (!token) return;
+  try {
+    const parte = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(atob(parte));
+    if (exp && exp * 1000 > Date.now()) window.location.replace(`/operario${destino}`);
+  } catch {
+    // Token ilegible: se entra de nuevo.
+  }
+})();
+
 function mostrarAlerta(elemento, tipo, mensaje) {
   elemento.className = `alerta ${tipo}`;
   elemento.textContent = mensaje;
