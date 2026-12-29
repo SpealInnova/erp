@@ -65,6 +65,13 @@ const PERMISOS = {
   registrar_inventario: [ALMACENISTA, AUXILIAR_COMPRAS_ALMACEN],
   // El Coordinador de Inventarios de gases, solo con los ítems de gas.
   registrar_inventario_gases: ["Coordinador de Inventarios de gases"],
+  // Crear, editar y desactivar los usuarios operarios (cargos de dominio/operarios.js):
+  // la líder de Calidad y el Director de Operaciones (Fase 8a, decisión del usuario,
+  // 2026-12-28). Los demás usuarios siguen siendo del rol admin.
+  gestionar_operarios: [DIR_OPERACIONES, JEFE_SIG],
+  // Asignar actividades a operarios en cualquier etapa: el Director de Operaciones. El
+  // responsable de cada etapa también asigna, pero solo en la suya (asignacionOperarios.js).
+  asignar_operarios: [DIR_OPERACIONES],
 };
 
 // Un error de digitación en un cargo dejaría el permiso sin nadie: se detecta

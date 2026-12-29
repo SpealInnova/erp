@@ -64,7 +64,7 @@ describirSiHayBD("Tiempos y KPI (integración)", () => {
     pool = crearPool();
     for (const [clave, cargo] of [
       ["director", "Director de Operaciones y Producción"],
-      ["tecnico", "Técnico Mantenimiento y Ensamble"],
+      ["tecnico", "Gestor Comercial"],
     ]) {
       const correo = `tiempos-${clave}-${sufijo}@speal.test`;
       const [r] = await pool.query(

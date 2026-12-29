@@ -30,6 +30,51 @@ async function buscarPorCedula(pool, cedula) {
   return filas[0] || null;
 }
 
+// Login con el documento (Fase 8a): se compara sin puntos, espacios ni guiones, porque
+// las cédulas se guardaron como cada quien las escribió. Más de una coincidencia no
+// inicia sesión (no se sabe de quién es).
+async function buscarPorDocumento(pool, documentoNormalizado) {
+  const [filas] = await pool.query(
+    `SELECT * FROM usuarios
+     WHERE deleted_at IS NULL
+       AND REPLACE(REPLACE(REPLACE(UPPER(cedula), '.', ''), ' ', ''), '-', '') = ?
+     LIMIT 2`,
+    [documentoNormalizado]
+  );
+  return filas.length === 1 ? filas[0] : null;
+}
+
+// Cuántos usuarios (sin contar a uno) tienen ese documento, escrito de cualquier forma.
+async function contarPorDocumento(pool, documentoNormalizado, exceptoId = 0) {
+  const [[{ total }]] = await pool.query(
+    `SELECT COUNT(*) AS total FROM usuarios
+     WHERE deleted_at IS NULL AND id <> ?
+       AND REPLACE(REPLACE(REPLACE(UPPER(cedula), '.', ''), ' ', ''), '-', '') = ?`,
+    [exceptoId, documentoNormalizado]
+  );
+  return Number(total);
+}
+
+// Operarios activos e inactivos (Producción › Operarios), sin datos de acceso.
+async function listarPorCargos(pool, cargos) {
+  const [filas] = await pool.query(
+    `SELECT id, nombre, correo, cedula, rol, cargo, activo
+     FROM usuarios WHERE deleted_at IS NULL AND cargo IN (?) ORDER BY activo DESC, nombre`,
+    [cargos]
+  );
+  return filas;
+}
+
+// Usuarios activos con su cargo y rol (sin correo ni documento): para saber a quién avisar
+// por cargo, comparando con normalizarCargo (Fase 8a).
+async function listarActivosConCargo(pool) {
+  const [filas] = await pool.query(
+    `SELECT id, nombre, rol, cargo, activo FROM usuarios
+      WHERE deleted_at IS NULL AND activo = 1 ORDER BY nombre`
+  );
+  return filas;
+}
+
 async function actualizar(pool, id, datos) {
   const campos = Object.keys(datos);
   if (campos.length === 0) {
@@ -58,10 +103,11 @@ async function buscarPorTokenRecuperacion(pool, token) {
 }
 
 async function registrarIntentoFallido(pool, id, intentosFallidos, bloqueadoHasta) {
-  await pool.query(
-    "UPDATE usuarios SET intentos_fallidos = ?, bloqueado_hasta = ? WHERE id = ?",
-    [intentosFallidos, bloqueadoHasta, id]
-  );
+  await pool.query("UPDATE usuarios SET intentos_fallidos = ?, bloqueado_hasta = ? WHERE id = ?", [
+    intentosFallidos,
+    bloqueadoHasta,
+    id,
+  ]);
 }
 
 async function restablecerIntentosFallidos(pool, id) {
@@ -93,6 +139,10 @@ module.exports = {
   buscarPorId,
   buscarPorCorreo,
   buscarPorCedula,
+  buscarPorDocumento,
+  contarPorDocumento,
+  listarPorCargos,
+  listarActivosConCargo,
   crear,
   actualizar,
   buscarPorTokenRecuperacion,

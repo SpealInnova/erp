@@ -467,3 +467,38 @@ ORDER BY nombre;
 SELECT COUNT(*) AS registros, MIN(creado_en) AS desde, MAX(creado_en) AS hasta,
   SUM(tabla = 'auditoria') AS registros_de_auditoria
 FROM auditoria;
+
+-- 36) Operarios (Fase 8a): desde la migración 139 los usuarios con cargo
+--     "Operario de Planta" o "Técnico Mantenimiento y Ensamble" solo entran a
+--     su página /operario (el resto del ERP les responde 403). Aquí, quiénes
+--     son hoy, si tienen documento (para entrar con él; sin documento entran
+--     con el correo) y cuántas actividades abiertas tienen a su cargo. El
+--     documento no se muestra.
+SELECT u.id, u.nombre, u.cargo, u.activo,
+  (u.cedula IS NOT NULL AND u.cedula <> '') AS tiene_documento,
+  (SELECT COUNT(*) FROM proyecto_actividades a
+    WHERE a.responsable_id = u.id AND a.deleted_at IS NULL
+      AND a.estado <> 'completada') AS actividades_abiertas
+FROM usuarios u
+WHERE u.deleted_at IS NULL
+  AND u.cargo IN ('Operario de Planta', 'Técnico Mantenimiento y Ensamble')
+ORDER BY u.cargo, u.nombre;
+
+-- 37) Documento repetido al quitar puntos, espacios y guiones (Fase 8a): el
+--     login por documento no entra si dos usuarios comparten el mismo. Debe
+--     dar 0 filas; si no, se corrige el documento de uno en Usuarios.
+SELECT COUNT(*) AS usuarios_con_el_mismo_documento
+FROM usuarios
+WHERE deleted_at IS NULL AND cedula IS NOT NULL AND cedula <> ''
+GROUP BY REPLACE(REPLACE(REPLACE(UPPER(cedula), '.', ''), ' ', ''), '-', '')
+HAVING COUNT(*) > 1;
+
+-- 38) Quién crea operarios y asigna tareas (Fase 8a): Director de Operaciones
+--     y Producción (crea, asigna en cualquier etapa y responde novedades) y
+--     Jefe SIG (crea operarios y recibe las novedades de material no conforme
+--     y seguridad). Usuarios activos con el cargo exacto.
+SELECT id, nombre, cargo
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo IN ('Director de Operaciones y Producción', 'Jefe Sistema Integrado De Gestion')
+ORDER BY cargo, nombre;

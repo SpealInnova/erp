@@ -86,6 +86,18 @@ const MODULOS = {
     enlace: (id) => `#/actas-cierre/${id}`,
   },
   archivos_adjuntos: { etiqueta: "Evidencia" },
+  // Fase 8a: producción de los operarios.
+  actividad_periodos_trabajo: {
+    etiqueta: "Tiempo de trabajo",
+    enlace: (id, d) => (d.actividad_id ? `#/produccion/tarea/${d.actividad_id}` : null),
+  },
+  actividad_novedades: {
+    etiqueta: "Novedad de producción",
+    enlace: (id, d) =>
+      d.proyecto_id && d.actividad_id
+        ? `#/proyectos/${d.proyecto_id}/actividades/${d.actividad_id}`
+        : "#/produccion/novedades",
+  },
   tareas: { etiqueta: "Tarea", enlace: (id) => `#/tareas/${id}` },
   usuarios: { etiqueta: "Usuario", enlace: (id) => `#/usuarios/${id}/editar` },
   copias_seguridad: { etiqueta: "Copia de seguridad", enlace: () => "#/copias" },

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#dd7a1f">
+  <title>Mis tareas — SPEAL Project Control</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/img/icono-operario.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/img/icono-operario-192.png">
+  <link rel="stylesheet" href="/css/estilos.css">
+  <link rel="stylesheet" href="/css/produccion.css">
+</head>
+<!-- Fase 8a: página del operario (primero el celular). Solo sus tareas de producción y sus
+     avisos; funciona sin señal con lo guardado en el celular (sw.js y colaSinConexion.js). -->
+<body class="pagina-operario">
+  <header class="barra-operario">
+    <div>
+      <p class="marca">SPEAL · Producción</p>
+      <b id="nombre-operario"></b>
+    </div>
+    <div class="barra-operario-acciones">
+      <button id="btn-avisos" class="boton boton-pequeno boton-secundario" type="button" aria-expanded="false" aria-controls="panel-avisos">
+        🔔 <span id="avisos-contador" class="campana-contador" hidden></span>
+        <span class="solo-lector">Avisos</span>
+      </button>
+      <button id="btn-salir" class="boton boton-pequeno boton-secundario" type="button">Salir</button>
+    </div>
+    <div id="panel-avisos" class="panel-avisos oculto" aria-label="Avisos"></div>
+  </header>
+  <div id="estado-sincronizacion" class="estado-sincronizacion" role="status" aria-live="polite"></div>
+  <main id="contenido" class="contenido-operario" tabindex="-1">
+    <p class="subtitulo">Cargando…</p>
+  </main>
+  <script src="/js/colaSinConexion.js"></script>
+  <script src="/js/fotos.js"></script>
+  <script src="/js/produccionOperario.js"></script>
+</body>
+</html>

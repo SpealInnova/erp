@@ -7,6 +7,7 @@
 const crypto = require("crypto");
 const path = require("path");
 const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 const mysql = require("mysql2/promise");
 
 const BASE_EVALUACION = "erp_eval";
@@ -83,16 +84,20 @@ async function iniciarServidor() {
 }
 
 // Cliente de la API que registra cada petición: paso, tiempo y campos que se digitan.
-// Entra con el usuario de la evaluación, salvo que se den otras credenciales (datos ficticios).
-async function crearClienteApi(base, credenciales = USUARIO) {
-  const pasos = [];
-  const entrada = await fetch(`${base}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ correo: credenciales.correo, password: credenciales.password }),
-  });
-  if (!entrada.ok) throw new Error(`No se pudo entrar: ${entrada.status}`);
-  const { token, usuario } = await entrada.json();
+// Entra con el usuario de la evaluación, salvo que se den otras credenciales (datos ficticios)
+// o una sesión ya firmada ({ token, usuario }, ver `como`). `pasos` se comparte entre clientes.
+async function crearClienteApi(base, credenciales = USUARIO, pasos = []) {
+  let token = credenciales.token;
+  let usuario = credenciales.usuario;
+  if (!token) {
+    const entrada = await fetch(`${base}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ correo: credenciales.correo, password: credenciales.password }),
+    });
+    if (!entrada.ok) throw new Error(`No se pudo entrar: ${entrada.status}`);
+    ({ token, usuario } = await entrada.json());
+  }
   const autorizacion = { Authorization: `Bearer ${token}` };
 
   async function pedir(metodo, ruta, cuerpo, { paso, formulario } = {}) {
@@ -126,7 +131,7 @@ async function crearClienteApi(base, credenciales = USUARIO) {
     const respuesta = await fetch(`${base}${ruta}`, {
       method: metodo,
       headers: { ...autorizacion, "Content-Type": "application/json" },
-      body: JSON.stringify(cuerpo),
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     });
     const texto = await respuesta.text();
     return { estado: respuesta.status, error: texto ? JSON.parse(texto).error || "" : "" };
@@ -136,6 +141,22 @@ async function crearClienteApi(base, credenciales = USUARIO) {
     usuario,
     pasos,
     intentar,
+    // Fase 8a: la sesión de otro usuario de la base local, con los mismos pasos. El operario
+    // crea su contraseña con el enlace del correo, que en la evaluación no sale; por eso se
+    // firma con el secreto de este proceso (configurarEntorno), como lo haría el login.
+    como: (otro) =>
+      crearClienteApi(
+        base,
+        {
+          token: jwt.sign(
+            { id: otro.id, correo: otro.correo, rol: otro.rol },
+            process.env.JWT_SECRET,
+            { expiresIn: "1h" }
+          ),
+          usuario: otro,
+        },
+        pasos
+      ),
     get: (ruta) => pedir("GET", ruta),
     post: (ruta, cuerpo, paso) => pedir("POST", ruta, cuerpo, { paso }),
     put: (ruta, cuerpo, paso) => pedir("PUT", ruta, cuerpo, { paso }),

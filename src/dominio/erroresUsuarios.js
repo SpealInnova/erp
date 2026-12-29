@@ -16,4 +16,15 @@ class ErrorUsuarioNoEncontrado extends Error {
   }
 }
 
-module.exports = { ErrorCorreoDuplicado, ErrorCedulaDuplicada, ErrorUsuarioNoEncontrado };
+class ErrorUsuarioDesactivado extends Error {
+  constructor(mensaje = "El usuario está desactivado: actívalo antes de reenviar el enlace.") {
+    super(mensaje);
+  }
+}
+
+module.exports = {
+  ErrorCorreoDuplicado,
+  ErrorCedulaDuplicada,
+  ErrorUsuarioNoEncontrado,
+  ErrorUsuarioDesactivado,
+};

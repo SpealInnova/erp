@@ -4,15 +4,22 @@ const correo = require("./correo");
 const { ErrorNotificacionNoEncontrada } = require("../dominio/erroresNotificaciones");
 
 const LIMITE_LISTADO = 50;
+const LARGO_MENSAJE = 255;
 
 // Punto central de notificación: lo usan los demás servicios (proyectos,
 // actividades, etc.) cuando ocurre un evento relevante para un usuario.
 // Si enviarCorreo es true, además intenta un correo — sin bloquear al
 // llamador si el envío falla (p. ej. credenciales de Gmail no configuradas).
-async function notificar(pool, { usuarioId, tipo, mensaje, enlace, enviarCorreo: debeEnviarCorreo }) {
+async function notificar(
+  pool,
+  { usuarioId, tipo, mensaje, enlace, enviarCorreo: debeEnviarCorreo }
+) {
   if (!usuarioId) return;
 
-  await notificacionesRepositorio.crear(pool, { usuarioId, tipo, mensaje, enlace });
+  // notificaciones.mensaje es VARCHAR(255): en el ERP va recortado; el correo lo lleva completo.
+  const enErp =
+    mensaje.length > LARGO_MENSAJE ? `${mensaje.slice(0, LARGO_MENSAJE - 1)}…` : mensaje;
+  await notificacionesRepositorio.crear(pool, { usuarioId, tipo, mensaje: enErp, enlace });
 
   if (!debeEnviarCorreo) return;
   try {

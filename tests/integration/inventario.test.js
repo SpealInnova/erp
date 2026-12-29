@@ -22,7 +22,7 @@ describirSiHayBD("Almacén (integración)", () => {
     almacenista: "Coordinador de Almacén / Almacenista",
     gases: "Coordinador de Inventarios de gases",
     compras: "Coordinador de Compras",
-    tecnico: "Técnico Mantenimiento y Ensamble",
+    tecnico: "Gestor Comercial",
   };
 
   const como = (perfil) => ({ Authorization: `Bearer ${tokens[perfil]}` });

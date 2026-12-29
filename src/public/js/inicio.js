@@ -1,5 +1,5 @@
 /* global
-   aplicarPermisosMenu, cargarPerfil, cerrarSesion, contenido, vistaActaCierreForm,
+   PERFIL, aplicarPermisosMenu, cargarPerfil, cerrarSesion, contenido, vistaActaCierreForm,
    vistaActaEntregaForm, vistaActasCierre, vistaActasEntrega, vistaClienteForm, vistaClientes,
    vistaCotizacionForm, vistaCotizaciones, vistaEquipoForm, vistaEquipos, vistaExpedienteForm,
    vistaExpedientes, vistaOrdenCompraForm, vistaOrdenesCompra, vistaProveedorForm,
@@ -58,7 +58,6 @@ function enrutar() {
 
 // parametros: la consulta del hash (URLSearchParams), p. ej. ?pestana= o ?paso=.
 function enrutarRuta(ruta, parametros) {
-
   // Tablero general (tableroGeneral.js) y gestor de tareas (tareas.js).
   if (/^#\/inicio$/.test(ruta)) return window.vistaTableroGeneral();
   if (/^#\/tareas\/nueva$/.test(ruta)) return window.vistaTareas({ nueva: true });
@@ -144,6 +143,10 @@ function enrutarRuta(ruta, parametros) {
   // Fase 7c: cuarentena (cuarentena.js), centros de costo y niveles (configuracionCompras.js)
   if (/^#\/almacen\/cuarentena$/.test(ruta)) return window.vistaAlmacenCuarentena();
   if (/^#\/compras\/centros-costo$/.test(ruta)) return window.vistaCentrosCosto();
+  // Fase 8a: Producción (produccion.js)
+  if (/^#\/produccion$/.test(ruta)) return window.vistaTableroProduccion();
+  if (/^#\/produccion\/novedades$/.test(ruta)) return window.vistaNovedadesProduccion();
+  if (/^#\/produccion\/operarios$/.test(ruta)) return window.vistaOperarios();
   if (/^#\/compras\/niveles-aprobacion$/.test(ruta)) return window.vistaNivelesAprobacion();
   if (/^#\/comercial\/niveles-aprobacion$/.test(ruta)) {
     return window.vistaNivelesAprobacion("cotizacion");
@@ -273,6 +276,11 @@ function manejarCambioHash() {
 window.addEventListener("hashchange", manejarCambioHash);
 // El perfil se carga antes de la primera vista: decide qué acciones se muestran.
 cargarPerfil().finally(() => {
+  // Fase 8a: el operario solo usa su página (el servidor le niega lo demás).
+  if (PERFIL.operario) {
+    window.location.replace(`/operario${window.location.hash}`);
+    return;
+  }
   aplicarPermisosMenu();
   enrutar();
 });

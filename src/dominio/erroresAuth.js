@@ -1,6 +1,6 @@
 class ErrorCredencialesInvalidas extends Error {
   constructor() {
-    super("Correo o contraseña incorrectos");
+    super("Usuario o contraseña incorrectos");
   }
 }
 

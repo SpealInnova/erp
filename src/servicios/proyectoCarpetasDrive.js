@@ -17,7 +17,9 @@ async function resolverProyectoYFase(pool, tabla, registro) {
   if (tabla === "proyectos") {
     return { proyectoId: registro.id, fase: registro.estado, proyecto: registro };
   }
-  if (tabla === "proyecto_actividades") {
+  // Las de la actividad, sus archivos de referencia y las novedades (que traen el proyecto y la
+  // fase de su actividad) van a la carpeta de la fase de la actividad.
+  if (["proyecto_actividades", "actividad_instrucciones", "actividad_novedades"].includes(tabla)) {
     const proyecto = exigirProyecto(
       await proyectosRepositorio.obtenerPorId(pool, registro.proyecto_id)
     );

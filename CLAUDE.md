@@ -354,6 +354,42 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     siempre está rota y la prueba de integración usa su propia base.
   - Si se vuelve a desplegar una versión anterior a la 7e, lo que escriba queda sin huella y
     saldrá como `ajeno`.
+- Tareas de producción de los operarios (Fase 8a, decisiones del 2026-12-28): `src/dominio/
+  operarios.js` (cargos y rutas permitidas), `asignacionOperarios.js` (quién asigna),
+  `tiempoTrabajado.js` (periodos y límites de hora) y `novedadesActividad.js` (tipos y a quién se
+  avisa) son las únicas fuentes. El líder técnico es el Director de Operaciones y Producción; en
+  pantalla, "Director de Operaciones" o "Producción". Campo (instalación, SAT) queda fuera.
+  - Operarios = cargos "Operario de Planta" y "Técnico Mantenimiento y Ensamble". Los crean,
+    editan y desactivan el Director de Operaciones y el Jefe SIG (`gestionar_operarios`), solo con
+    esos cargos; no se escribe contraseña: les llega "Crea tu contraseña" (72 h) y se puede
+    reenviar. Entran con el correo o el documento (sin puntos ni espacios). El documento nunca va
+    en el token, avisos, correos ni logs.
+  - `src/middlewares/restringirPerfil.js` (antes de las rutas): lee cargo y `activo` con caché de
+    60 s; un usuario desactivado queda fuera (401) y un operario solo usa `GET /auth/perfil`,
+    `/notificaciones` y `/produccion/mis-tareas…` (403 lo demás).
+  - Asignar un operario como responsable de una actividad: el Director de Operaciones en cualquier
+    etapa (`asignar_operarios`), el responsable de esa etapa en la suya, admin y Gerente General
+    (403 con quién puede). La actividad suma `instrucciones`, `tiempo_estimado_min` y `equipo_id`
+    (equipo del mismo proyecto, si no 400) y archivos de referencia (`archivos_adjuntos`, tabla
+    `actividad_instrucciones`). Al asignar o cambiar fechas, aviso en el ERP y por correo con
+    enlace a `/operario#/produccion/tarea/:id`.
+  - Operario (`src/servicios/produccionOperario.js`, `/produccion/mis-tareas`): iniciar y pausar
+    abren y cierran periodos (`actividad_periodos_trabajo`; "en pausa" = en curso sin periodo
+    abierto), fotos (`/fotos`, también de una novedad), novedades (`actividad_novedades`; si
+    detiene, cierra el periodo) y finalizar (pide al menos una evidencia, 409; vencida pide la
+    causa; crítica queda por aprobar). Ve solo sus tareas (404 lo ajeno), sin cliente ni valores;
+    los archivos se descargan por el ERP. Cambiar el responsable o sacar la actividad de "en
+    curso" cierra el periodo abierto.
+  - Sin señal: cada registro lleva `id_cliente` (UUID del celular, índice único); repetido, el
+    servidor devuelve el que ya existe (también en `archivos_adjuntos.id_cliente`). La hora del
+    celular (`registrado_en`) se acota: no futura, no de hace más de 7 días ni anterior al
+    periodo previo; queda también `recibido_en` y `sin_conexion`.
+  - Novedades (`src/servicios/novedades.js`): avisan al Director de Operaciones y a los
+    responsables de la etapa; material no conforme y seguridad, también al Jefe SIG. Responde quien
+    puede asignar o gestionar operarios, una sola vez (409), y avisa al operario.
+  - Producción (`src/servicios/tableroProduccion.js`): `GET /produccion/tablero` (por operario y
+    "Por asignar": etapa actual, sin responsable, proyectos activos), `/asignables`,
+    `/actividades/:id/resumen`, `/novedades` y `POST /novedades/:id/respuesta`.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -616,6 +652,22 @@ una copia de producción; nunca directo a `main`.
   aceptan `?pestana=` (ficha del proyecto), `?paso=` (expediente), `?q=` (listas a pantalla
   completa) y `?evidencias=1` (actividad). En el Gantt, la ventana de la actividad muestra "Dónde se
   hace" o "Se hace fuera del ERP" con el botón Evidencias.
+- Producción (Fase 8a):
+  - Página del operario `/operario` (`operario.html`, primero el celular; no carga el resto del
+    ERP): `produccionOperario.js` (lista Hoy/Semana/Todas, detalle con Iniciar, Pausar, Tomar
+    foto, Elegir archivo, Reportar novedad y Finalizar, campana), `colaSinConexion.js`
+    (IndexedDB "erp-operario": la cola de cada usuario y lo guardado para ver sin señal; se envía
+    en orden al volver la señal, al abrir o con "Sincronizar"; un registro rechazado se muestra
+    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` guarda la
+    página (primero la red) y `manifest.webmanifest` permite instalarla. La sesión del operario
+    queda en `localStorage` (`erp_token_operario`, vence en 8 h; Salir la borra, no la cola). El
+    login y `inicio.js` llevan al operario a `/operario`.
+  - Módulo Producción del ERP (`produccion.js`): pestañas Tablero (`#/produccion`, con "Por
+    asignar" y el diálogo "Asignar"), Novedades (`#/produccion/novedades`, responder) y Operarios
+    (`#/produccion/operarios`, con `gestionar_operarios`).
+  - Ventana de la actividad del Gantt: "Para el operario" (`produccionActividad.js`, IIFE
+    `window.produccionActividad.seccion`, carga después de `produccion.js`): instrucciones,
+    tiempo estimado, equipo, archivos de referencia, tiempo trabajado y novedades.
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con

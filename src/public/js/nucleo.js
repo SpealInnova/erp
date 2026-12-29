@@ -285,6 +285,17 @@ const SECCIONES_POR_MODULO = {
     { seccion: "actas-entrega", texto: "Actas de entrega", ruta: "#/actas-entrega" },
     { seccion: "actas-cierre", texto: "Actas de cierre", ruta: "#/actas-cierre" },
   ],
+  // Fase 8a: módulo Producción (produccion.js).
+  produccion: [
+    { seccion: "produccion-tablero", texto: "Tablero", ruta: "#/produccion" },
+    { seccion: "produccion-novedades", texto: "Novedades", ruta: "#/produccion/novedades" },
+    {
+      seccion: "produccion-operarios",
+      texto: "Operarios",
+      ruta: "#/produccion/operarios",
+      permiso: "gestionar_operarios",
+    },
+  ],
   // "permiso": la pestaña solo aparece a quien lo tiene (el servidor también
   // lo exige)
   usuarios: [

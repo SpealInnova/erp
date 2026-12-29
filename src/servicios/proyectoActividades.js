@@ -28,8 +28,107 @@ const criticas = require("../dominio/actividadesCriticas");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
 const { tienePermiso } = require("../dominio/permisos");
 const { exigirPermiso, exigirOtroAprobador } = require("./autorizacion");
+const equiposRepositorio = require("../repositorios/equiposRepositorio");
+const periodosTrabajoRepositorio = require("../repositorios/periodosTrabajoRepositorio");
+const { esOperario } = require("../dominio/operarios");
+const asignacionOperarios = require("../dominio/asignacionOperarios");
+const { horaAceptada } = require("../dominio/tiempoTrabajado");
+const { ErrorSinPermiso } = require("../dominio/erroresPermisos");
+const { ErrorEquipoInvalido } = require("../dominio/erroresProduccion");
 
 const TABLA = "proyecto_actividades";
+const TABLA_PERIODOS = "actividad_periodos_trabajo";
+
+// Fase 8a: poner a un operario como responsable lo hace el Director de Operaciones (en
+// cualquier etapa) o el responsable de esa etapa en el proyecto (dominio/asignacionOperarios.js).
+// Asignar a quien no es operario sigue igual. Un operario inactivo no se asigna.
+async function exigirAsignacionAOperario(pool, { proyectoId, fase }, responsable, usuarioId) {
+  if (!esOperario(responsable)) return;
+  if (!responsable.activo) throw new ErrorResponsableInvalido();
+  const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
+  const deEtapa = await proyectoActividadesRepositorio.listarResponsablesDeEtapa(
+    pool,
+    proyectoId,
+    fase
+  );
+  const esResponsableDeEtapa = deEtapa.some((u) => Number(u.id) === Number(usuarioId));
+  if (!asignacionOperarios.puedeAsignarOperario(usuario, { esResponsableDeEtapa })) {
+    throw new ErrorSinPermiso(asignacionOperarios.MENSAJE_SIN_PERMISO);
+  }
+}
+
+// El equipo (serial) de la actividad tiene que ser del mismo proyecto (400).
+async function exigirEquipoDelProyecto(pool, equipoId, proyectoId) {
+  if (!equipoId) return;
+  const equipo = await equiposRepositorio.obtenerPorId(pool, equipoId);
+  if (!equipo || Number(equipo.proyecto_id) !== Number(proyectoId)) {
+    throw new ErrorEquipoInvalido();
+  }
+}
+
+// Cierra el periodo de trabajo abierto de la actividad (al finalizarla, pausarla, devolverla o
+// cambiar de responsable). cierre { fin, idClienteFin, sinConexion }: la hora del celular cuando
+// la finaliza el operario; si no, ahora.
+async function cerrarPeriodoAbierto(pool, actividadId, cierre, usuarioId) {
+  const abierto = await periodosTrabajoRepositorio.obtenerAbierto(pool, actividadId);
+  if (!abierto) return;
+  const fin = horaAceptada(cierre && cierre.fin, { desde: abierto.inicio });
+  await periodosTrabajoRepositorio.cerrar(pool, abierto.id, {
+    fin,
+    idClienteFin: cierre && cierre.idClienteFin,
+    sinConexion: cierre && cierre.sinConexion,
+  });
+  await auditoria.registrar(pool, {
+    tabla: TABLA_PERIODOS,
+    registroId: abierto.id,
+    accion: "actualizar",
+    usuarioId,
+    datosAnteriores: abierto,
+    datosNuevos: await periodosTrabajoRepositorio.obtenerPorId(pool, abierto.id),
+  });
+}
+
+// 'AAAA-MM-DD' de una columna DATE (medianoche local) o de un texto.
+function diaISO(fecha) {
+  if (!fecha) return null;
+  if (fecha instanceof Date) {
+    const mes = String(fecha.getMonth() + 1).padStart(2, "0");
+    const dia = String(fecha.getDate()).padStart(2, "0");
+    return `${fecha.getFullYear()}-${mes}-${dia}`;
+  }
+  return String(fecha).slice(0, 10);
+}
+
+function cambianFechas(anterior, datos) {
+  return ["fecha_inicio", "fecha_fin"].some(
+    (campo) => datos[campo] !== undefined && datos[campo] !== diaISO(anterior[campo])
+  );
+}
+
+function textoFechas(actividad) {
+  const inicio = diaISO(actividad.fecha_inicio);
+  const fin = diaISO(actividad.fecha_fin);
+  if (inicio && fin) return ` Fechas: ${inicio} a ${fin}.`;
+  if (fin) return ` Fecha de fin: ${fin}.`;
+  if (inicio) return ` Fecha de inicio: ${inicio}.`;
+  return "";
+}
+
+// Aviso al nuevo responsable. Al operario le llega también por correo y lo lleva a su tarea.
+async function avisarAsignacion(pool, actividad, responsable, proyecto) {
+  const operario = esOperario(responsable);
+  await notificacionesServicio.notificar(pool, {
+    usuarioId: actividad.responsable_id,
+    tipo: "actividad_asignada",
+    mensaje: operario
+      ? `Te asignaron la tarea "${actividad.descripcion}" del proyecto ${proyecto.codigo_pry}.${textoFechas(actividad)}`
+      : `Te asignaron la actividad "${actividad.descripcion}" en el proyecto ${proyecto.codigo_pry}.`,
+    enlace: operario
+      ? asignacionOperarios.enlaceActividad(actividad, responsable)
+      : `#/proyectos/${actividad.proyecto_id}`,
+    enviarCorreo: operario,
+  });
+}
 
 async function obtenerProyectoExistente(pool, proyectoId) {
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, proyectoId);
@@ -100,15 +199,17 @@ async function listarActividades(pool, proyectoId) {
 
 async function agregarActividad(pool, proyectoId, datos, usuarioId) {
   const proyecto = await obtenerProyectoExistente(pool, proyectoId);
+  // Subactividad agregada a mano: al final de su fase y marcada como manual
+  const fase = datos.fase || proyecto.estado;
+  let responsable = null;
   if (datos.responsable_id) {
-    const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
+    responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
     if (!responsable) {
       throw new ErrorResponsableInvalido();
     }
+    await exigirAsignacionAOperario(pool, { proyectoId, fase }, responsable, usuarioId);
   }
 
-  // Subactividad agregada a mano: al final de su fase y marcada como manual
-  const fase = datos.fase || proyecto.estado;
   const id = await proyectoActividadesRepositorio.crear(pool, proyectoId, {
     fase,
     categoria: datos.categoria,
@@ -130,12 +231,7 @@ async function agregarActividad(pool, proyectoId, datos, usuarioId) {
   });
 
   if (actividad.responsable_id) {
-    await notificacionesServicio.notificar(pool, {
-      usuarioId: actividad.responsable_id,
-      tipo: "actividad_asignada",
-      mensaje: `Te asignaron la actividad "${actividad.descripcion}" en el proyecto ${proyecto.codigo_pry}.`,
-      enlace: `#/proyectos/${proyectoId}`,
-    });
+    await avisarAsignacion(pool, actividad, responsable, proyecto);
   }
 
   return actividad;
@@ -236,7 +332,15 @@ async function cambiosAlFinalizar(pool, anterior, datos, esCritica) {
 // opciones.porDocumento { tipo, id }: la completa el sistema con su documento
 // (sincronizarConDocumentos); queda la misma transición y auditoría.
 // datos.estado "completada" de una crítica la deja por aprobar (aprobarActividad la finaliza).
-async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } = {}) {
+// opciones.cierrePeriodo { fin, idClienteFin, sinConexion } (Fase 8a): la hora del celular con la
+// que se cierra el periodo de trabajo abierto cuando el operario la finaliza.
+async function actualizarActividad(
+  pool,
+  id,
+  datos,
+  usuarioId,
+  { porDocumento, cierrePeriodo } = {}
+) {
   const anterior = await obtenerActividad(pool, id);
   if (!porDocumento) await exigirDocumentoDeActividad(pool, anterior, datos);
 
@@ -250,11 +354,25 @@ async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } 
   if (datos.es_critica !== undefined) pedidos.es_critica = datos.es_critica ? 1 : 0;
   const esCritica = Boolean(cambiaCritica ? datos.es_critica : anterior.es_critica);
 
+  let responsable = null;
   if (datos.responsable_id) {
-    const responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
+    responsable = await usuariosRepositorio.buscarPorId(pool, datos.responsable_id);
     if (!responsable) {
       throw new ErrorResponsableInvalido();
     }
+    if (datos.responsable_id !== anterior.responsable_id) {
+      await exigirAsignacionAOperario(
+        pool,
+        { proyectoId: anterior.proyecto_id, fase: anterior.fase },
+        responsable,
+        usuarioId
+      );
+    }
+  }
+  // Fase 8a: detalle técnico, tiempo estimado y equipo (serial) del proyecto.
+  if (datos.equipo_id) await exigirEquipoDelProyecto(pool, datos.equipo_id, anterior.proyecto_id);
+  if (datos.instrucciones !== undefined) {
+    pedidos.instrucciones = String(datos.instrucciones || "").trim() || null;
   }
 
   const cambios = { ...pedidos, updated_by: usuarioId };
@@ -295,6 +413,15 @@ async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } 
   await proyectoActividadesRepositorio.actualizar(pool, id, cambios);
   const actualizada = await proyectoActividadesRepositorio.obtenerPorId(pool, id);
 
+  // Fase 8a: el periodo de trabajo abierto se cierra si la actividad deja de estar en curso
+  // (finalizada, por aprobar o devuelta a pendiente) o cambia de responsable.
+  const cambiaResponsable =
+    datos.responsable_id !== undefined &&
+    (datos.responsable_id || null) !== (anterior.responsable_id || null);
+  if (cambiaResponsable || (cambiaEstado && actualizada.estado !== ESTADOS_TRABAJO.EN_CURSO)) {
+    await cerrarPeriodoAbierto(pool, id, cierrePeriodo, usuarioId);
+  }
+
   if (cambiaEstado) {
     await transiciones.registrar(pool, {
       entidad: "actividad",
@@ -317,12 +444,9 @@ async function actualizarActividad(pool, id, datos, usuarioId, { porDocumento } 
 
   if (datos.responsable_id && datos.responsable_id !== anterior.responsable_id) {
     const proyecto = await proyectosRepositorio.obtenerPorId(pool, actualizada.proyecto_id);
-    await notificacionesServicio.notificar(pool, {
-      usuarioId: actualizada.responsable_id,
-      tipo: "actividad_asignada",
-      mensaje: `Te asignaron la actividad "${actualizada.descripcion}" en el proyecto ${proyecto.codigo_pry}.`,
-      enlace: `#/proyectos/${actualizada.proyecto_id}`,
-    });
+    await avisarAsignacion(pool, actualizada, responsable, proyecto);
+  } else if (actualizada.responsable_id && cambianFechas(anterior, datos)) {
+    await avisarCambioDeFechas(pool, actualizada, usuarioId);
   }
 
   if (
@@ -448,6 +572,21 @@ async function decidirActividad(pool, id, { aprobar, motivo }, usuarioId) {
 // Al marcar una actividad Alta o Urgente se avisa a su responsable, a los
 // responsables de las demás actividades de la misma fase y al responsable del
 // proyecto (nunca a quien hizo el cambio).
+// Fase 8a: al operario se le avisa (ERP y correo) si cambian las fechas de su tarea.
+async function avisarCambioDeFechas(pool, actividad, usuarioId) {
+  if (Number(actividad.responsable_id) === Number(usuarioId)) return;
+  const responsable = await usuariosRepositorio.buscarPorId(pool, actividad.responsable_id);
+  if (!esOperario(responsable)) return;
+  const proyecto = await proyectosRepositorio.obtenerPorId(pool, actividad.proyecto_id);
+  await notificacionesServicio.notificar(pool, {
+    usuarioId: actividad.responsable_id,
+    tipo: "actividad_fechas",
+    mensaje: `Cambiaron las fechas de la tarea "${actividad.descripcion.slice(0, 120)}" del proyecto ${proyecto.codigo_pry}.${textoFechas(actividad)}`,
+    enlace: asignacionOperarios.enlaceActividad(actividad, responsable),
+    enviarCorreo: true,
+  });
+}
+
 async function avisarPrioridad(pool, actividad, usuarioId) {
   const proyecto = await proyectosRepositorio.obtenerPorId(pool, actividad.proyecto_id);
   const deLaFase = await proyectoActividadesRepositorio.listarResponsablesDeFase(

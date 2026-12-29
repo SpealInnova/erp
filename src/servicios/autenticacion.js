@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const { estaBloqueado, calcularTrasIntentoFallido } = require("../dominio/politicaBloqueo");
+const { identificadorDeLogin, esOperario } = require("../dominio/operarios");
 const {
   ErrorCredencialesInvalidas,
   ErrorUsuarioInactivo,
@@ -10,8 +11,18 @@ const {
 
 const JWT_EXPIRA_EN = "8h";
 
-async function iniciarSesion(pool, { correo, password }) {
-  const usuario = await usuariosRepositorio.buscarPorCorreo(pool, correo);
+// Se entra con el correo o con el documento de identidad (Fase 8a). El error es el
+// mismo en los dos casos: no dice si el usuario existe.
+async function buscarUsuarioDeLogin(pool, texto) {
+  const { tipo, valor } = identificadorDeLogin(texto);
+  if (!valor) return null;
+  return tipo === "correo"
+    ? usuariosRepositorio.buscarPorCorreo(pool, valor)
+    : usuariosRepositorio.buscarPorDocumento(pool, valor);
+}
+
+async function iniciarSesion(pool, { usuario: identificador, correo, password }) {
+  const usuario = await buscarUsuarioDeLogin(pool, identificador ?? correo);
   if (!usuario) {
     throw new ErrorCredencialesInvalidas();
   }
@@ -42,7 +53,14 @@ async function iniciarSesion(pool, { correo, password }) {
 
   return {
     token,
-    usuario: { id: usuario.id, nombre: usuario.nombre, correo: usuario.correo, rol: usuario.rol },
+    usuario: {
+      id: usuario.id,
+      nombre: usuario.nombre,
+      correo: usuario.correo,
+      rol: usuario.rol,
+      // Fase 8a: el operario entra a su página (/operario).
+      operario: esOperario(usuario),
+    },
   };
 }
 

@@ -1,11 +1,19 @@
-async function crear(pool, { tabla, registroId, nombreArchivo, mimeType, tamanoBytes, driveFileId, driveEnlace, subidoPor }) {
+async function crear(pool, { tabla, registroId, nombreArchivo, mimeType, tamanoBytes, driveFileId, driveEnlace, subidoPor, idCliente }) {
   const [resultado] = await pool.query(
     `INSERT INTO archivos_adjuntos
-       (tabla, registro_id, nombre_archivo, mime_type, tamano_bytes, drive_file_id, drive_enlace, subido_por)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [tabla, registroId, nombreArchivo, mimeType, tamanoBytes, driveFileId, driveEnlace || null, subidoPor || null]
+       (tabla, registro_id, nombre_archivo, mime_type, tamano_bytes, drive_file_id, drive_enlace, subido_por, id_cliente)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [tabla, registroId, nombreArchivo, mimeType, tamanoBytes, driveFileId, driveEnlace || null, subidoPor || null, idCliente || null]
   );
   return resultado.insertId;
+}
+
+// Fase 8a: la foto que ya llegó con ese código del celular (aunque se haya quitado después).
+async function buscarPorIdCliente(pool, idCliente) {
+  const [filas] = await pool.query("SELECT * FROM archivos_adjuntos WHERE id_cliente = ?", [
+    idCliente,
+  ]);
+  return filas[0] || null;
 }
 
 async function obtenerPorId(pool, id) {
@@ -40,4 +48,11 @@ function contarArchivos(tabla, alias) {
              AND aa.deleted_at IS NULL) AS archivos`;
 }
 
-module.exports = { crear, obtenerPorId, listarPorRegistro, softDelete, contarArchivos };
+module.exports = {
+  crear,
+  buscarPorIdCliente,
+  obtenerPorId,
+  listarPorRegistro,
+  softDelete,
+  contarArchivos,
+};

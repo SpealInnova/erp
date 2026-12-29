@@ -26,7 +26,7 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
   const ids = {};
 
   const PERFILES = {
-    tecnico: { cargo: "Técnico Mantenimiento y Ensamble" },
+    tecnico: { cargo: "Gestor Comercial" },
     director: { cargo: "Director Administrativo y Financiero" },
     contador: { cargo: "Contador General" },
     comercial: { cargo: "Gerente Comercial" },
@@ -207,8 +207,9 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
         expect(r.body.usuario.permisos).toEqual(CLAVES);
         expect(r.body.usuario.superusuario).toBe(true);
       }
+      // Desde la Fase 8a un usuario inactivo queda fuera aunque su token siga vigente.
       const inactivo = await request(app).get("/auth/perfil").set(como("inactivo"));
-      expect(inactivo.body.usuario.permisos).toEqual([]);
+      expect(inactivo.status).toBe(401);
     });
   });
 
@@ -254,7 +255,7 @@ describirSiHayBD("Permisos por cargo (integración)", () => {
       ).toBe(200);
       expect(
         (await patch("inactivo", `/ordenes-compra/${oc}/estado`, { estado: "paga" })).status
-      ).toBe(403);
+      ).toBe(401);
       expect(
         (await patch("tecnico", `/ordenes-compra/${oc}/estado`, { estado: "paga" })).status
       ).toBe(403);

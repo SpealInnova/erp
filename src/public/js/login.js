@@ -31,19 +31,31 @@ formLogin.addEventListener("submit", async (evento) => {
   evento.preventDefault();
   ocultarAlerta(alertaLogin);
 
-  const correo = document.getElementById("correo").value.trim();
+  // Fase 8a: se entra con el correo o con el documento de identidad.
+  const usuario = document.getElementById("correo").value.trim();
   const password = document.getElementById("password").value;
-  if (!correo || !password) {
-    mostrarAlerta(alertaLogin, "error", "Escribe tu correo y tu contraseña.");
+  if (!usuario || !password) {
+    mostrarAlerta(alertaLogin, "error", "Escribe tu correo o tu documento, y tu contraseña.");
     return;
   }
 
   botonLogin.disabled = true;
   try {
-    const { status, cuerpo } = await enviar("/auth/login", { correo, password });
+    const { status, cuerpo } = await enviar("/auth/login", { usuario, password });
     if (status === 200) {
       sessionStorage.setItem("erp_token", cuerpo.token);
       sessionStorage.setItem("erp_usuario", cuerpo.usuario.nombre);
+      // Fase 8a: el operario va a su página; su sesión queda también en el celular para
+      // abrir sus tareas sin señal (al salir se borra).
+      if (cuerpo.usuario.operario) {
+        localStorage.setItem("erp_token_operario", cuerpo.token);
+        localStorage.setItem("erp_usuario_operario", cuerpo.usuario.nombre);
+        window.location.href = `/operario${window.location.hash}`;
+        return;
+      }
+      // Otra persona en el mismo equipo: la sesión de operario guardada no se reutiliza.
+      localStorage.removeItem("erp_token_operario");
+      localStorage.removeItem("erp_usuario_operario");
       window.location.href = "/inicio";
       return;
     }

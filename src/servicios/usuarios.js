@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const auditoria = require("./auditoria");
+const { olvidarUsuario } = require("../middlewares/restringirPerfil");
 const {
   ErrorCorreoDuplicado,
   ErrorCedulaDuplicada,
@@ -45,6 +46,7 @@ async function actualizarUsuario(pool, id, datos, usuarioId) {
   }
 
   await usuariosRepositorio.actualizar(pool, id, datos);
+  olvidarUsuario(id);
   const actualizado = await usuariosRepositorio.buscarPorId(pool, id);
 
   await auditoria.registrar(pool, {
@@ -93,4 +95,4 @@ async function crearUsuario(pool, datos, usuarioId) {
   return usuarioSinPassword;
 }
 
-module.exports = { listarUsuarios, crearUsuario, actualizarUsuario };
+module.exports = { listarUsuarios, crearUsuario, actualizarUsuario, quitarPassword };

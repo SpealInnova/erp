@@ -16,6 +16,10 @@ const TABLAS_PERMITIDAS = [
   "actas_cierre_satisfaccion",
   "pruebas_fat",
   ...TABLAS_EXPEDIENTE,
+  // Fase 8a: archivos de referencia de la actividad (planos, fotos de cómo debe quedar) y
+  // fotos de las novedades del operario.
+  "actividad_instrucciones",
+  "actividad_novedades",
 ];
 
 const subirArchivoSchema = z.object({

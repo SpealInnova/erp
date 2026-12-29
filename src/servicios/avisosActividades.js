@@ -3,6 +3,8 @@ const notificacionesRepositorio = require("../repositorios/notificacionesReposit
 const notificacionesServicio = require("./notificaciones");
 const tareasRepositorio = require("../repositorios/tareasRepositorio");
 const transiciones = require("./transiciones");
+const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
+const { esOperario } = require("../dominio/operarios");
 
 // "Por vencer": vence hoy o en los próximos DIAS_AVISO días.
 const DIAS_AVISO = 3;
@@ -18,7 +20,9 @@ const VIGENCIA_DIAS = {
 const SEIS_HORAS_MS = 6 * 60 * 60 * 1000;
 const LARGO_MAXIMO_DESCRIPCION = 120; // notificaciones.mensaje es VARCHAR(255)
 
-function enlaceActividad(actividad) {
+// Fase 8a: el operario abre la actividad en su módulo (#/produccion/tarea/:id).
+function enlaceActividad(actividad, operarios = new Set()) {
+  if (operarios.has(Number(actividad.destinatario_id))) return `#/produccion/tarea/${actividad.id}`;
   return `#/proyectos/${actividad.proyecto_id}/actividades/${actividad.id}`;
 }
 
@@ -71,8 +75,19 @@ async function generarAvisosVencimiento(pool, { usuarioId } = {}) {
     diasVencida: DIAS_VENCIDA,
     usuarioId,
   });
+  const operarios = new Set(
+    candidatas.length
+      ? (await usuariosRepositorio.listarActivosConCargo(pool))
+          .filter(esOperario)
+          .map((u) => Number(u.id))
+      : []
+  );
   const todas = [
-    ...candidatas.map((a) => ({ ...a, enlace: enlaceActividad(a), mensaje: mensajeAviso(a) })),
+    ...candidatas.map((a) => ({
+      ...a,
+      enlace: enlaceActividad(a, operarios),
+      mensaje: mensajeAviso(a),
+    })),
     ...tareas.map((t) => ({ ...t, enlace: `#/tareas/${t.id}`, mensaje: mensajeAvisoTarea(t) })),
   ];
   let creadas = 0;

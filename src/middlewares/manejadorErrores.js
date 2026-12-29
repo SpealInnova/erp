@@ -117,6 +117,7 @@ const {
   ErrorCorreoDuplicado,
   ErrorCedulaDuplicada,
   ErrorUsuarioNoEncontrado,
+  ErrorUsuarioDesactivado,
 } = require("../dominio/erroresUsuarios");
 const { ErrorNotificacionNoEncontrada } = require("../dominio/erroresNotificaciones");
 const {
@@ -163,6 +164,14 @@ const {
   ErrorArchivoNoEditable,
 } = require("../dominio/erroresArchivosAdjuntos");
 const { ErrorSinPermiso, ErrorAutoAprobacion } = require("../dominio/erroresPermisos");
+const {
+  ErrorTareaNoAsignada,
+  ErrorEstadoTarea,
+  ErrorTareaSinEvidencia,
+  ErrorEquipoInvalido,
+  ErrorNovedadNoEncontrada,
+  ErrorNovedadAtendida,
+} = require("../dominio/erroresProduccion");
 const {
   ErrorArchivoCarga,
   ErrorCargaConErrores,
@@ -254,6 +263,20 @@ function manejadorErrores(error, req, res, next) {
   }
   if (error instanceof ErrorActividadNoEncontrada) {
     return res.status(404).json({ error: error.message });
+  }
+  // Producción de los operarios (Fase 8a)
+  if (error instanceof ErrorTareaNoAsignada || error instanceof ErrorNovedadNoEncontrada) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (
+    error instanceof ErrorEstadoTarea ||
+    error instanceof ErrorTareaSinEvidencia ||
+    error instanceof ErrorNovedadAtendida
+  ) {
+    return res.status(409).json({ error: error.message });
+  }
+  if (error instanceof ErrorEquipoInvalido) {
+    return res.status(400).json({ error: error.message });
   }
   if (error instanceof ErrorTransicionInvalida) {
     return res.status(409).json({
@@ -424,7 +447,11 @@ function manejadorErrores(error, req, res, next) {
   ) {
     return res.status(400).json({ error: error.message });
   }
-  if (error instanceof ErrorCorreoDuplicado || error instanceof ErrorCedulaDuplicada) {
+  if (
+    error instanceof ErrorCorreoDuplicado ||
+    error instanceof ErrorCedulaDuplicada ||
+    error instanceof ErrorUsuarioDesactivado
+  ) {
     return res.status(409).json({ error: error.message });
   }
   if (error instanceof ErrorUsuarioNoEncontrado) {

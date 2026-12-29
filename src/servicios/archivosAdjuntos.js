@@ -14,6 +14,7 @@ const salidasDisenoRepositorio = require("../repositorios/salidasDisenoRepositor
 const verificacionesRepositorio = require("../repositorios/verificacionesRepositorio");
 const validacionesRepositorio = require("../repositorios/validacionesRepositorio");
 const cambiosDisenoRepositorio = require("../repositorios/cambiosDisenoRepositorio");
+const novedadesRepositorio = require("../repositorios/novedadesRepositorio");
 const expedienteCarpetaDrive = require("./expedienteCarpetaDrive");
 const auditoria = require("./auditoria");
 const archivosExpediente = require("../dominio/archivosExpediente");
@@ -43,6 +44,9 @@ const VERIFICADORES_POR_TABLA = {
   verificaciones: verificacionesRepositorio.obtenerPorId,
   validaciones: validacionesRepositorio.obtenerPorId,
   cambios_diseno: cambiosDisenoRepositorio.obtenerPorId,
+  // Fase 8a: registro_id es la actividad (archivos de referencia) o la novedad.
+  actividad_instrucciones: proyectoActividadesRepositorio.obtenerPorId,
+  actividad_novedades: novedadesRepositorio.obtenerPorId,
 };
 
 async function verificarRegistroExiste(pool, tabla, registroId) {
@@ -83,7 +87,13 @@ function exigirArchivoValido(tabla, archivo, nombre) {
   throw new ErrorTipoArchivoNoPermitido(problema.mensaje);
 }
 
-async function subirArchivo(pool, { tabla, registroId, archivo }, usuarioId) {
+// idCliente (Fase 8a): código que genera el celular para una foto tomada sin conexión. Si ya
+// llegó, devuelve el archivo que ya está y no lo sube otra vez.
+async function subirArchivo(pool, { tabla, registroId, archivo, idCliente = null }, usuarioId) {
+  if (idCliente) {
+    const existente = await archivosAdjuntosRepositorio.buscarPorIdCliente(pool, idCliente);
+    if (existente) return existente;
+  }
   const registroPadre = await verificarRegistroExiste(pool, tabla, registroId);
   const nombreArchivo = Buffer.from(archivo.originalname, "latin1").toString("utf8");
   exigirArchivoValido(tabla, archivo, nombreArchivo);
@@ -106,16 +116,26 @@ async function subirArchivo(pool, { tabla, registroId, archivo }, usuarioId) {
     parentId: carpetaId,
   });
 
-  const id = await archivosAdjuntosRepositorio.crear(pool, {
-    tabla,
-    registroId,
-    nombreArchivo,
-    mimeType: archivo.mimetype,
-    tamanoBytes: archivo.size,
-    driveFileId,
-    driveEnlace,
-    subidoPor: usuarioId,
-  });
+  let id;
+  try {
+    id = await archivosAdjuntosRepositorio.crear(pool, {
+      tabla,
+      registroId,
+      nombreArchivo,
+      mimeType: archivo.mimetype,
+      tamanoBytes: archivo.size,
+      driveFileId,
+      driveEnlace,
+      subidoPor: usuarioId,
+      idCliente,
+    });
+  } catch (error) {
+    // Dos envíos de la misma foto a la vez: queda la primera.
+    if (idCliente && error.code === "ER_DUP_ENTRY") {
+      return archivosAdjuntosRepositorio.buscarPorIdCliente(pool, idCliente);
+    }
+    throw error;
+  }
   const registro = await archivosAdjuntosRepositorio.obtenerPorId(pool, id);
 
   await auditoria.registrar(pool, {

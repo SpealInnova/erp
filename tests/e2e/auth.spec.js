@@ -15,7 +15,7 @@ test.describe("Autenticación", () => {
     await page.click("#boton-login");
 
     const alerta = page.locator("#alerta-login");
-    await expect(alerta).toContainText("Correo o contraseña incorrectos");
+    await expect(alerta).toContainText("Usuario o contraseña incorrectos");
     await expect(page).toHaveURL(/login/);
   });
 });

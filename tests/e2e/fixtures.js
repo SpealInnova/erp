@@ -1,7 +1,8 @@
 const PASSWORD = "ClaveSegura123";
 
 // El principal aprueba y versiona (Gerente General: todos los permisos); el
-// colega es técnico, sin permisos restringidos (dominio/permisos.js).
+// colega es Gestor Comercial, sin permisos restringidos (dominio/permisos.js). No es
+// técnico: desde la Fase 8a los operarios solo entran a su módulo.
 const USUARIO_PRINCIPAL = {
   nombre: "QA Principal E2E",
   correo: "e2e.principal@speal.test",
@@ -11,7 +12,7 @@ const USUARIO_PRINCIPAL = {
 const USUARIO_COLEGA = {
   nombre: "QA Colega E2E",
   correo: "e2e.colega@speal.test",
-  cargo: "Técnico Mantenimiento y Ensamble",
+  cargo: "Gestor Comercial",
 };
 
 const PREFIJO_DATOS_E2E = "E2E";

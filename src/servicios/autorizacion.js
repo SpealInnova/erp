@@ -23,6 +23,8 @@ const ACCIONES = {
   registrar_inventario: "Registrar ítems y movimientos de almacén",
   registrar_inventario_gases: "Registrar ítems y movimientos de gases",
   crear_item_inventario: "Crear ítems del inventario",
+  gestionar_operarios: "Crear y administrar los usuarios operarios",
+  asignar_operarios: "Asignar actividades a operarios en cualquier etapa",
 };
 
 function mensajeSinPermiso(clave, otras = []) {

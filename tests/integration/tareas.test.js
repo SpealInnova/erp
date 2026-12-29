@@ -37,7 +37,7 @@ describirSiHayBD("Gestor de tareas, tablero general y acceso al gerencial (integ
     pool = crearPool();
     for (const [clave, cargo] of [
       ["creador", null],
-      ["responsable", "Técnico Mantenimiento y Ensamble"],
+      ["responsable", "Gestor Comercial"],
       ["ajeno", null],
       ["director", "Director de Operaciones y Producción"],
     ]) {

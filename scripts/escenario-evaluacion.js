@@ -850,6 +850,122 @@ async function recorrer(api, s, evidencia) {
     { numero_serie: `${SERIAL_PLANTA}-X` },
     409
   );
+
+  // 4e. Fase 8a (Calidad 4: asignación de personal y tiempos de mano de obra). Producción (aquí,
+  // el admin) crea dos operarios y les asigna tareas de la etapa con instrucciones, tiempo
+  // estimado y el equipo; el primero trabaja desde el celular (iniciar, foto, pausar, novedad y
+  // finalizar) y Producción responde la novedad. El segundo deja su tarea pendiente.
+  const operarios = [];
+  for (const [n, cargo] of [
+    [1, "Operario de Planta"],
+    [2, "Técnico Mantenimiento y Ensamble"],
+  ]) {
+    operarios.push(
+      (
+        await api.post(
+          "/produccion/operarios",
+          {
+            nombre: `Operario Ficticio ${n} ${s}`,
+            correo: `operario${n}-${s}@speal.local`,
+            cedula: `7${parseInt(s, 16)}${n}`,
+            cargo,
+          },
+          "Operario"
+        )
+      ).principal
+    );
+  }
+  const porAsignar = (await api.get(`/proyectos/${proyecto.id}/actividades`)).datos.actividades
+    .filter(
+      (a) =>
+        a.fase === "produccion" &&
+        a.estado === "pendiente" &&
+        !a.es_critica &&
+        !actividadConDocumento(a)
+    )
+    .slice(0, 2);
+  for (const [i, tarea] of porAsignar.entries()) {
+    await api.put(
+      `/proyectos/${proyecto.id}/actividades/${tarea.id}`,
+      {
+        responsable_id: operarios[i].id,
+        instrucciones: `${tarea.descripcion}: según la lista de materiales y los planos del expediente.`,
+        tiempo_estimado_min: i === 0 ? 240 : 120,
+        equipo_id: equipoPlanta.id,
+      },
+      "Asignar tarea al operario"
+    );
+  }
+  const [tareaA, tareaB] = porAsignar;
+  const operarioA = await api.como(operarios[0]);
+  const operarioB = await api.como(operarios[1]);
+  const rutaA = `/produccion/mis-tareas/${tareaA.id}`;
+  const idInicio = crypto.randomUUID();
+  await operarioA.post(`${rutaA}/iniciar`, { id_cliente: idInicio }, "Operario: iniciar");
+  // Sin señal el celular puede reenviar el mismo registro: cuenta uno (no es un paso).
+  await operarioA.intentar("POST", `${rutaA}/iniciar`, { id_cliente: idInicio });
+  const foto = new FormData();
+  foto.append(
+    "archivo",
+    new Blob([Buffer.from("foto-de-avance")], { type: "image/jpeg" }),
+    "avance.jpg"
+  );
+  foto.append("id_cliente", crypto.randomUUID());
+  await operarioA.subir(`${rutaA}/fotos`, foto, "Operario: foto");
+  await operarioA.post(`${rutaA}/pausar`, { id_cliente: crypto.randomUUID() }, "Operario: pausar");
+  const novedad = (
+    await operarioA.post(
+      `${rutaA}/novedades`,
+      {
+        id_cliente: crypto.randomUUID(),
+        tipo: "falta_material",
+        descripcion: 'Faltan 4 racores de 1/2" para el manifold',
+        detiene: false,
+      },
+      "Operario: novedad"
+    )
+  ).principal;
+  await operarioA.post(
+    `${rutaA}/finalizar`,
+    { id_cliente: crypto.randomUUID() },
+    "Operario: finalizar"
+  );
+  await api.post(
+    `/produccion/novedades/${novedad.id}/respuesta`,
+    { respuesta: "Los racores llegan mañana con la OC del proyecto." },
+    "Responder novedad"
+  );
+  const consulta = await operarioB.intentar("GET", "/clientes");
+  prevenidas.push({
+    que: "Un operario consulta los clientes",
+    antes: "Fase 8a",
+    esperado: 403,
+    ...consulta,
+    ok: consulta.estado === 403,
+  });
+  const sinEvidencia = await operarioB.intentar(
+    "POST",
+    `/produccion/mis-tareas/${tareaB.id}/finalizar`,
+    {}
+  );
+  prevenidas.push({
+    que: "Finalizar una tarea de producción sin foto ni evidencia",
+    antes: "Calidad 4",
+    esperado: 409,
+    ...sinEvidencia,
+    ok: sinEvidencia.estado === 409,
+  });
+  const terminada = (await operarioA.get(rutaA)).datos.tarea;
+  const { operarios: enTablero } = (await api.get("/produccion/tablero")).datos;
+  const filaB = enTablero.find((o) => o.id === operarios[1].id);
+  codigos.produccion8a = {
+    operarios: operarios.length,
+    estado_a: terminada.estado_operario,
+    periodos_a: terminada.periodos.length,
+    fotos_a: terminada.fotos.length,
+    novedad_atendida: Boolean(terminada.novedades[0]?.atendida_en),
+    pendientes_b: filaB ? filaB.pendientes : null,
+  };
   await fase("calidad_fat");
   await intento(
     "Pasar a Logística sin la FAT del equipo",
@@ -1323,8 +1439,23 @@ async function principal() {
       r7d.rentabilidad_real || 0
     )} (${coma(r7d.margen_real)} %)`
   );
+  const p8 = c.produccion8a;
+  const produccionOk =
+    p8.operarios === 2 &&
+    p8.estado_a === "finalizada" &&
+    p8.periodos_a === 1 &&
+    p8.fotos_a === 1 &&
+    p8.novedad_atendida &&
+    p8.pendientes_b === 1;
   console.log(
-    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6 y la 7a a la 7d (el ERP las rechaza):"
+    `Fase 8a: ${p8.operarios} operarios. ${produccionOk ? "✓" : "✗"} el primero finalizó su tarea (${
+      p8.estado_a
+    }) con ${p8.periodos_a} periodo (el inicio enviado dos veces cuenta uno), ${p8.fotos_a} foto y la novedad ${
+      p8.novedad_atendida ? "atendida" : "sin atender"
+    }; el segundo tiene ${p8.pendientes_b} tarea pendiente en el tablero`
+  );
+  console.log(
+    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a a la 7d y la 8a (el ERP las rechaza):"
   );
   c.prevenidas.forEach((p) =>
     console.log(
@@ -1347,7 +1478,8 @@ async function principal() {
     !presupuestoOk ||
     !falla ||
     !calidadOk ||
-    !costosOk
+    !costosOk ||
+    !produccionOk
   ) {
     process.exitCode = 1;
   }

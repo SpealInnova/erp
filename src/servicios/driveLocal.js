@@ -67,4 +67,25 @@ async function subirArchivo({ nombre, buffer, parentId }) {
   return { driveFileId: id, driveEnlace: enlace };
 }
 
-module.exports = { activo, carpetaRaiz, crearCarpeta, renombrarCarpeta, subirArchivo, RUTA_WEB };
+// Fase 8a: el contenido de un archivo subido aquí (lo descarga el operario desde su tarea).
+async function leerArchivo(id) {
+  if (!/^local-[0-9a-f]{16}$/.test(String(id))) throw new Error(`Archivo local no válido: ${id}`);
+  const raiz = carpetaRaiz();
+  const carpetas = await fs.readdir(raiz, { withFileTypes: true });
+  for (const carpeta of carpetas.filter((c) => c.isDirectory())) {
+    const archivos = await fs.readdir(path.join(raiz, carpeta.name));
+    const nombre = archivos.find((a) => a.startsWith(`${id}__`));
+    if (nombre) return fs.readFile(path.join(raiz, carpeta.name, nombre));
+  }
+  throw new Error(`Archivo local no encontrado: ${id}`);
+}
+
+module.exports = {
+  activo,
+  carpetaRaiz,
+  crearCarpeta,
+  renombrarCarpeta,
+  subirArchivo,
+  leerArchivo,
+  RUTA_WEB,
+};

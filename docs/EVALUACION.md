@@ -801,7 +801,49 @@ Quinta etapa de los ajustes pedidos por Calidad (SIG-HSEQ, fila 7.6).
     cambiada a mano se detectó y, al devolverla, volvió a quedar íntegra;
   - auditor: D22 sin cambios; revisión de sitio local: 72 de 72 pantallas.
 
+## Fase 8a: tareas de producción de los operarios (2026-12-28)
+
+Primera etapa del proceso de fabricación pedido por Calidad (SIG-HSEQ, sección 4: asignación de
+personal y tiempos, registro de tiempos de mano de obra).
+
+- **Operarios:** "Operario de Planta" y "Técnico Mantenimiento y Ensamble". Los crean el Director
+  de Operaciones y el Jefe SIG (Producción › Operarios), sin contraseña: les llega el enlace para
+  crearla. Entran con el correo o el documento y solo ven su página `/operario`; el servidor les
+  niega lo demás (403). Un usuario desactivado queda fuera en un minuto (antes, hasta 8 horas).
+- **Asignación:** el Director de Operaciones en cualquier etapa y el responsable de cada etapa en
+  la suya (403 para los demás). La actividad suma instrucciones, tiempo estimado, equipo (serial) y
+  archivos de referencia. Al asignar o cambiar fechas, aviso en el ERP y por correo.
+- **Operario:** Iniciar y Pausar (periodos de trabajo), fotos desde la cámara o la galería,
+  novedades (si detiene la tarea, cierra el periodo) y Finalizar (pide una evidencia; vencida pide
+  la causa; crítica queda por aprobar).
+- **Sin señal:** lo hecho queda en el celular y sube en orden al volver la señal. Cada registro
+  lleva su identificador: si llega dos veces cuenta una. La hora del celular se acota (no futura, no
+  de hace más de 7 días ni anterior al periodo previo).
+- **Producción:** Tablero (por operario y "Por asignar"), Novedades (responder) y, en la ventana de
+  la actividad, "Para el operario" con el tiempo trabajado frente al estimado.
+- **Migraciones 139 a 142:** aditivas y repetibles (3 columnas en `proyecto_actividades`, 2 tablas
+  nuevas y `id_cliente` en `archivos_adjuntos`). `docs/prechequeo-produccion.sql`, secciones 36 a 38.
+- **Escenario:** Producción crea 2 operarios y les asigna una tarea de la etapa a cada uno (con
+  instrucciones, tiempo estimado y el equipo); el primero inicia (el mismo inicio enviado dos veces
+  cuenta uno), sube una foto, pausa, reporta una novedad y finaliza, y Producción la responde.
+  Prevenidas nuevas: un operario consulta los clientes (403) y finalizar sin evidencia (409).
+- **Medición (2026-12-28, `erp_eval`):**
+  - migraciones 139 a 142 ejecutadas otra vez a mano, sin error;
+  - escenario: 31 prevenidas (29 en la 7e); 106 peticiones, 354 campos digitados y 163 elegidos
+    (96, 334 y 159 en la 7d); ninguna desconexión nueva del proyecto;
+  - revisión de sitio local: 75 de 75 pantallas (72 más Producción › Tablero, Novedades y
+    Operarios).
+
 ## Pruebas
+
+- `tests/unit/operarios.test.js`, `tests/unit/produccionOperarios.test.js`,
+  `tests/integration/operarios.test.js`, `tests/integration/produccionOperario.test.js`,
+  `tests/e2e/operarios.spec.js` y `tests/e2e/produccionOperario.spec.js`: la Fase 8a (login con
+  documento con y sin puntos; operario con 403 fuera de su módulo; usuario desactivado fuera;
+  Calidad no crea otros cargos; quién asigna; equipo de otro proyecto 400; aviso por asignación y
+  por cambio de fechas; el operario solo ve lo suyo; el mismo registro dos veces cuenta uno; hora
+  futura acotada; finalizar sin evidencia 409; novedad que detiene; responder una vez; en el
+  celular, con y sin señal, con la respuesta del servidor perdida y reenviada).
 
 - `tests/unit/cadenaAuditoria.test.js`, `tests/integration/integridadAuditoria.test.js` y
   `tests/e2e/auditoria.spec.js`: la Fase 7e (sello que depende del anterior, del id, la fecha y el

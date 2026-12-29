@@ -27,6 +27,11 @@ const actualizarActividadSchema = z
     es_critica: z.boolean().optional(),
     causa_retraso: z.enum(Object.keys(CAUSAS_RETRASO)).optional(),
     causa_retraso_detalle: z.string().trim().max(500).optional(),
+    // Fase 8a: detalle técnico para el operario, tiempo estimado (minutos) y equipo (serial)
+    // del proyecto. null los quita.
+    instrucciones: z.union([z.null(), z.string().max(5000)]).optional(),
+    tiempo_estimado_min: z.union([z.null(), z.coerce.number().int().min(1).max(60000)]).optional(),
+    equipo_id: z.union([z.null(), z.coerce.number().int().positive()]).optional(),
   })
   .superRefine((datos, ctx) => {
     if (datos.fecha_inicio && datos.fecha_fin && datos.fecha_fin < datos.fecha_inicio) {

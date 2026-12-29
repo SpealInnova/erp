@@ -1,0 +1,104 @@
+// Periodos de trabajo de las actividades (Fase 8a, tabla actividad_periodos_trabajo).
+// `conexion` puede ser el pool o la conexión de una transacción.
+
+async function obtenerPorId(conexion, id) {
+  const [filas] = await conexion.query("SELECT * FROM actividad_periodos_trabajo WHERE id = ?", [
+    id,
+  ]);
+  return filas[0] || null;
+}
+
+// El periodo abierto de la actividad (a lo sumo uno). bloquear: FOR UPDATE.
+async function obtenerAbierto(conexion, actividadId, { bloquear = false } = {}) {
+  const [filas] = await conexion.query(
+    `SELECT * FROM actividad_periodos_trabajo WHERE actividad_id = ? AND fin IS NULL
+      ORDER BY id DESC LIMIT 1 ${bloquear ? "FOR UPDATE" : ""}`,
+    [actividadId]
+  );
+  return filas[0] || null;
+}
+
+// Fin del último periodo cerrado de la actividad: un periodo nuevo no empieza antes.
+async function ultimoFin(conexion, actividadId) {
+  const [[fila]] = await conexion.query(
+    "SELECT MAX(fin) AS fin FROM actividad_periodos_trabajo WHERE actividad_id = ?",
+    [actividadId]
+  );
+  return fila.fin || null;
+}
+
+async function buscarPorIdCliente(conexion, idCliente) {
+  if (!idCliente) return null;
+  const [filas] = await conexion.query(
+    "SELECT * FROM actividad_periodos_trabajo WHERE id_cliente = ? OR id_cliente_fin = ? LIMIT 1",
+    [idCliente, idCliente]
+  );
+  return filas[0] || null;
+}
+
+async function crear(conexion, { actividadId, usuarioId, inicio, idCliente, sinConexion }) {
+  const [resultado] = await conexion.query(
+    `INSERT INTO actividad_periodos_trabajo
+       (actividad_id, usuario_id, inicio, id_cliente, sin_conexion)
+     VALUES (?, ?, ?, ?, ?)`,
+    [actividadId, usuarioId, inicio, idCliente || null, sinConexion ? 1 : 0]
+  );
+  return resultado.insertId;
+}
+
+async function cerrar(conexion, id, { fin, idClienteFin, sinConexion }) {
+  await conexion.query(
+    `UPDATE actividad_periodos_trabajo
+        SET fin = ?, id_cliente_fin = ?, cerrado_en = NOW(),
+            sin_conexion = sin_conexion OR ?
+      WHERE id = ? AND fin IS NULL`,
+    [fin, idClienteFin || null, sinConexion ? 1 : 0, id]
+  );
+}
+
+// Periodos de una actividad, del más antiguo al más reciente, con el nombre de quien trabajó.
+async function listarPorActividad(conexion, actividadId) {
+  const [filas] = await conexion.query(
+    `SELECT pt.id, pt.actividad_id, pt.usuario_id, pt.inicio, pt.fin, pt.sin_conexion,
+            u.nombre AS usuario_nombre
+       FROM actividad_periodos_trabajo pt
+       JOIN usuarios u ON u.id = pt.usuario_id
+      WHERE pt.actividad_id = ?
+      ORDER BY pt.inicio, pt.id`,
+    [actividadId]
+  );
+  return filas;
+}
+
+// Periodos de varias actividades (para sumar el tiempo trabajado de una lista).
+async function listarPorActividades(conexion, actividadIds) {
+  if (!actividadIds.length) return [];
+  const [filas] = await conexion.query(
+    `SELECT actividad_id, usuario_id, inicio, fin FROM actividad_periodos_trabajo
+      WHERE actividad_id IN (?)`,
+    [actividadIds]
+  );
+  return filas;
+}
+
+// Periodos de los operarios que tocan el intervalo [desde, ahora] (horas de hoy y de la semana).
+async function listarDesde(conexion, desde) {
+  const [filas] = await conexion.query(
+    `SELECT usuario_id, actividad_id, inicio, fin FROM actividad_periodos_trabajo
+      WHERE fin IS NULL OR fin >= ?`,
+    [desde]
+  );
+  return filas;
+}
+
+module.exports = {
+  obtenerPorId,
+  obtenerAbierto,
+  ultimoFin,
+  buscarPorIdCliente,
+  crear,
+  cerrar,
+  listarPorActividad,
+  listarPorActividades,
+  listarDesde,
+};

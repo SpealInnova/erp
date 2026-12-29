@@ -1,0 +1,330 @@
+/* Módulo Producción (Fase 8a): operarios, tablero y vista del operario en el celular. */
+.acciones-fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* --- Página del operario (/operario), primero el celular --- */
+.pagina-operario {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--fuente);
+}
+
+.barra-operario {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--surface);
+  box-shadow: var(--relieve-suave);
+}
+
+.barra-operario .marca {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.barra-operario-acciones {
+  display: flex;
+  gap: 8px;
+}
+
+#btn-avisos {
+  position: relative;
+}
+
+.panel-avisos {
+  position: absolute;
+  top: 56px;
+  right: 8px;
+  z-index: 40;
+  width: min(360px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--surface);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-3);
+}
+
+.panel-avisos .notificacion-item {
+  display: block;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.panel-avisos .notificacion-item.no-leida {
+  background: var(--accent-tint);
+}
+
+.panel-avisos .notificacion-mensaje,
+.panel-avisos .notificacion-fecha {
+  display: block;
+}
+
+.panel-avisos .notificacion-fecha {
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+}
+
+.solo-lector {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.estado-sincronizacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 0.875rem;
+}
+
+.estado-sincronizacion.estado-ok {
+  background: var(--good-tint);
+  color: var(--good);
+}
+
+.estado-sincronizacion.estado-aviso {
+  background: var(--warn-tint);
+  color: var(--ink);
+}
+
+.registro-con-error {
+  width: 100%;
+  padding: 8px 0 0;
+}
+
+.registro-con-error p {
+  margin: 0 0 6px;
+  color: var(--crit);
+}
+
+.contenido-operario {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px 16px 80px;
+}
+
+.filtros-periodo {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.lista-tareas {
+  display: grid;
+  gap: 12px;
+}
+
+.tarjeta-tarea {
+  display: block;
+  padding: 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--relieve-suave);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.tarjeta-tarea h3 {
+  margin: 8px 0 6px;
+  font-size: 1.05rem;
+}
+
+.tarjeta-tarea-marcas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tarjeta-tarea-dato {
+  margin: 2px 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.volver {
+  display: inline-block;
+  margin: 0 0 12px;
+  padding: 8px 0;
+  font-weight: 600;
+}
+
+/* Botones grandes para usar con guantes o con el pulgar. */
+.acciones-tarea {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.boton-accion {
+  min-height: 52px;
+  font-size: 1rem;
+}
+
+.seccion-tarea {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--relieve-suave);
+}
+
+.seccion-tarea h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.instrucciones {
+  white-space: pre-wrap;
+}
+
+.miniaturas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.miniatura {
+  margin: 0;
+  cursor: pointer;
+}
+
+.miniatura img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.miniatura figcaption {
+  font-size: 0.7rem;
+  color: var(--ink-mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miniatura.por-subir figcaption {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.lista-novedades {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.novedad {
+  padding: 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.novedad p {
+  margin: 4px 0;
+}
+
+.novedad .respuesta {
+  color: var(--good);
+}
+
+.dialogo-operario {
+  width: min(520px, calc(100vw - 24px));
+  border: none;
+  border-radius: var(--r-md);
+  padding: 18px;
+  box-shadow: var(--shadow-3);
+}
+
+.dialogo-operario label {
+  display: block;
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+
+.dialogo-operario select,
+.dialogo-operario textarea,
+.dialogo-operario input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 1rem;
+  padding: 10px;
+}
+
+.dialogo-operario .casilla {
+  font-weight: normal;
+}
+
+/* --- Producción: tablero y novedades --- */
+.tablero-operarios {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0 0 20px;
+}
+
+.tarjeta-operario {
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--relieve-suave);
+}
+
+.tarjeta-operario h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.cifras-operario {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+/* "Para el operario" en la ventana de la actividad (produccionActividad.js) */
+.produccion-actividad > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.produccion-actividad[open] > summary {
+  margin-bottom: 12px;
+}
+.produccion-actividad textarea {
+  width: 100%;
+  font: inherit;
+}
+.produccion-actividad h5 {
+  margin: 16px 0 6px;
+}
+.produccion-actividad-lista {
+  margin: 0;
+  padding-left: 18px;
+}
+.produccion-actividad-lista li {
+  margin-bottom: 8px;
+}

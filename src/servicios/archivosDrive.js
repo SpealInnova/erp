@@ -51,4 +51,16 @@ async function renombrarCarpeta({ carpetaId, nombre }) {
   await drive.files.update({ fileId: carpetaId, requestBody: { name: nombre } });
 }
 
-module.exports = { subirArchivo, crearCarpeta, renombrarCarpeta };
+// Fase 8a: el contenido de un archivo (Buffer), para que el operario vea planos y fotos desde el
+// ERP sin tener acceso a la carpeta de Drive.
+async function descargarArchivo(driveFileId) {
+  if (driveLocal.activo()) return driveLocal.leerArchivo(driveFileId);
+  const drive = crearClienteDrive();
+  const respuesta = await drive.files.get(
+    { fileId: driveFileId, alt: "media" },
+    { responseType: "arraybuffer" }
+  );
+  return Buffer.from(respuesta.data);
+}
+
+module.exports = { subirArchivo, crearCarpeta, renombrarCarpeta, descargarArchivo };

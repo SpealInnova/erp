@@ -1042,8 +1042,14 @@
         quitar
       );
 
+      // Para el operario (Fase 8a): instrucciones, tiempo estimado, equipo,
+      // archivos de referencia, tiempo trabajado y novedades.
+      const paraOperario = window.produccionActividad
+        ? window.produccionActividad.seccion(proyectoId, actividad)
+        : "";
+
       const cuerpo = crear("div", "dialogo-cuerpo");
-      cuerpo.append(mensaje, form, evidencias, zonaQuitar);
+      cuerpo.append(mensaje, form, evidencias, paraOperario, zonaQuitar);
       dialogo.append(cabecera, cuerpo);
 
       // La ventana tiene sus propios Guardar/Cancelar: sus formularios no

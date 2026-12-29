@@ -49,7 +49,9 @@ const { crearEquiposRutas } = require("./rutas/equiposRutas");
 const { crearProyectoModelosRutas } = require("./rutas/proyectoModelosRutas");
 const { crearVersionesRutas } = require("./rutas/versionesRutas");
 const { crearInventarioRutas } = require("./rutas/inventarioRutas");
+const { crearProduccionRutas } = require("./rutas/produccionRutas");
 const { requireAuth } = require("./middlewares/requireAuth");
+const { crearRestriccionPorPerfil } = require("./middlewares/restringirPerfil");
 const { manejadorErrores } = require("./middlewares/manejadorErrores");
 
 function crearApp() {
@@ -89,6 +91,8 @@ function crearApp() {
     res.sendFile(path.join(carpetaPublica, "restablecer-password.html"))
   );
   app.get("/inicio", (req, res) => res.sendFile(path.join(carpetaPublica, "inicio.html")));
+  // Fase 8a: página del operario (primero el celular, funciona sin señal).
+  app.get("/operario", (req, res) => res.sendFile(path.join(carpetaPublica, "operario.html")));
 
   app.get("/health/db", async (req, res) => {
     try {
@@ -99,6 +103,8 @@ function crearApp() {
     }
   });
 
+  // Usuario desactivado fuera y operarios solo en su módulo (Fase 8a).
+  app.use(crearRestriccionPorPerfil(pool));
   app.use("/auth", crearAuthRutas(pool));
   app.use("/clientes", requireAuth, crearClientesRutas(pool));
   app.use("/proyectos", requireAuth, crearProyectosRutas(pool));
@@ -190,6 +196,7 @@ function crearApp() {
   app.use("/equipos", requireAuth, crearEquiposRutas(pool));
   app.use("/versiones", requireAuth, crearVersionesRutas(pool));
   app.use("/inventario", requireAuth, crearInventarioRutas(pool));
+  app.use("/produccion", requireAuth, crearProduccionRutas(pool));
   app.use("/centros-costo", requireAuth, crearCentrosCostoRutas(pool));
   app.use("/niveles-aprobacion", requireAuth, crearNivelesAprobacionRutas(pool));
 

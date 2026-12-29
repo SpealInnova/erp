@@ -2,6 +2,7 @@ const autenticacion = require("../servicios/autenticacion");
 const recuperacionPassword = require("../servicios/recuperacionPassword");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const { permisosDe, esSuperusuario } = require("../dominio/permisos");
+const { esOperario } = require("../dominio/operarios");
 const {
   loginSchema,
   solicitarRecuperacionSchema,
@@ -40,6 +41,8 @@ function crearAuthControlador(pool) {
         permisos: permisosDe(usuario),
         // exento de la regla "quien crea no aprueba" (admin o Gerente General)
         superusuario: Boolean(usuario && usuario.activo) && esSuperusuario(usuario),
+        // Fase 8a: el operario solo ve su módulo (el servidor le niega lo demás).
+        operario: esOperario(usuario),
       },
     });
   }
