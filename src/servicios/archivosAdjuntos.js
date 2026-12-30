@@ -15,6 +15,7 @@ const verificacionesRepositorio = require("../repositorios/verificacionesReposit
 const validacionesRepositorio = require("../repositorios/validacionesRepositorio");
 const cambiosDisenoRepositorio = require("../repositorios/cambiosDisenoRepositorio");
 const novedadesRepositorio = require("../repositorios/novedadesRepositorio");
+const ausenciasRepositorio = require("../repositorios/ausenciasRepositorio");
 const expedienteCarpetaDrive = require("./expedienteCarpetaDrive");
 const auditoria = require("./auditoria");
 const archivosExpediente = require("../dominio/archivosExpediente");
@@ -47,7 +48,13 @@ const VERIFICADORES_POR_TABLA = {
   // Fase 8a: registro_id es la actividad (archivos de referencia) o la novedad.
   actividad_instrucciones: proyectoActividadesRepositorio.obtenerPorId,
   actividad_novedades: novedadesRepositorio.obtenerPorId,
+  // Fase 8a-3: soporte de una ausencia. Solo por las rutas de Producción (servicios/ausencias.js),
+  // que dejan verlo al operario, a Talento Humano y a SST: las rutas generales no lo aceptan.
+  ausencias: ausenciasRepositorio.obtenerPorId,
 };
+
+// Tablas cuyos archivos no se listan ni se quitan por las rutas generales (/archivos-adjuntos).
+const TABLAS_RESERVADAS = ["ausencias"];
 
 async function verificarRegistroExiste(pool, tabla, registroId) {
   const verificador = VERIFICADORES_POR_TABLA[tabla];
@@ -89,7 +96,13 @@ function exigirArchivoValido(tabla, archivo, nombre) {
 
 // idCliente (Fase 8a): código que genera el celular para una foto tomada sin conexión. Si ya
 // llegó, devuelve el archivo que ya está y no lo sube otra vez.
-async function subirArchivo(pool, { tabla, registroId, archivo, idCliente = null }, usuarioId) {
+// carpetaId (Fase 8a-3): la carpeta de Drive cuando el registro no es de un proyecto (soportes de
+// ausencias, en DRIVE_FOLDER_ID).
+async function subirArchivo(
+  pool,
+  { tabla, registroId, archivo, idCliente = null, carpetaId: carpetaFija = null },
+  usuarioId
+) {
   if (idCliente) {
     const existente = await archivosAdjuntosRepositorio.buscarPorIdCliente(pool, idCliente);
     if (existente) return existente;
@@ -101,13 +114,17 @@ async function subirArchivo(pool, { tabla, registroId, archivo, idCliente = null
   const { expedienteId, motivo } = await edicionDe(pool, tabla, registroPadre);
   if (motivo) throw new ErrorArchivoNoEditable(motivo);
 
-  // Los del expediente van a su carpeta; los demás, a la de la fase de su proyecto.
-  const carpetaId = expedienteId
-    ? await expedienteCarpetaDrive.carpetaDelExpediente(pool, expedienteId)
-    : await proyectoCarpetasDrive.obtenerCarpetaParaArchivo(pool, {
-        tabla,
-        registro: registroPadre,
-      });
+  // Los del expediente van a su carpeta; los reservados (soporte de una ausencia, 8a-3), a la
+  // que se indique o a la raíz (DRIVE_FOLDER_ID); los demás, a la de la fase de su proyecto.
+  const carpetaId =
+    carpetaFija || TABLAS_RESERVADAS.includes(tabla)
+      ? carpetaFija
+      : expedienteId
+        ? await expedienteCarpetaDrive.carpetaDelExpediente(pool, expedienteId)
+        : await proyectoCarpetasDrive.obtenerCarpetaParaArchivo(pool, {
+            tabla,
+            registro: registroPadre,
+          });
 
   const { driveFileId, driveEnlace } = await archivosDrive.subirArchivo({
     nombre: nombreArchivo,
@@ -152,6 +169,7 @@ async function subirArchivo(pool, { tabla, registroId, archivo, idCliente = null
 
 // Con lo que acepta el selector (accept) y si se pueden subir o quitar (Fase 6b).
 async function listarArchivos(pool, tabla, registroId) {
+  if (TABLAS_RESERVADAS.includes(tabla)) throw new ErrorTablaNoPermitida();
   const registro = await verificarRegistroExiste(pool, tabla, registroId);
   const { motivo } = await edicionDe(pool, tabla, registro);
   return {
@@ -165,7 +183,7 @@ async function listarArchivos(pool, tabla, registroId) {
 
 async function eliminarArchivo(pool, id, usuarioId) {
   const archivo = await archivosAdjuntosRepositorio.obtenerPorId(pool, id);
-  if (!archivo) {
+  if (!archivo || TABLAS_RESERVADAS.includes(archivo.tabla)) {
     throw new ErrorArchivoNoEncontrado();
   }
   if (archivosExpediente.esDelExpediente(archivo.tabla)) {
@@ -188,4 +206,4 @@ async function eliminarArchivo(pool, id, usuarioId) {
   });
 }
 
-module.exports = { subirArchivo, listarArchivos, eliminarArchivo };
+module.exports = { TABLAS_RESERVADAS, subirArchivo, listarArchivos, eliminarArchivo };

@@ -63,6 +63,29 @@ function fechaFinPermitida(fechaFin, hoy) {
   return !fechaFin || String(fechaFin).slice(0, 10) >= hoy;
 }
 
+// Ids a los que se avisa una solicitud de un operario (atraso, corrección de tiempo o no
+// disponibilidad, Fase 8a-3): los supervisores por su cargo, los responsables de la etapa y, si
+// se piden, otros cargos (Talento Humano y SST para la no disponibilidad). Sin repetir y sin quien
+// la hizo.
+function destinatariosSolicitud({
+  usuarios = [],
+  responsablesEtapa = [],
+  cargosExtra = [],
+  excluir,
+}) {
+  const extra = cargosExtra.map(normalizarCargo);
+  const porCargo = (usuarios || [])
+    .filter(
+      (u) =>
+        esSupervisor(u) ||
+        (u.activo !== 0 && u.activo !== false && extra.includes(normalizarCargo(u.cargo)))
+    )
+    .map((u) => Number(u.id));
+  const ids = new Set([...porCargo, ...responsablesEtapa.map(Number)].filter(Boolean));
+  ids.delete(Number(excluir));
+  return [...ids];
+}
+
 // A dónde lleva el aviso de una actividad: el operario la abre en su módulo; los demás, en la
 // ficha del proyecto.
 function enlaceActividad(actividad, responsable) {
@@ -80,6 +103,7 @@ module.exports = {
   puedeAsignarOperario,
   esSupervisor,
   idsSupervisores,
+  destinatariosSolicitud,
   alcanceProduccion,
   fechaFinPermitida,
   enlaceActividad,

@@ -13,9 +13,12 @@ const COLUMNAS_TAREA = `a.id, a.proyecto_id, a.fase, a.categoria, a.descripcion,
   DATE_FORMAT(a.fecha_inicio, '%Y-%m-%d') AS fecha_inicio,
   DATE_FORMAT(a.fecha_fin, '%Y-%m-%d') AS fecha_fin,
   a.iniciada_en, a.completada_en, a.causa_retraso,
+  DATE_FORMAT(a.suspendida_hasta, '%Y-%m-%d') AS suspendida_hasta, a.suspension_motivo,
+  (a.suspendida_hasta IS NOT NULL AND a.suspendida_hasta > ${HOY}) AS suspendida,
   p.codigo_pry, p.nombre_proyecto,
   q.numero_serie AS equipo_serial, q.modelo AS equipo_modelo,
-  (a.estado <> 'completada' AND a.fecha_fin < ${HOY}) AS vencida,
+  (a.estado <> 'completada' AND a.fecha_fin < ${HOY}
+    AND NOT (a.suspendida_hasta IS NOT NULL AND a.suspendida_hasta > ${HOY})) AS vencida,
   (SELECT pt.inicio FROM actividad_periodos_trabajo pt
     WHERE pt.actividad_id = a.id AND pt.fin IS NULL ORDER BY pt.id DESC LIMIT 1) AS trabajando_desde,
   (SELECT COUNT(*) FROM archivos_adjuntos aa
@@ -42,6 +45,7 @@ const normalizar = (fila) =>
     ...fila,
     es_critica: Boolean(fila.es_critica),
     vencida: Boolean(fila.vencida),
+    suspendida: Boolean(fila.suspendida),
     evidencias: Number(fila.evidencias),
     novedades_abiertas: Number(fila.novedades_abiertas),
     novedades_detienen: Number(fila.novedades_detienen),
@@ -237,7 +241,20 @@ async function listarFabricacionDeEquipo(pool, equipoId) {
   return filas.map((f) => ({ ...f, evidencias: Number(f.evidencias) }));
 }
 
+// Tareas suspendidas que se retoman hoy (aviso del día, Fase 8a-3), con el proyecto.
+async function listarQueSeRetomanHoy(pool) {
+  const [filas] = await pool.query(
+    `SELECT a.id, a.proyecto_id, a.descripcion, a.responsable_id, a.suspendida_por,
+            p.codigo_pry
+       FROM proyecto_actividades a JOIN proyectos p ON p.id = a.proyecto_id
+      WHERE a.suspendida_hasta = ${HOY} AND a.deleted_at IS NULL AND p.deleted_at IS NULL
+        AND a.estado NOT IN ('completada', 'por_aprobar') AND a.responsable_id IS NOT NULL`
+  );
+  return filas;
+}
+
 module.exports = {
+  listarQueSeRetomanHoy,
   listarTareasDeOperario,
   obtenerTareaDeOperario,
   bloquearActividad,

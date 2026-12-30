@@ -7,12 +7,22 @@
 // Quién ve qué (asignacionOperarios.alcanceProduccion): con ver_panel_produccion, todo; el
 // responsable de una etapa, solo los operarios y tareas de sus etapas, sin indicadores ni horas
 // por persona; los demás, 403.
+//
+// Fase 8a-3: las ausencias aprobadas descuentan la capacidad (disponibilidad, ocupado hasta,
+// carga, en riesgo y utilización); las tareas suspendidas no cuentan; y las alertas suman lo que
+// está por decidir (atrasos, correcciones y, con gestionar_ausencias, ausencias) y las tareas
+// afectadas por una ausencia aprobada.
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const produccionRepositorio = require("../repositorios/produccionRepositorio");
 const periodosTrabajoRepositorio = require("../repositorios/periodosTrabajoRepositorio");
 const novedadesRepositorio = require("../repositorios/novedadesRepositorio");
 const faseResponsablesRepositorio = require("../repositorios/proyectoFaseResponsablesRepositorio");
 const archivosAdjuntosRepositorio = require("../repositorios/archivosAdjuntosRepositorio");
+const atrasosRepositorio = require("../repositorios/atrasosRepositorio");
+const correccionesRepositorio = require("../repositorios/correccionesRepositorio");
+const ausenciasRepositorio = require("../repositorios/ausenciasRepositorio");
+const ausenciasDominio = require("../dominio/ausencias");
+const { tienePermiso } = require("../dominio/permisos");
 const archivosDrive = require("./archivosDrive");
 const { CARGOS_OPERARIOS, esOperario } = require("../dominio/operarios");
 const {
@@ -31,16 +41,20 @@ const proyectoActividadesRepositorio = require("../repositorios/proyectoActivida
 const { ErrorActividadNoEncontrada } = require("../dominio/erroresProyectoActividades");
 
 const PERIODOS = ["semana", "mes"];
+const DIA_MS = 24 * 60 * 60 * 1000;
+// Las ausencias aprobadas se leen hasta un año adelante: cubren "ocupado hasta" y la carga.
+const HORIZONTE_AUSENCIAS_MS = 400 * DIA_MS;
 
 // Qué ve el usuario del módulo Producción: { alcance: "completo" | "etapas" | null, etapas }.
 // etapas: las (proyecto_id, fase) de proyectos activos de las que es responsable.
 async function obtenerAlcance(pool, usuarioId) {
   const usuario = await usuariosRepositorio.buscarPorId(pool, usuarioId);
-  if (!usuario || esOperario(usuario)) return { alcance: null, etapas: [] };
+  if (!usuario || esOperario(usuario)) return { alcance: null, etapas: [], usuario };
   const etapas = await faseResponsablesRepositorio.listarEtapasDeUsuario(pool, usuarioId);
   return {
     alcance: alcanceProduccion(usuario, { esResponsableDeEtapa: etapas.length > 0 }),
     etapas,
+    usuario,
   };
 }
 
@@ -63,13 +77,21 @@ async function listarOperariosActivos(pool) {
 }
 
 function contar(tareas) {
-  const cuenta = { en_curso: 0, en_pausa: 0, pendientes: 0, vencidas: 0, por_aprobar: 0 };
+  const cuenta = {
+    en_curso: 0,
+    en_pausa: 0,
+    pendientes: 0,
+    vencidas: 0,
+    por_aprobar: 0,
+    suspendidas: 0,
+  };
   for (const tarea of tareas) {
     const estado = tarea.estado_operario;
     if (estado === "en_curso") cuenta.en_curso += 1;
     if (estado === "en_pausa") cuenta.en_pausa += 1;
     if (estado === "pendiente") cuenta.pendientes += 1;
     if (estado === "por_aprobar") cuenta.por_aprobar += 1;
+    if (estado === "suspendida") cuenta.suspendidas += 1;
     if (tarea.vencida) cuenta.vencidas += 1;
   }
   return cuenta;
@@ -80,8 +102,29 @@ function inicioMesColombia(ahora) {
   return jornada.inicioDia(`${jornada.hoyClave(ahora).slice(0, 8)}01`);
 }
 
+// Ausencias aprobadas de los operarios, desde `desde` hasta un año adelante, agrupadas por
+// operario (las filas y sus intervalos).
+async function ausenciasPorOperario(pool, ids, desde, ahora) {
+  const filas = await ausenciasRepositorio.aprobadasEntre(
+    pool,
+    ids,
+    desde,
+    new Date(new Date(ahora).getTime() + HORIZONTE_AUSENCIAS_MS)
+  );
+  const porOperario = {};
+  for (const id of ids) {
+    const suyas = filas.filter((a) => a.usuario_id === id);
+    porOperario[id] = { filas: suyas, intervalos: ausenciasDominio.intervalosAprobados(suyas) };
+  }
+  return porOperario;
+}
+
+function intervalosDe(ausencias, id) {
+  return (ausencias[id] && ausencias[id].intervalos) || [];
+}
+
 // Las tareas abiertas de los operarios con su estado, tiempo trabajado, avance y riesgo.
-async function tareasAbiertas(pool, ids, ahora) {
+async function tareasAbiertas(pool, ids, ahora, ausencias = {}) {
   const abiertas = await produccionRepositorio.listarAbiertasDeResponsables(pool, ids);
   const periodos = await periodosTrabajoRepositorio.listarPorActividades(
     pool,
@@ -99,7 +142,10 @@ async function tareasAbiertas(pool, ids, ahora) {
     return {
       ...tarea,
       avance: cumplimiento.avanceTarea(tarea),
-      en_riesgo: cumplimiento.enRiesgo(tarea, { ahora }),
+      en_riesgo: cumplimiento.enRiesgo(tarea, {
+        ahora,
+        ausencias: intervalosDe(ausencias, t.responsable_id),
+      }),
     };
   });
 }
@@ -113,8 +159,72 @@ function periodoOlvidado(tarea, ahora) {
   );
 }
 
-function alertas(operarios) {
+const ORDEN_ALERTAS = {
+  atraso: 0,
+  ausencia: 1,
+  correccion: 2,
+  periodo_abierto: 3,
+  afectada_ausencia: 4,
+  vencida: 5,
+  en_riesgo: 6,
+};
+
+// Lo que está por decidir (Fase 8a-3), ya filtrado por el alcance.
+function alertasPorDecidir({ atrasos, correcciones, ausencias }) {
   const lista = [];
+  for (const a of atrasos) {
+    lista.push({
+      tipo: "atraso",
+      atraso_id: a.id,
+      operario_id: a.usuario_id,
+      operario: a.usuario_nombre,
+      actividad_id: a.actividad_id,
+      proyecto_id: a.proyecto_id,
+      fase: a.fase,
+      codigo_pry: a.codigo_pry,
+      descripcion: a.actividad_descripcion,
+      fecha_fin: a.actividad_fecha_fin,
+      causa: a.causa,
+      justificacion: a.justificacion,
+      fecha_fin_propuesta: a.fecha_fin_propuesta,
+      registrado_en: a.registrado_en,
+    });
+  }
+  for (const c of correcciones) {
+    lista.push({
+      tipo: "correccion",
+      correccion_id: c.id,
+      operario_id: c.usuario_id,
+      operario: c.usuario_nombre,
+      actividad_id: c.actividad_id,
+      proyecto_id: c.proyecto_id,
+      fase: c.fase,
+      codigo_pry: c.codigo_pry,
+      descripcion: c.actividad_descripcion,
+      inicio_actual: c.inicio_actual,
+      fin_actual: c.fin_actual,
+      inicio_propuesto: c.inicio_propuesto,
+      fin_propuesto: c.fin_propuesto,
+      justificacion: c.justificacion,
+    });
+  }
+  for (const a of ausencias) {
+    lista.push({
+      tipo: "ausencia",
+      ausencia_id: a.id,
+      operario_id: a.usuario_id,
+      operario: a.usuario_nombre,
+      tipo_ausencia: a.tipo,
+      desde: a.desde,
+      hasta: a.hasta,
+      justificacion: a.justificacion,
+    });
+  }
+  return lista;
+}
+
+function alertas(operarios, porDecidir = []) {
+  const lista = [...porDecidir];
   for (const operario of operarios) {
     for (const tarea of operario.tareas) {
       const base = {
@@ -130,6 +240,9 @@ function alertas(operarios) {
       if (tarea.periodo_olvidado) {
         lista.push({ ...base, tipo: "periodo_abierto", desde: tarea.trabajando_desde });
       }
+      if (tarea.ausencia_que_afecta) {
+        lista.push({ ...base, tipo: "afectada_ausencia", ausencia: tarea.ausencia_que_afecta });
+      }
       if (tarea.vencida && tarea.estado_operario !== "por_aprobar") {
         lista.push({ ...base, tipo: "vencida" });
       } else if (tarea.en_riesgo) {
@@ -137,12 +250,24 @@ function alertas(operarios) {
       }
     }
   }
-  const orden = { periodo_abierto: 0, vencida: 1, en_riesgo: 2 };
-  return lista.sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+  return lista.sort((a, b) => ORDEN_ALERTAS[a.tipo] - ORDEN_ALERTAS[b.tipo]);
+}
+
+// La primera ausencia aprobada que cae antes de la fecha de fin de una tarea abierta.
+function ausenciaQueAfecta(tarea, filas, ahora) {
+  if (["finalizada", "por_aprobar", "suspendida"].includes(tarea.estado_operario)) return null;
+  const ausencia = (filas || []).find((a) => ausenciasDominio.afectaTarea(a, tarea, { ahora }));
+  return ausencia
+    ? { id: ausencia.id, tipo: ausencia.tipo, desde: ausencia.desde, hasta: ausencia.hasta }
+    : null;
 }
 
 // Indicadores por operario del periodo (solo con alcance completo).
-async function indicadoresPorOperario(pool, ids, { desde, ahora, periodosRecientes }) {
+async function indicadoresPorOperario(
+  pool,
+  ids,
+  { desde, ahora, periodosRecientes, ausencias = {} }
+) {
   const finalizadas = await produccionRepositorio.listarFinalizadasDesde(pool, ids, desde);
   const periodosFinalizadas = await periodosTrabajoRepositorio.listarPorActividades(
     pool,
@@ -180,14 +305,14 @@ async function indicadoresPorOperario(pool, ids, { desde, ahora, periodosRecient
           })),
         devoluciones: devoluciones[id] || 0,
       },
-      { desde, ahora }
+      { desde, ahora, ausencias: intervalosDe(ausencias, id) }
     );
   }
   return porOperario;
 }
 
 async function obtenerTablero(pool, { usuarioId, periodo = "semana", ahora = new Date() } = {}) {
-  const { alcance, etapas } = await exigirAlcance(pool, usuarioId);
+  const { alcance, etapas, usuario } = await exigirAlcance(pool, usuarioId);
   const completo = alcance === "completo";
   const elPeriodo = PERIODOS.includes(periodo) ? periodo : "semana";
   const desdeHoy = inicioDiaColombia(ahora);
@@ -198,30 +323,59 @@ async function obtenerTablero(pool, { usuarioId, periodo = "semana", ahora = new
   const operarios = await listarOperariosActivos(pool);
   const ids = operarios.map((o) => o.id);
   // Una consulta tras otra (no en paralelo): cada pedido usa una sola conexión.
-  const tareas = await tareasAbiertas(pool, ids, ahora);
+  const ausencias = await ausenciasPorOperario(pool, ids, desdePeriodos, ahora);
+  const tareas = await tareasAbiertas(pool, ids, ahora, ausencias);
   const periodosRecientes = await periodosTrabajoRepositorio.listarDesde(pool, desdePeriodos);
   const novedadesAbiertas = await novedadesRepositorio.contarAbiertasPorUsuario(pool);
   const delAlcance = completo ? () => true : enEtapas(etapas);
+  const atrasos = (await atrasosRepositorio.listar(pool, { estado: "reportado" })).filter(
+    delAlcance
+  );
+  const correcciones = (
+    await correccionesRepositorio.listar(pool, { estado: "solicitada" })
+  ).filter(delAlcance);
+  const ausenciasPorDecidir = tienePermiso(usuario, ausenciasDominio.PERMISO_AUSENCIAS)
+    ? await ausenciasRepositorio.listar(pool, { estado: "solicitada" })
+    : [];
   const porAsignar = (await produccionRepositorio.listarPorAsignar(pool)).filter(delAlcance);
   const fotos = await produccionRepositorio.listarFotosDeTareas(
     pool,
     tareas.filter(delAlcance).map((t) => t.id)
   );
   const indicadores = completo
-    ? await indicadoresPorOperario(pool, ids, { desde: desdePeriodo, ahora, periodosRecientes })
+    ? await indicadoresPorOperario(pool, ids, {
+        desde: desdePeriodo,
+        ahora,
+        periodosRecientes,
+        ausencias,
+      })
     : {};
   const ultimos = completo ? await produccionRepositorio.ultimoRegistroPorUsuario(pool, ids) : {};
 
   const filas = operarios
     .map((operario) => {
       const todas = tareas.filter((t) => t.responsable_id === operario.id);
-      const visibles = todas.filter(delAlcance).map((t) => ({
-        ...t,
-        periodo_olvidado: periodoOlvidado(t, ahora),
-        fotos: fotos.filter((f) => f.actividad_id === t.id),
-      }));
+      const suyasAusencias = (ausencias[operario.id] && ausencias[operario.id].filas) || [];
+      const intervalos = intervalosDe(ausencias, operario.id);
+      const visibles = todas.filter(delAlcance).map((t) => {
+        const atraso = atrasos.find((a) => a.actividad_id === t.id);
+        return {
+          ...t,
+          periodo_olvidado: periodoOlvidado(t, ahora),
+          fotos: fotos.filter((f) => f.actividad_id === t.id),
+          atraso_pendiente: atraso ? atraso.id : null,
+          ausencia_que_afecta: ausenciaQueAfecta(t, suyasAusencias, ahora),
+        };
+      });
       const suyos = periodosRecientes.filter((p) => p.usuario_id === operario.id);
-      const disponibilidad = cumplimiento.disponibilidad(todas, { ahora });
+      const ausenciaActual = ausenciasDominio.vigente(suyasAusencias, ahora);
+      const disponibilidad = cumplimiento.disponibilidad(todas, {
+        ahora,
+        ausente: Boolean(ausenciaActual),
+      });
+      disponibilidad.ausencia = ausenciaActual
+        ? { tipo: ausenciaActual.tipo, hasta: ausenciaActual.hasta }
+        : null;
       // La tarea en curso de otra etapa no se muestra a quien solo ve sus etapas.
       if (
         disponibilidad.tarea_actual &&
@@ -234,8 +388,8 @@ async function obtenerTablero(pool, { usuarioId, periodo = "semana", ahora = new
         ...contar(visibles),
         novedades_abiertas: completo ? novedadesAbiertas[operario.id] || 0 : undefined,
         disponibilidad,
-        ocupado_hasta: cumplimiento.ocupadoHasta(todas, { ahora }),
-        carga_7_dias: cumplimiento.cargaSieteDias(todas, { ahora }),
+        ocupado_hasta: cumplimiento.ocupadoHasta(todas, { ahora, ausencias: intervalos }),
+        carga_7_dias: cumplimiento.cargaSieteDias(todas, { ahora, ausencias: intervalos }),
         tareas: visibles,
       };
       if (completo) {
@@ -265,7 +419,11 @@ async function obtenerTablero(pool, { usuarioId, periodo = "semana", ahora = new
       minutos_semana: jornada.MINUTOS_SEMANA,
     },
     cargos_operarios: CARGOS_OPERARIOS,
-    alertas: alertas(filas),
+    alertas: alertas(
+      filas,
+      alertasPorDecidir({ atrasos, correcciones, ausencias: ausenciasPorDecidir })
+    ),
+    puede_gestionar_ausencias: tienePermiso(usuario, ausenciasDominio.PERMISO_AUSENCIAS),
     operarios: filas,
     por_asignar: porAsignar,
   };
@@ -275,19 +433,26 @@ async function obtenerTablero(pool, { usuarioId, periodo = "semana", ahora = new
 async function listarAsignables(pool, usuarioId, { ahora = new Date() } = {}) {
   await exigirAlcance(pool, usuarioId);
   const operarios = await listarOperariosActivos(pool);
-  const tareas = await tareasAbiertas(
-    pool,
-    operarios.map((o) => o.id),
-    ahora
-  );
+  const ids = operarios.map((o) => o.id);
+  const ausencias = await ausenciasPorOperario(pool, ids, ahora, ahora);
+  const tareas = await tareasAbiertas(pool, ids, ahora, ausencias);
   return operarios.map((operario) => {
     const suyas = tareas.filter((t) => t.responsable_id === operario.id);
-    const disponibilidad = cumplimiento.disponibilidad(suyas, { ahora });
+    const filas = (ausencias[operario.id] && ausencias[operario.id].filas) || [];
+    const actual = ausenciasDominio.vigente(filas, ahora);
+    const disponibilidad = cumplimiento.disponibilidad(suyas, { ahora, ausente: Boolean(actual) });
     return {
       ...operario,
-      disponibilidad: { clave: disponibilidad.clave, texto: disponibilidad.texto },
-      ocupado_hasta: cumplimiento.ocupadoHasta(suyas, { ahora }),
-      tareas_abiertas: suyas.length,
+      disponibilidad: {
+        clave: disponibilidad.clave,
+        texto: disponibilidad.texto,
+        ausente_hasta: actual ? actual.hasta : null,
+      },
+      ocupado_hasta: cumplimiento.ocupadoHasta(suyas, {
+        ahora,
+        ausencias: intervalosDe(ausencias, operario.id),
+      }),
+      tareas_abiertas: suyas.filter((t) => t.estado_operario !== "suspendida").length,
     };
   });
 }
@@ -340,6 +505,7 @@ module.exports = {
   listarOperariosActivos,
   listarAsignables,
   filtrarNovedades,
+  filtrarPorAlcance: filtrarNovedades,
   descargarFotoDeTarea,
   resumenActividad,
 };

@@ -2,14 +2,19 @@
 // de trabajo que sigue abierto fuera del horario (después de las 17:30, antes de las 7:30 o en un
 // día no laborable) o desde otro día es un posible olvido. El ERP solo avisa al operario y a los
 // supervisores de producción; nunca cierra el periodo (lo pausa el operario).
+//
+// Fase 8a-3: el día en que una tarea suspendida se retoma (suspendida_hasta = hoy), aviso al
+// operario responsable y a quien la suspendió, una vez.
 const periodosTrabajoRepositorio = require("../repositorios/periodosTrabajoRepositorio");
 const notificacionesRepositorio = require("../repositorios/notificacionesRepositorio");
+const produccionRepositorio = require("../repositorios/produccionRepositorio");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const notificaciones = require("./notificaciones");
 const jornada = require("../dominio/jornadaLaboral");
 const { idsSupervisores } = require("../dominio/asignacionOperarios");
 
 const TIPO = "periodo_abierto";
+const TIPO_REANUDACION = "tarea_reanudada";
 // Un aviso por tarea y destinatario al día: si sigue abierto al otro día, se recuerda otra vez.
 const VIGENCIA_DIAS = 1;
 const DIEZ_MINUTOS_MS = 10 * 60 * 1000;
@@ -34,18 +39,33 @@ function olvidado(periodo, ahora) {
   );
 }
 
-async function avisarUnaVez(pool, { usuarioId, enlace, mensaje }) {
+async function avisarUnaVez(pool, { usuarioId, enlace, mensaje, tipo = TIPO }) {
   const yaAvisado = await notificacionesRepositorio.existeReciente(pool, {
     usuarioId,
-    tipo: TIPO,
+    tipo,
     enlace,
     dias: VIGENCIA_DIAS,
   });
   if (yaAvisado) return 0;
   // Solo en la campana del ERP: staging usa una BD con usuarios reales y no debe mandarles
   // correos automáticos.
-  await notificaciones.notificar(pool, { usuarioId, tipo: TIPO, mensaje, enlace });
+  await notificaciones.notificar(pool, { usuarioId, tipo, mensaje, enlace });
   return 1;
+}
+
+async function avisarCadaUno(pool, destinos) {
+  let creados = 0;
+  for (const destino of destinos) {
+    try {
+      creados += await avisarUnaVez(pool, destino);
+    } catch (error) {
+      console.error(
+        `No se pudo avisar al usuario ${destino.usuarioId} (${destino.tipo || TIPO}):`,
+        error.message
+      );
+    }
+  }
+  return creados;
 }
 
 // Crea los avisos que falten. Idempotente: se puede llamar cuantas veces se quiera.
@@ -73,16 +93,35 @@ async function generarAvisosPeriodosAbiertos(pool, { ahora = new Date() } = {}) 
           mensaje: `${periodo.usuario_nombre} tiene abierto el tiempo de ${tarea} desde el ${desde}, fuera de la jornada.`,
         })),
     ];
-    for (const destino of destinos) {
-      try {
-        creados += await avisarUnaVez(pool, destino);
-      } catch (error) {
-        console.error(
-          `No se pudo avisar al usuario ${destino.usuarioId} (${TIPO}):`,
-          error.message
-        );
-      }
+    creados += await avisarCadaUno(pool, destinos);
+  }
+  return creados;
+}
+
+// Tareas suspendidas que se retoman hoy: aviso al responsable y a quien la suspendió.
+// Idempotente (un aviso por tarea y destinatario en el día).
+async function generarAvisosReanudacion(pool) {
+  const tareas = await produccionRepositorio.listarQueSeRetomanHoy(pool);
+  let creados = 0;
+  for (const tarea of tareas) {
+    const texto = `"${corta(tarea.descripcion)}" (${tarea.codigo_pry})`;
+    const destinos = [
+      {
+        tipo: TIPO_REANUDACION,
+        usuarioId: tarea.responsable_id,
+        enlace: `#/produccion/tarea/${tarea.id}`,
+        mensaje: `Hoy se retoma la tarea ${texto}, que estaba suspendida. Ya puedes iniciarla.`,
+      },
+    ];
+    if (tarea.suspendida_por && Number(tarea.suspendida_por) !== Number(tarea.responsable_id)) {
+      destinos.push({
+        tipo: TIPO_REANUDACION,
+        usuarioId: tarea.suspendida_por,
+        enlace: `#/produccion?operario=${tarea.responsable_id}&tarea=${tarea.id}`,
+        mensaje: `Hoy se retoma la tarea ${texto}, que suspendiste.`,
+      });
     }
+    creados += await avisarCadaUno(pool, destinos);
   }
   return creados;
 }
@@ -99,6 +138,13 @@ function programarAvisosProduccion(
       })
       .catch((error) => {
         console.error("No se pudieron generar los avisos de periodos abiertos:", error.message);
+      })
+      .then(() => generarAvisosReanudacion(pool))
+      .then((n) => {
+        if (n > 0) console.log(`Avisos de tareas que se retoman: ${n} notificaciones nuevas.`);
+      })
+      .catch((error) => {
+        console.error("No se pudieron generar los avisos de tareas que se retoman:", error.message);
       });
   const inicial = setTimeout(ejecutar, retrasoInicialMs);
   const periodico = setInterval(ejecutar, cadaMs);
@@ -110,4 +156,10 @@ function programarAvisosProduccion(
   };
 }
 
-module.exports = { TIPO, generarAvisosPeriodosAbiertos, programarAvisosProduccion };
+module.exports = {
+  TIPO,
+  TIPO_REANUDACION,
+  generarAvisosPeriodosAbiertos,
+  generarAvisosReanudacion,
+  programarAvisosProduccion,
+};

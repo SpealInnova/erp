@@ -152,6 +152,8 @@ function enrutarRuta(ruta, parametros) {
     });
   }
   if (/^#\/produccion\/novedades$/.test(ruta)) return window.vistaNovedadesProduccion();
+  // Fase 8a-3: ausencias (supervisores, Talento Humano y SST).
+  if (/^#\/produccion\/ausencias$/.test(ruta)) return window.vistaAusenciasProduccion();
   if (/^#\/produccion\/operarios$/.test(ruta)) return window.vistaOperarios();
   if (/^#\/compras\/niveles-aprobacion$/.test(ruta)) return window.vistaNivelesAprobacion();
   if (/^#\/comercial\/niveles-aprobacion$/.test(ruta)) {

@@ -172,6 +172,10 @@ const {
   ErrorNovedadNoEncontrada,
   ErrorNovedadAtendida,
   ErrorFechaAsignacion,
+  ErrorSolicitudNoEncontrada,
+  ErrorSolicitudDecidida,
+  ErrorDatosSolicitud,
+  ErrorTareaSuspendida,
 } = require("../dominio/erroresProduccion");
 const {
   ErrorArchivoCarga,
@@ -266,10 +270,19 @@ function manejadorErrores(error, req, res, next) {
     return res.status(404).json({ error: error.message });
   }
   // Producción de los operarios (Fase 8a)
-  if (error instanceof ErrorTareaNoAsignada || error instanceof ErrorNovedadNoEncontrada) {
+  if (
+    error instanceof ErrorTareaNoAsignada ||
+    error instanceof ErrorNovedadNoEncontrada ||
+    error instanceof ErrorSolicitudNoEncontrada
+  ) {
     return res.status(404).json({ error: error.message });
   }
+  if (error instanceof ErrorDatosSolicitud) {
+    return res.status(400).json({ error: error.message, problemas: error.problemas });
+  }
   if (
+    error instanceof ErrorSolicitudDecidida ||
+    error instanceof ErrorTareaSuspendida ||
     error instanceof ErrorEstadoTarea ||
     error instanceof ErrorTareaSinEvidencia ||
     error instanceof ErrorNovedadAtendida ||

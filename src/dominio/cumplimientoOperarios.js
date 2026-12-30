@@ -26,6 +26,17 @@ function cerrada(tarea) {
   return ["finalizada", "por_aprobar"].includes(tarea.estado_operario);
 }
 
+// Suspendida hasta una fecha (Fase 8a-3): no se trabaja, no ocupa al operario y no cuenta como
+// vencida ni en riesgo.
+function suspendida(tarea) {
+  return tarea.estado_operario === "suspendida" || Boolean(tarea.suspendida);
+}
+
+// Las que el operario tiene por hacer: ni cerradas ni suspendidas.
+function porHacer(tareas) {
+  return (tareas || []).filter((t) => !cerrada(t) && !suspendida(t));
+}
+
 function estimado(tarea) {
   return Number(tarea.tiempo_estimado_min) || 0;
 }
@@ -51,7 +62,8 @@ function avanceTarea(tarea) {
 // En riesgo: lo que falta del estimado no cabe en las horas de jornada que quedan hasta la
 // fecha de fin (a las 17:30). Una vencida no está "en riesgo": ya venció.
 function enRiesgo(tarea, { ahora = new Date(), ausencias = [] } = {}) {
-  if (cerrada(tarea) || tarea.vencida || !tarea.fecha_fin || !restante(tarea)) return false;
+  if (cerrada(tarea) || suspendida(tarea) || tarea.vencida || !tarea.fecha_fin) return false;
+  if (!restante(tarea)) return false;
   const limite = jornada.finDeJornada(String(tarea.fecha_fin).slice(0, 10));
   return restante(tarea) > jornada.minutosLaborables(ahora, limite, ausencias);
 }
@@ -59,7 +71,7 @@ function enRiesgo(tarea, { ahora = new Date(), ausencias = [] } = {}) {
 // La disponibilidad ahora: el primer caso que se cumpla. tareas: sus tareas abiertas, con
 // estado_operario, trabajando_desde y novedades_detienen.
 function disponibilidad(tareas, { ahora = new Date(), ausente = false } = {}) {
-  const abiertas = (tareas || []).filter((t) => !cerrada(t));
+  const abiertas = porHacer(tareas);
   const actual = abiertas.find((t) => t.trabajando_desde) || null;
   let clave;
   if (ausente) clave = "ausente";
@@ -92,7 +104,7 @@ function disponibilidad(tareas, { ahora = new Date(), ausente = false } = {}) {
 // Ocupado hasta: lo que falta del estimado de sus tareas abiertas, repartido en la jornada desde
 // ahora. Las tareas sin estimado se cuentan aparte.
 function ocupadoHasta(tareas, { ahora = new Date(), ausencias = [] } = {}) {
-  const abiertas = (tareas || []).filter((t) => !cerrada(t));
+  const abiertas = porHacer(tareas);
   const minutos = abiertas.reduce((total, t) => total + restante(t), 0);
   return {
     minutos_restantes: minutos,
@@ -103,7 +115,7 @@ function ocupadoHasta(tareas, { ahora = new Date(), ausencias = [] } = {}) {
 
 // Carga de los próximos 7 días: lo que falta frente a los minutos de jornada disponibles.
 function cargaSieteDias(tareas, { ahora = new Date(), ausencias = [] } = {}) {
-  const abiertas = (tareas || []).filter((t) => !cerrada(t));
+  const abiertas = porHacer(tareas);
   const minutos = abiertas.reduce((total, t) => total + restante(t), 0);
   const capacidad = jornada.minutosLaborables(
     ahora,
@@ -209,6 +221,7 @@ module.exports = {
   porcentaje,
   restante,
   avanceTarea,
+  suspendida,
   enRiesgo,
   disponibilidad,
   ocupadoHasta,

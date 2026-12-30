@@ -4,6 +4,9 @@
 const produccionRepositorio = require("../repositorios/produccionRepositorio");
 const periodosTrabajoRepositorio = require("../repositorios/periodosTrabajoRepositorio");
 const novedadesRepositorio = require("../repositorios/novedadesRepositorio");
+const atrasosRepositorio = require("../repositorios/atrasosRepositorio");
+const correccionesRepositorio = require("../repositorios/correccionesRepositorio");
+const ausenciasRepositorio = require("../repositorios/ausenciasRepositorio");
 const archivosAdjuntosRepositorio = require("../repositorios/archivosAdjuntosRepositorio");
 const proyectoActividadesRepositorio = require("../repositorios/proyectoActividadesRepositorio");
 const archivosAdjuntos = require("./archivosAdjuntos");
@@ -22,21 +25,25 @@ const {
 } = require("../dominio/tiempoTrabajado");
 const jornada = require("../dominio/jornadaLaboral");
 const { resumenSemana } = require("../dominio/cumplimientoOperarios");
+const { estaSuspendida } = require("../dominio/decisionesTarea");
 const {
   ErrorTareaNoAsignada,
   ErrorEstadoTarea,
   ErrorTareaSinEvidencia,
   ErrorNovedadNoEncontrada,
+  ErrorTareaSuspendida,
 } = require("../dominio/erroresProduccion");
 const { ErrorArchivoNoEncontrado } = require("../dominio/erroresArchivosAdjuntos");
 
 const TABLA_ACTIVIDADES = "proyecto_actividades";
 const TABLA_PERIODOS = "actividad_periodos_trabajo";
 
-// Estado que ve el operario. "En pausa" es una tarea en curso sin periodo abierto.
+// Estado que ve el operario. "En pausa" es una tarea en curso sin periodo abierto; "suspendida",
+// una que un supervisor suspendió hasta una fecha (Fase 8a-3).
 function estadoOperario(tarea) {
   if (tarea.estado === ESTADOS_TRABAJO.COMPLETADA) return "finalizada";
   if (tarea.estado === criticas.POR_APROBAR) return "por_aprobar";
+  if (tarea.suspendida) return "suspendida";
   if (tarea.trabajando_desde) return "en_curso";
   if (tarea.estado === ESTADOS_TRABAJO.EN_CURSO) return "en_pausa";
   return "pendiente";
@@ -100,6 +107,18 @@ async function obtenerMiTarea(pool, actividadId, usuarioId) {
   );
   const lista = await novedadesRepositorio.listarPorActividad(pool, actividadId);
   const periodos = await periodosTrabajoRepositorio.listarPorActividad(pool, actividadId);
+  const atrasos = await atrasosRepositorio.listar(pool, {
+    estado: "todos",
+    actividadId,
+    usuarioId,
+    limite: 20,
+  });
+  const correcciones = await correccionesRepositorio.listar(pool, {
+    estado: "todas",
+    actividadId,
+    usuarioId,
+    limite: 50,
+  });
   const fotosNovedades = [];
   for (const n of lista) {
     fotosNovedades.push(
@@ -122,8 +141,53 @@ async function obtenerMiTarea(pool, actividadId, usuarioId) {
       atendida_por_nombre: n.atendida_por_nombre,
       fotos: fotosNovedades[i].map(archivoParaOperario),
     })),
-    periodos: periodos.map((p) => ({ inicio: p.inicio, fin: p.fin })),
+    // Solo los suyos (si la tarea pasó por otra persona, los de ella no se corrigen aquí), con
+    // la última corrección pedida de cada uno.
+    periodos: periodos
+      .filter((p) => Number(p.usuario_id) === Number(usuarioId))
+      .map((p) => {
+        const correccion = correcciones.find((c) => c.periodo_id === p.id) || null;
+        return {
+          id: p.id,
+          inicio: p.inicio,
+          fin: p.fin,
+          correccion: correccion && {
+            estado: correccion.estado,
+            inicio_propuesto: correccion.inicio_propuesto,
+            fin_propuesto: correccion.fin_propuesto,
+            respuesta: correccion.respuesta,
+          },
+        };
+      }),
+    suspension: tarea.suspendida
+      ? { hasta: tarea.suspendida_hasta, motivo: tarea.suspension_motivo }
+      : null,
+    atrasos: atrasos.map(atrasoParaOperario),
   };
+}
+
+function atrasoParaOperario(a) {
+  return {
+    id: a.id,
+    causa: a.causa,
+    justificacion: a.justificacion,
+    fecha_fin_propuesta: a.fecha_fin_propuesta,
+    registrado_en: a.registrado_en,
+    estado: a.estado,
+    respuesta: a.respuesta,
+    decidido_en: a.decidido_en,
+    decidido_por_nombre: a.decidido_por_nombre,
+  };
+}
+
+// La tarea suspendida no se trabaja hasta la fecha en que se retoma (409).
+function exigirNoSuspendida(actividad) {
+  if (estaSuspendida(actividad, jornada.hoyClave())) {
+    const hasta = actividad.suspendida_hasta;
+    throw new ErrorTareaSuspendida(
+      hasta instanceof Date ? jornada.claveDia(hasta) : String(hasta).slice(0, 10)
+    );
+  }
 }
 
 // Repetido: el mismo id_cliente ya llegó (o llegó a la vez y ganó el otro envío).
@@ -148,6 +212,7 @@ async function iniciar(pool, actividadId, usuarioId, datos = {}) {
       if (cerrada(actividad)) {
         throw new ErrorEstadoTarea("Esta tarea ya está finalizada: no se puede iniciar.");
       }
+      exigirNoSuspendida(actividad);
       const abierto = await periodosTrabajoRepositorio.obtenerAbierto(conexion, actividadId, {
         bloquear: true,
       });
@@ -342,6 +407,7 @@ async function reportarNovedad(pool, actividadId, usuarioId, datos) {
 async function finalizar(pool, actividadId, usuarioId, datos = {}) {
   const tarea = await exigirTarea(pool, actividadId, usuarioId);
   if (cerrada(tarea)) return obtenerMiTarea(pool, actividadId, usuarioId);
+  exigirNoSuspendida(tarea);
   if ((await proyectoActividadesRepositorio.contarEvidencias(pool, actividadId)) === 0) {
     throw new ErrorTareaSinEvidencia();
   }
@@ -369,7 +435,51 @@ async function miSemana(pool, usuarioId, { ahora = new Date() } = {}) {
     { lunes: jornada.claveDia(desde), ahora }
   );
   const hoy = semana.dias.find((d) => d.dia === jornada.hoyClave(ahora)) || null;
-  return { ...semana, hoy, meta_semana: jornada.MINUTOS_SEMANA };
+  return {
+    ...semana,
+    hoy,
+    meta_semana: jornada.MINUTOS_SEMANA,
+    solicitudes: await misSolicitudes(pool, usuarioId),
+  };
+}
+
+// "Mis solicitudes" (Fase 8a-3): sus atrasos, ausencias y correcciones de tiempo, con el estado y
+// la respuesta. Lo más reciente primero.
+async function misSolicitudes(pool, usuarioId) {
+  const atrasos = await atrasosRepositorio.listar(pool, { estado: "todos", usuarioId, limite: 20 });
+  const ausencias = await ausenciasRepositorio.listar(pool, { usuarioId, limite: 20 });
+  const correcciones = await correccionesRepositorio.listar(pool, {
+    estado: "todas",
+    usuarioId,
+    limite: 20,
+  });
+  return {
+    atrasos: atrasos.map((a) => ({
+      ...atrasoParaOperario(a),
+      actividad_id: a.actividad_id,
+      actividad_descripcion: a.actividad_descripcion,
+      codigo_pry: a.codigo_pry,
+    })),
+    ausencias: ausencias.map((a) => ({
+      id: a.id,
+      tipo: a.tipo,
+      desde: a.desde,
+      hasta: a.hasta,
+      estado: a.estado,
+      origen: a.origen,
+      respuesta: a.respuesta,
+      soportes: a.soportes,
+    })),
+    correcciones: correcciones.map((c) => ({
+      id: c.id,
+      actividad_id: c.actividad_id,
+      actividad_descripcion: c.actividad_descripcion,
+      inicio_propuesto: c.inicio_propuesto,
+      fin_propuesto: c.fin_propuesto,
+      estado: c.estado,
+      respuesta: c.respuesta,
+    })),
+  };
 }
 
 module.exports = {

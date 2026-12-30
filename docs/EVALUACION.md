@@ -837,8 +837,7 @@ personal y tiempos, registro de tiempos de mano de obra).
 ## Fase 8a-2: panel de cumplimiento técnico (2026-12-29)
 
 Segunda etapa de producción (SIG-HSEQ, sección 4). Sin cambios en la base. Los atrasos, la no
-disponibilidad y la corrección de tiempos quedan para la 8a-3 (migraciones 143 a 146, por
-confirmar).
+disponibilidad y la corrección de tiempos van en la 8a-3 (migraciones 143 a 146).
 
 - **Jornada:** igual para todos, lunes a viernes de 7:30 a 12:00 y de 14:00 a 17:30 (8 h al día,
   40 h a la semana), sin los festivos de Colombia. `src/dominio/jornadaLaboral.js`.
@@ -870,7 +869,65 @@ confirmar).
     ninguna desconexión nueva; el operario finaliza su tarea;
   - revisión de sitio local: 75 de 75 pantallas.
 
+## Fase 8a-3: atrasos, ausencias y corrección de tiempos (2026-12-30)
+
+Tercera etapa de producción (SIG-HSEQ, sección 4). Migraciones 143 a 146, confirmadas por el
+usuario el 2026-12-30: aditivas y repetibles.
+
+- **Base:**
+  - 143: `proyecto_actividades` suma `suspendida_hasta`, `suspension_motivo`, `suspendida_por` y
+    `suspendida_en`.
+  - 144: `actividad_atrasos` (causa, justificación, fecha propuesta, estado y decisión).
+  - 145: `ausencias` (tipo, desde y hasta, origen, estado, decisión; con soft-delete).
+  - 146: `periodo_correcciones` (inicio y fin propuestos, justificación y decisión). Suma
+    `recibido_en`, que el plan no tenía, para saber cuándo llegó una solicitud hecha sin señal.
+- **Operario (celular, también sin señal):**
+  - «⏰ Reportar atraso» (en «Más»): causa con botones, fecha de fin propuesta (desde hoy y
+    posterior a la actual) y justificación de al menos 20 caracteres. Uno pendiente por tarea.
+  - «🚫 No disponible» (en la lista): Hoy, Mañana u Otro rango, tipo, justificación y soporte
+    opcional (foto o archivo), con el aviso de no escribir diagnósticos.
+  - «Mi tiempo» en la tarea: cada periodo con «Corregir» (nuevo inicio y fin, con justificación).
+  - Tarea suspendida: aviso «Suspendida hasta…» con el motivo, sin botones de trabajo; iniciar o
+    finalizar da 409.
+  - «Mis solicitudes» en Mi semana: atrasos, ausencias y correcciones con su estado y respuesta;
+    las ausencias por decidir se pueden anular.
+- **Supervisores (los 4) y responsables de etapa:**
+  - Alertas por decidir (atrasos y correcciones; ausencias solo con `gestionar_ausencias`) y
+    «Afectada por una ausencia», con «Decidir».
+  - Decidir un atraso: aplazar (la fecha propuesta por defecto), reasignar, suspender hasta una
+    fecha o rechazar. Nunca una fecha anterior a hoy. Decidir dos veces da 409.
+  - Suspender, Aplazar, Reasignar y Reanudar en cualquier tarea del panel. La tarea suspendida
+    vuelve sola su día, con aviso al responsable y a quien la suspendió.
+  - Las ausencias aprobadas descuentan la capacidad: «Ausente», ocupado hasta, carga, en riesgo y
+    utilización. Las suspendidas no cuentan como vencidas ni en riesgo.
+- **Producción › Ausencias** (`gestionar_ausencias`: los 4 supervisores, Jefe SIG y Coordinador de
+  Talento Humano): lista con filtros, Registrar (queda aprobada), Decidir, Anular, soporte y horas
+  fuera de la jornada por operario y mes (para la nómina). Talento Humano y SST entran por el menú
+  directo a esta pestaña; no ven el Tablero ni las Novedades.
+- **Soporte de la ausencia:** lo ven solo el operario, Talento Humano y SST; a los demás, 403. Va a
+  la raíz de la carpeta de evidencias de Drive y solo por las rutas de Producción.
+- **Auditoría:** las tres tablas nuevas tienen nombre en la pantalla de auditoría; cada decisión
+  queda con quién y cuándo.
+- **Prechequeo:** `docs/prechequeo-produccion.sql`, sección 40 (columnas y tablas de las
+  migraciones 143 a 146, usuarios con los cargos de Talento Humano y del Jefe SIG).
+- **Medición (2026-12-30, `erp_eval`):**
+  - escenario: un atraso aplazado a la fecha propuesta, una ausencia aprobada y una corrección de
+    tiempo aprobada; 33 prevenidas (suma «Reportar un atraso sin justificarlo» 400 y «Decidir dos
+    veces el mismo atraso» 409), 112 peticiones, 371 campos digitados y 163 elegidos; ninguna
+    desconexión nueva;
+  - revisión de sitio local: 76 de 76 pantallas, con la pestaña Ausencias (se suma a
+    `scripts/revisar-sitio.js`).
+
 ## Pruebas
+
+- `tests/unit/solicitudesProduccion.test.js`, `tests/integration/produccionSolicitudes.test.js` y
+  `tests/e2e/produccionSolicitudes.spec.js`: la Fase 8a-3 (reglas de fechas de cada decisión;
+  justificación corta 400; el mismo atraso dos veces queda uno; decidir dos veces 409; suspendida:
+  iniciar 409, no vencida ni en riesgo y aviso el día que vuelve; ausencia: el soporte solo lo ven
+  el operario, Talento Humano y SST, y descuenta la capacidad; anular la propia; horas fuera de la
+  jornada; corrección aprobada y cruzada 400; Mis solicitudes; en el celular, sin señal, «No
+  disponible» y el atraso suben una vez; en el panel, Decidir suspende, se aprueba la ausencia y se
+  reanuda).
 
 - `tests/unit/cumplimientoOperarios.test.js`, `tests/integration/produccionOperario.test.js`
   (describe «panel de cumplimiento (8a-2)») y `tests/e2e/produccionOperario.spec.js`: la Fase 8a-2

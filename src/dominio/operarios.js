@@ -28,6 +28,8 @@ const RUTAS_OPERARIO = [
   { prefijo: "/notificaciones" },
   { prefijo: "/produccion/mis-tareas" },
   { metodo: "GET", exacta: "/produccion/mi-semana" },
+  // Fase 8a-3: "No disponible" (sus ausencias, el soporte y anularla).
+  { prefijo: "/produccion/mis-ausencias" },
 ];
 
 function rutaPermitidaAOperario(metodo, ruta) {

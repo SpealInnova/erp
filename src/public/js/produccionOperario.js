@@ -1,6 +1,8 @@
 // Vista del operario (Fase 8a), página /operario, primero el celular: sus tareas de producción,
 // con Iniciar, Pausar, fotos, novedades y Finalizar; desde la 8a-2, la barra de abajo (Hoy,
-// Todas y Mi semana), "Hoy llevas X de 8 h" y la barra de acciones fija en la tarea. Todo pasa por la cola sin conexión
+// Todas y Mi semana), "Hoy llevas X de 8 h" y la barra de acciones fija en la tarea; desde la
+// 8a-3, ⏰ Reportar atraso, 🚫 No disponible, Corregir mi tiempo, la tarea suspendida y "Mis
+// solicitudes" en Mi semana. Todo pasa por la cola sin conexión
 // (colaSinConexion.js): se guarda en el celular y se sube en orden cuando hay señal. El
 // servidor solo le deja al operario /produccion/mis-tareas, /notificaciones y su perfil.
 (function () {
@@ -53,7 +55,33 @@
     en_pausa: { texto: "En pausa", tipo: "warn" },
     por_aprobar: { texto: "Por aprobar", tipo: "warn" },
     finalizada: { texto: "Finalizada", tipo: "good" },
+    suspendida: { texto: "Suspendida", tipo: "mute" },
   };
+  // Fase 8a-3 (los mismos textos que el servidor).
+  const TIPOS_AUSENCIA = {
+    vacaciones: "Vacaciones",
+    incapacidad: "Incapacidad",
+    cita_medica: "Cita médica",
+    calamidad: "Calamidad doméstica",
+    permiso: "Permiso",
+    capacitacion: "Capacitación",
+    otra: "Otra",
+  };
+  const ESTADOS_SOLICITUD = {
+    reportado: { texto: "Por decidir", tipo: "warn" },
+    solicitada: { texto: "Por decidir", tipo: "warn" },
+    aplazada: { texto: "Aplazada", tipo: "good" },
+    reasignada: { texto: "Reasignada", tipo: "info" },
+    suspendida: { texto: "Suspendida", tipo: "info" },
+    rechazado: { texto: "Rechazado", tipo: "crit" },
+    rechazada: { texto: "Rechazada", tipo: "crit" },
+    aprobada: { texto: "Aprobada", tipo: "good" },
+    anulada: { texto: "Anulada", tipo: "mute" },
+  };
+  const MIN_JUSTIFICACION_ATRASO = 20;
+  const MIN_JUSTIFICACION = 10;
+  const AVISO_DIAGNOSTICO =
+    "No escribas diagnósticos: el soporte médico lo ven solo Talento Humano y SST.";
   const TIPOS_NOVEDAD = {
     falta_material: "Falta material",
     material_no_conforme: "Material dañado o no conforme",
@@ -121,6 +149,28 @@
       day: "2-digit",
     }).format(fecha);
   }
+  function sumarDiasClave(dia, dias) {
+    const d = new Date(`${dia}T12:00:00Z`);
+    return new Date(d.getTime() + dias * 86400000).toISOString().slice(0, 10);
+  }
+  // 'AAAA-MM-DDTHH:MM' en hora de Colombia (para <input type="datetime-local">) y de vuelta.
+  // Colombia no cambia de hora: siempre -05:00.
+  function localColombia(valor) {
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Bogota",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(valor));
+    const v = Object.fromEntries(partes.map((p) => [p.type, p.value]));
+    return `${v.year}-${v.month}-${v.day}T${v.hour === "24" ? "00" : v.hour}:${v.minute}`;
+  }
+  function isoColombia(local) {
+    return local ? `${local}:00-05:00` : null;
+  }
   function finDeSemana() {
     const hoy = new Date(`${diaColombia()}T12:00:00Z`);
     const diasHastaDomingo = (7 - hoy.getUTCDay()) % 7;
@@ -170,8 +220,12 @@
     if (respuesta.status >= 500) throw { red: true };
     const datos = await respuesta.json().catch(() => null);
     if (!respuesta.ok) {
+      // Con las reglas de la 8a-3 el servidor manda la lista de problemas (400).
+      const problemas = datos && Array.isArray(datos.problemas) ? datos.problemas : [];
       throw {
-        mensaje: (datos && datos.error) || `No se pudo (error ${respuesta.status})`,
+        mensaje:
+          (problemas.length ? problemas.join(" ") : datos && datos.error) ||
+          `No se pudo (error ${respuesta.status})`,
         status: respuesta.status,
         cuerpo: datos,
       };
@@ -209,6 +263,28 @@
       await cola.guardar(`novedad:${r.id_cliente}`, respuesta.novedad.id);
       return respuesta;
     }
+    if (r.tipo === "atraso") {
+      return pedir("POST", `${base}/atrasos`, { ...comun, ...r.datos });
+    }
+    if (r.tipo === "correccion") {
+      return pedir("POST", `${base}/periodos/${r.periodoId}/correccion`, {
+        id_cliente: comun.id_cliente,
+        ...r.datos,
+      });
+    }
+    if (r.tipo === "ausencia") {
+      const respuesta = await pedir("POST", "/produccion/mis-ausencias", { ...comun, ...r.datos });
+      await cola.guardar(`ausencia:${r.id_cliente}`, respuesta.ausencia.id);
+      return respuesta;
+    }
+    if (r.tipo === "soporte") {
+      const ausenciaId = await cola.leer(`ausencia:${r.ausenciaIdCliente}`);
+      if (!ausenciaId) throw { mensaje: "La solicitud de este soporte todavía no se ha subido." };
+      const formulario = new FormData();
+      formulario.append("id_cliente", r.id_cliente);
+      formulario.append("archivo", r.blob, r.nombre);
+      return pedir("POST", `/produccion/mis-ausencias/${ausenciaId}/soporte`, null, formulario);
+    }
     if (r.tipo === "foto") {
       const formulario = new FormData();
       formulario.append("id_cliente", r.id_cliente);
@@ -230,6 +306,10 @@
     foto: "Foto",
     novedad: "Novedad",
     finalizar: "Finalizar",
+    atraso: "Reportar atraso",
+    correccion: "Corregir tiempo",
+    ausencia: "No disponible",
+    soporte: "Soporte de la ausencia",
   };
 
   async function pintarEstado(resultado) {
@@ -396,7 +476,7 @@
     let estado = tarea.estado_operario;
     let fotosPorSubir = 0;
     for (const r of suyos) {
-      const cerrada = estado === "finalizada" || estado === "por_aprobar";
+      const cerrada = ["finalizada", "por_aprobar", "suspendida"].includes(estado);
       if (r.tipo === "iniciar" && !cerrada) estado = "en_curso";
       if (r.tipo === "pausar" && estado === "en_curso") estado = "en_pausa";
       if (r.tipo === "novedad" && r.datos.detiene && estado === "en_curso") estado = "en_pausa";
@@ -433,6 +513,9 @@
     if (tarea.prioridad === "urgente") marcas.push(pill("Urgente", "crit"));
     if (tarea.prioridad === "alta") marcas.push(pill("Alta", "warn"));
     if (tarea.es_critica) marcas.push(pill("Crítica", "info"));
+    if (tarea.estado_operario === "suspendida" && tarea.suspendida_hasta) {
+      marcas.push(pill(`Hasta ${textoFecha(tarea.suspendida_hasta)}`, "mute"));
+    }
     if (tarea.pendientes && tarea.pendientes.length) marcas.push(pill("Por subir", "warn"));
     return crear(
       "a",
@@ -489,6 +572,12 @@
     // Arriba, lo que lleva hoy frente a la jornada (lo guardado si no hay señal).
     const llevas = crear("p", { clase: "hoy-llevas", "data-destino": "hoy-llevas" });
     partes.push(llevas);
+    // 🚫 No disponible (8a-3): avisa que no estará (también sin señal).
+    partes.push(
+      crear("div", { clase: "acciones-fila acciones-lista" }, [
+        botonAccion("🚫 No disponible", "no-disponible", () => abrirDialogoNoDisponible(), true),
+      ])
+    );
     cargarSemana()
       .then(({ semana }) => {
         if (!semana.hoy) return;
@@ -603,9 +692,126 @@
             ? `Trabajaste ${textoMinutos(semana.minutos_fuera_jornada)} fuera de la jornada.`
             : "No trabajaste fuera de la jornada.",
         }),
-      ])
+      ]),
+      await seccionSolicitudes(semana.solicitudes)
     );
     contenido.replaceChildren(...partes);
+  }
+
+  // "Mis solicitudes" (8a-3): atrasos, ausencias y correcciones, con su estado y la respuesta;
+  // arriba, lo que aún está en el celular por subir.
+  function pillSolicitud(estado) {
+    const e = ESTADOS_SOLICITUD[estado] || { texto: estado, tipo: "mute" };
+    return pill(e.texto, e.tipo);
+  }
+
+  function respuestaDe(s) {
+    return s.respuesta
+      ? crear("p", {
+          clase: "respuesta",
+          texto: `Respuesta${s.decidido_por_nombre ? ` de ${s.decidido_por_nombre}` : ""}: ${s.respuesta}`,
+        })
+      : null;
+  }
+
+  async function anularAusencia(ausencia) {
+    if (!window.confirm("¿Anular esta solicitud de ausencia?")) return;
+    try {
+      await pedir("POST", `/produccion/mis-ausencias/${ausencia.id}/anulacion`, {});
+      await mostrarRuta();
+    } catch (error) {
+      window.alert(
+        error && error.red
+          ? "Sin conexión: anula la solicitud cuando vuelva la señal."
+          : (error && error.mensaje) || "No se pudo anular."
+      );
+    }
+  }
+
+  async function seccionSolicitudes(solicitudes) {
+    const datos = solicitudes || { atrasos: [], ausencias: [], correcciones: [] };
+    const porSubir = (await cola.pendientes(usuarioId)).filter((r) =>
+      ["atraso", "ausencia", "correccion"].includes(r.tipo)
+    );
+    const items = [];
+    porSubir.forEach((r) => {
+      let texto = QUE_ES[r.tipo];
+      if (r.tipo === "ausencia") {
+        texto = `🚫 ${TIPOS_AUSENCIA[r.datos.tipo]} · ${textoFechaHora(r.datos.desde)} → ${textoFechaHora(r.datos.hasta)}`;
+      }
+      if (r.tipo === "atraso")
+        texto = `⏰ Atraso · nueva fecha ${textoFecha(r.datos.fecha_fin_propuesta)}`;
+      if (r.tipo === "correccion") texto = "🕒 Corrección de tiempo";
+      items.push(
+        crear("li", { clase: "solicitud", "data-solicitud": `cola-${r.tipo}` }, [
+          crear("b", { texto }),
+          pill("Por subir", "warn"),
+        ])
+      );
+    });
+    datos.ausencias.forEach((a) => {
+      items.push(
+        crear("li", { clase: "solicitud", "data-solicitud": `ausencia-${a.id}` }, [
+          crear("b", { texto: `🚫 ${TIPOS_AUSENCIA[a.tipo] || a.tipo}` }),
+          crear("p", {
+            clase: "subtitulo",
+            texto: `${textoFechaHora(a.desde)} → ${textoFechaHora(a.hasta)}${
+              a.origen === "registro" ? " · registrada por tu supervisor" : ""
+            }`,
+          }),
+          pillSolicitud(a.estado),
+          respuestaDe(a),
+          a.estado === "solicitada"
+            ? crear("div", { clase: "acciones-fila" }, [
+                botonAccion("Anular", "anular-ausencia", () => anularAusencia(a), true),
+              ])
+            : null,
+        ])
+      );
+    });
+    datos.atrasos.forEach((a) => {
+      items.push(
+        crear("li", { clase: "solicitud", "data-solicitud": `atraso-${a.id}` }, [
+          crear("a", {
+            href: `#/produccion/tarea/${a.actividad_id}`,
+            texto: `⏰ ${a.actividad_descripcion || "Tarea"} (${a.codigo_pry || ""})`,
+          }),
+          crear("p", {
+            clase: "subtitulo",
+            texto: `${CAUSAS_RETRASO[a.causa] || a.causa} · pediste hasta el ${textoFecha(a.fecha_fin_propuesta)}`,
+          }),
+          pillSolicitud(a.estado),
+          respuestaDe(a),
+        ])
+      );
+    });
+    datos.correcciones.forEach((c) => {
+      items.push(
+        crear("li", { clase: "solicitud", "data-solicitud": `correccion-${c.id}` }, [
+          crear("a", {
+            href: `#/produccion/tarea/${c.actividad_id}`,
+            texto: `🕒 ${c.actividad_descripcion || "Tarea"}`,
+          }),
+          crear("p", {
+            clase: "subtitulo",
+            texto: `${textoFechaHora(c.inicio_propuesto)} → ${textoFechaHora(c.fin_propuesto)}`,
+          }),
+          pillSolicitud(c.estado),
+          respuestaDe(c),
+        ])
+      );
+    });
+    const seccionLista = crear("section", {
+      clase: "seccion-tarea",
+      "data-destino": "mis-solicitudes",
+    });
+    seccionLista.append(
+      crear("h3", { texto: "Mis solicitudes" }),
+      items.length
+        ? crear("ul", { clase: "lista-solicitudes" }, items)
+        : crear("p", { clase: "subtitulo", texto: "No tienes solicitudes." })
+    );
+    return seccionLista;
   }
 
   // --- Vista: detalle ---
@@ -829,6 +1035,311 @@
     dialogo.showModal();
   }
 
+  // --- Fase 8a-3: diálogos de atraso, no disponible y corrección de tiempo ---
+  function cerrarDialogo(dialogo) {
+    dialogo.close();
+    dialogo.remove();
+  }
+
+  // Botones grandes para elegir una opción: uno queda marcado (aria-pressed).
+  function grupoOpciones(nombre, opciones, { inicial = "", alCambiar } = {}) {
+    let valor = inicial;
+    const grupo = crear("div", {
+      clase: "grupo-opciones",
+      role: "group",
+      "aria-label": nombre,
+      "data-grupo": nombre,
+    });
+    const botones = Object.entries(opciones).map(([clave, texto]) =>
+      crear("button", {
+        type: "button",
+        clase: "boton opcion",
+        "data-valor": clave,
+        "aria-pressed": clave === valor ? "true" : "false",
+        texto,
+        onclick: () => {
+          valor = clave;
+          botones.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.valor === valor)));
+          if (alCambiar) alCambiar(valor);
+        },
+      })
+    );
+    grupo.append(...botones);
+    return { grupo, valor: () => valor };
+  }
+
+  // Texto con contador de caracteres y la pista de dictado.
+  function campoJustificacion(id, minimo, etiqueta) {
+    const area = crear("textarea", { id, rows: "4", maxlength: "1000" });
+    const cuenta = crear("p", { clase: "subtitulo contador", "aria-live": "polite" });
+    const actualizar = () => {
+      const n = area.value.trim().length;
+      cuenta.textContent = n >= minimo ? `${n} caracteres` : `${n} de ${minimo} caracteres mínimos`;
+    };
+    area.addEventListener("input", actualizar);
+    actualizar();
+    return {
+      nodos: [
+        crear("label", { for: id, texto: etiqueta }),
+        crear("p", {
+          clase: "subtitulo",
+          texto: "🎤 Puedes dictarla con el micrófono del teclado.",
+        }),
+        area,
+        cuenta,
+      ],
+      valor: () => area.value.trim(),
+    };
+  }
+
+  function mostrarError(error, texto) {
+    error.textContent = texto;
+    error.classList.remove("oculto");
+  }
+
+  function abrirDialogoAtraso(tarea) {
+    const hoy = diaColombia();
+    const despuesDelFin = tarea.fecha_fin ? sumarDiasClave(tarea.fecha_fin, 1) : hoy;
+    const minimo = despuesDelFin > hoy ? despuesDelFin : hoy;
+    const causa = grupoOpciones("Causa del atraso", CAUSAS_RETRASO);
+    const fecha = crear("input", { type: "date", id: "atraso-fecha", min: minimo, value: minimo });
+    const justificacion = campoJustificacion(
+      "atraso-justificacion",
+      MIN_JUSTIFICACION_ATRASO,
+      "Por qué vas atrasado"
+    );
+    const error = crear("p", { clase: "alerta error oculto", role: "alert" });
+    const dialogo = crear("dialog", { clase: "dialogo-operario", "aria-label": "Reportar atraso" });
+    dialogo.append(
+      crear("h3", { texto: "⏰ Reportar atraso" }),
+      crear("p", {
+        clase: "subtitulo",
+        texto: tarea.fecha_fin
+          ? `Fecha de fin actual: ${textoFecha(tarea.fecha_fin)}.`
+          : "La tarea no tiene fecha de fin.",
+      }),
+      crear("p", { clase: "etiqueta", texto: "Causa" }),
+      causa.grupo,
+      crear("label", { for: "atraso-fecha", texto: "¿Para cuándo la terminas?" }),
+      fecha,
+      ...justificacion.nodos,
+      error,
+      crear("div", { clase: "acciones-fila" }, [
+        botonAccion("Enviar", "enviar-atraso", async () => {
+          if (!causa.valor()) return mostrarError(error, "Elige la causa del atraso.");
+          if (!fecha.value || fecha.value < minimo) {
+            return mostrarError(error, `Elige una fecha desde el ${textoFecha(minimo)}.`);
+          }
+          if (justificacion.valor().length < MIN_JUSTIFICACION_ATRASO) {
+            return mostrarError(
+              error,
+              `Explica el atraso (al menos ${MIN_JUSTIFICACION_ATRASO} caracteres).`
+            );
+          }
+          cerrarDialogo(dialogo);
+          await registrarYSubir([
+            {
+              tipo: "atraso",
+              actividadId: tarea.id,
+              datos: {
+                causa: causa.valor(),
+                fecha_fin_propuesta: fecha.value,
+                justificacion: justificacion.valor(),
+              },
+            },
+          ]);
+          return undefined;
+        }),
+        botonAccion("Cancelar", "cancelar-atraso", () => cerrarDialogo(dialogo), true),
+      ])
+    );
+    document.body.append(dialogo);
+    dialogo.showModal();
+  }
+
+  // 🚫 No disponible: Hoy, Mañana u otro rango; las horas por defecto son las de la jornada.
+  function abrirDialogoNoDisponible() {
+    const hoy = diaColombia();
+    const manana = sumarDiasClave(hoy, 1);
+    const desde = crear("input", {
+      type: "datetime-local",
+      id: "ausencia-desde",
+      value: `${manana}T07:30`,
+    });
+    const hasta = crear("input", {
+      type: "datetime-local",
+      id: "ausencia-hasta",
+      value: `${manana}T17:30`,
+    });
+    const rango = crear("div", { clase: "rango-ausencia oculto", "data-destino": "otro-rango" }, [
+      crear("label", { for: "ausencia-desde", texto: "Desde" }),
+      desde,
+      crear("label", { for: "ausencia-hasta", texto: "Hasta" }),
+      hasta,
+    ]);
+    const cuando = grupoOpciones(
+      "Cuándo",
+      { hoy: "Hoy", manana: "Mañana", otro: "Otro rango" },
+      { alCambiar: (v) => rango.classList.toggle("oculto", v !== "otro") }
+    );
+    const tipo = grupoOpciones("Tipo de ausencia", TIPOS_AUSENCIA);
+    const justificacion = campoJustificacion(
+      "ausencia-justificacion",
+      MIN_JUSTIFICACION,
+      "Justificación"
+    );
+    let soportes = [];
+    const resumen = crear("p", { clase: "subtitulo", texto: "Sin soporte (opcional)" });
+    const agregar = (archivos) => {
+      soportes = soportes.concat(archivos);
+      resumen.textContent = `${soportes.length} archivo(s) de soporte`;
+    };
+    const camara = selectorArchivo({ camara: true, alElegir: agregar });
+    const galeria = selectorArchivo({ camara: false, alElegir: agregar });
+    const error = crear("p", { clase: "alerta error oculto", role: "alert" });
+    const dialogo = crear("dialog", { clase: "dialogo-operario", "aria-label": "No disponible" });
+    dialogo.append(
+      crear("h3", { texto: "🚫 No disponible" }),
+      crear("p", { clase: "etiqueta", texto: "Cuándo" }),
+      cuando.grupo,
+      rango,
+      crear("p", { clase: "etiqueta", texto: "Tipo" }),
+      tipo.grupo,
+      ...justificacion.nodos,
+      crear("p", { clase: "alerta aviso", texto: AVISO_DIAGNOSTICO }),
+      crear("div", { clase: "acciones-fila" }, [
+        botonAccion("📷 Foto del soporte", "soporte-foto", () => camara.click(), true),
+        botonAccion("🖼 Elegir archivo", "soporte-archivo", () => galeria.click(), true),
+      ]),
+      camara,
+      galeria,
+      resumen,
+      error,
+      crear("div", { clase: "acciones-fila" }, [
+        botonAccion("Enviar", "enviar-ausencia", async () => {
+          const cual = cuando.valor();
+          if (!cual) return mostrarError(error, "Elige cuándo no estarás.");
+          let inicio;
+          let fin;
+          if (cual === "otro") {
+            inicio = desde.value;
+            fin = hasta.value;
+          } else {
+            const dia = cual === "hoy" ? hoy : manana;
+            inicio = `${dia}T07:30`;
+            fin = `${dia}T17:30`;
+          }
+          if (!inicio || !fin || fin <= inicio) {
+            return mostrarError(error, "La hora de fin debe ser posterior a la de inicio.");
+          }
+          if (!tipo.valor()) return mostrarError(error, "Elige el tipo de ausencia.");
+          if (justificacion.valor().length < MIN_JUSTIFICACION) {
+            return mostrarError(
+              error,
+              `Escribe la justificación (al menos ${MIN_JUSTIFICACION} caracteres).`
+            );
+          }
+          const idAusencia = cola.nuevoId();
+          const registros = [
+            {
+              tipo: "ausencia",
+              actividadId: null,
+              id_cliente: idAusencia,
+              datos: {
+                tipo: tipo.valor(),
+                desde: isoColombia(inicio),
+                hasta: isoColombia(fin),
+                justificacion: justificacion.valor(),
+              },
+            },
+          ];
+          for (const archivo of soportes) {
+            const listo = await fotos.prepararArchivo(archivo);
+            registros.push({
+              tipo: "soporte",
+              actividadId: null,
+              ausenciaIdCliente: idAusencia,
+              blob: listo.blob,
+              nombre: listo.nombre,
+            });
+          }
+          cerrarDialogo(dialogo);
+          await registrarYSubir(registros);
+          return undefined;
+        }),
+        botonAccion("Cancelar", "cancelar-ausencia", () => cerrarDialogo(dialogo), true),
+      ])
+    );
+    document.body.append(dialogo);
+    dialogo.showModal();
+  }
+
+  // Corregir mi tiempo: nuevo inicio y nuevo fin de un periodo, con justificación.
+  function abrirDialogoCorreccion(tarea, periodo) {
+    const inicio = crear("input", {
+      type: "datetime-local",
+      id: "correccion-inicio",
+      value: localColombia(periodo.inicio),
+    });
+    const fin = crear("input", {
+      type: "datetime-local",
+      id: "correccion-fin",
+      value: localColombia(periodo.fin || new Date()),
+    });
+    const justificacion = campoJustificacion(
+      "correccion-justificacion",
+      MIN_JUSTIFICACION,
+      "Por qué hay que corregirlo"
+    );
+    const error = crear("p", { clase: "alerta error oculto", role: "alert" });
+    const dialogo = crear("dialog", { clase: "dialogo-operario", "aria-label": "Corregir tiempo" });
+    dialogo.append(
+      crear("h3", { texto: "🕒 Corregir mi tiempo" }),
+      crear("p", {
+        clase: "subtitulo",
+        texto: `Registrado: ${textoFechaHora(periodo.inicio)} → ${
+          periodo.fin ? textoFechaHora(periodo.fin) : "sigue abierto"
+        }`,
+      }),
+      crear("label", { for: "correccion-inicio", texto: "Inicio correcto" }),
+      inicio,
+      crear("label", { for: "correccion-fin", texto: "Fin correcto" }),
+      fin,
+      ...justificacion.nodos,
+      error,
+      crear("div", { clase: "acciones-fila" }, [
+        botonAccion("Enviar", "enviar-correccion", async () => {
+          if (!inicio.value || !fin.value || fin.value <= inicio.value) {
+            return mostrarError(error, "El fin debe ser posterior al inicio.");
+          }
+          if (justificacion.valor().length < MIN_JUSTIFICACION) {
+            return mostrarError(
+              error,
+              `Explica la corrección (al menos ${MIN_JUSTIFICACION} caracteres).`
+            );
+          }
+          cerrarDialogo(dialogo);
+          await registrarYSubir([
+            {
+              tipo: "correccion",
+              actividadId: tarea.id,
+              periodoId: periodo.id,
+              datos: {
+                inicio: isoColombia(inicio.value),
+                fin: isoColombia(fin.value),
+                justificacion: justificacion.valor(),
+              },
+            },
+          ]);
+          return undefined;
+        }),
+        botonAccion("Cancelar", "cancelar-correccion", () => cerrarDialogo(dialogo), true),
+      ])
+    );
+    document.body.append(dialogo);
+    dialogo.showModal();
+  }
+
   function seccion(titulo, hijos) {
     return crear("section", { clase: "seccion-tarea" }, [crear("h3", { texto: titulo }), ...hijos]);
   }
@@ -853,6 +1364,15 @@
     const tarea = conPendientes(datos.tarea, pendientes);
     const estado = ESTADOS[tarea.estado_operario] || ESTADOS.pendiente;
     const cerrada = ["finalizada", "por_aprobar"].includes(tarea.estado_operario);
+    // Suspendida (8a-3): sin botones de trabajo hasta la fecha en que se retoma.
+    const suspendida = tarea.estado_operario === "suspendida";
+    const suspension = tarea.suspension || {
+      hasta: tarea.suspendida_hasta,
+      motivo: tarea.suspension_motivo,
+    };
+    const atrasos = tarea.atrasos || [];
+    const atrasoPorSubir = tarea.pendientes.some((r) => r.tipo === "atraso");
+    const atrasoPorDecidir = atrasoPorSubir || atrasos.some((a) => a.estado === "reportado");
 
     const subirFotos = async (archivos) =>
       registrarYSubir(await registrosDeFotos(tarea.id, archivos));
@@ -863,7 +1383,7 @@
     // Finalizar y "Más" (elegir un archivo) en el resto.
     const principal = [];
     const acciones = [];
-    if (!cerrada && tarea.estado_operario !== "en_curso") {
+    if (!cerrada && !suspendida && tarea.estado_operario !== "en_curso") {
       principal.push(
         botonAccion("▶ Iniciar", "iniciar", () =>
           registrarYSubir([{ tipo: "iniciar", actividadId: tarea.id }])
@@ -877,10 +1397,10 @@
         )
       );
     }
-    if (tarea.estado_operario !== "finalizada") {
+    if (tarea.estado_operario !== "finalizada" && !suspendida) {
       acciones.push(botonAccion("📷 Foto", "tomar-foto", () => camara.click(), true));
     }
-    if (!cerrada) {
+    if (!cerrada && !suspendida) {
       acciones.push(
         botonAccion("⚠ Novedad", "novedad", () => abrirDialogoNovedad(tarea), true),
         botonAccion("✓ Finalizar", "finalizar", () => {
@@ -893,12 +1413,20 @@
         })
       );
     }
-    if (tarea.estado_operario !== "finalizada") {
+    if (tarea.estado_operario !== "finalizada" && !suspendida) {
       acciones.push(
         crear("details", { clase: "mas-acciones" }, [
           crear("summary", { clase: "boton boton-accion boton-secundario", texto: "Más" }),
           crear("div", { clase: "mas-acciones-menu" }, [
             botonAccion("🖼 Elegir archivo", "elegir-archivo", () => galeria.click(), true),
+            !cerrada && !atrasoPorDecidir
+              ? botonAccion(
+                  "⏰ Reportar atraso",
+                  "reportar-atraso",
+                  () => abrirDialogoAtraso(tarea),
+                  true
+                )
+              : null,
           ]),
         ])
       );
@@ -922,6 +1450,7 @@
     if (tarea.vencida && tarea.estado_operario !== "finalizada")
       marcas.push(pill("Vencida", "crit"));
     if (tarea.es_critica) marcas.push(pill("Crítica", "info"));
+    if (atrasoPorDecidir) marcas.push(pill("Atraso por decidir", "warn"));
 
     const fotosServidor = (tarea.fotos || []).map((a) => miniatura(tarea.id, a));
     const fotosCola = tarea.pendientes
@@ -971,6 +1500,16 @@
         )
       );
     }
+    if (suspendida) {
+      const caja = aviso(
+        "aviso",
+        `Suspendida hasta el ${textoFecha(suspension.hasta) || "—"}${
+          suspension.motivo ? `: ${suspension.motivo}` : "."
+        }`
+      );
+      caja.dataset.destino = "suspension";
+      partes.push(caja);
+    }
     if (principal.length || acciones.length) {
       partes.push(
         crear("div", { clase: "barra-acciones-tarea", "data-destino": "acciones-tarea" }, [
@@ -1007,6 +1546,67 @@
           : crear("p", { clase: "subtitulo", texto: "Sin novedades." }),
       ])
     );
+    const listaAtrasos = [
+      ...tarea.pendientes
+        .filter((r) => r.tipo === "atraso")
+        .map((r) =>
+          crear("li", { clase: "solicitud" }, [
+            crear("b", {
+              texto: `${CAUSAS_RETRASO[r.datos.causa]} · hasta el ${textoFecha(r.datos.fecha_fin_propuesta)}`,
+            }),
+            crear("p", { texto: r.datos.justificacion }),
+            pill("Por subir", "warn"),
+          ])
+        ),
+      ...atrasos.map((a) =>
+        crear("li", { clase: "solicitud", "data-atraso": a.id }, [
+          crear("b", {
+            texto: `${CAUSAS_RETRASO[a.causa] || a.causa} · hasta el ${textoFecha(a.fecha_fin_propuesta)}`,
+          }),
+          crear("p", { texto: a.justificacion }),
+          pillSolicitud(a.estado),
+          respuestaDe(a),
+        ])
+      ),
+    ];
+    if (listaAtrasos.length) {
+      partes.push(seccion("Atrasos", [crear("ul", { clase: "lista-solicitudes" }, listaAtrasos)]));
+    }
+    const periodos = tarea.periodos || [];
+    if (periodos.length) {
+      const correccionesCola = tarea.pendientes.filter((r) => r.tipo === "correccion");
+      partes.push(
+        seccion("Mi tiempo", [
+          crear(
+            "ul",
+            { clase: "lista-periodos" },
+            periodos
+              .slice()
+              .reverse()
+              .map((p) => {
+                const enCola = correccionesCola.some((r) => r.periodoId === p.id);
+                const pedida = p.correccion && p.correccion.estado === "solicitada";
+                return crear("li", { clase: "periodo", "data-periodo": p.id }, [
+                  crear("span", {
+                    texto: `${textoFechaHora(p.inicio)} → ${p.fin ? textoFechaHora(p.fin) : "sigue abierto"}`,
+                  }),
+                  enCola ? pill("Corrección por subir", "warn") : null,
+                  p.correccion ? pillSolicitud(p.correccion.estado) : null,
+                  p.correccion ? respuestaDe(p.correccion) : null,
+                  !enCola && !pedida
+                    ? botonAccion(
+                        "Corregir",
+                        "corregir-periodo",
+                        () => abrirDialogoCorreccion(tarea, p),
+                        true
+                      )
+                    : null,
+                ]);
+              })
+          ),
+        ])
+      );
+    }
     contenido.replaceChildren(...partes);
   }
 

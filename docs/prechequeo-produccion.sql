@@ -505,8 +505,8 @@ ORDER BY cargo, nombre;
 
 -- 39) Supervisores de producción (Fase 8a-2): los 4 cargos asignan, reasignan,
 --     aplazan y responden novedades, y reciben sus avisos; con el Jefe SIG ven
---     el panel completo. El Coordinador de Talento Humano manejará las
---     ausencias en la 8a-3. Usuarios activos con el cargo exacto; si un cargo
+--     el panel completo. Con el Coordinador de Talento Humano, también manejan
+--     las ausencias (8a-3). Usuarios activos con el cargo exacto; si un cargo
 --     no aparece, nadie cumple ese papel hasta crearlo o corregir el cargo.
 SELECT cargo, COUNT(*) AS usuarios_activos
 FROM usuarios
@@ -516,3 +516,17 @@ WHERE deleted_at IS NULL AND activo = 1
     'Jefe Sistema Integrado De Gestion', 'Coordinador de Talento Humano')
 GROUP BY cargo
 ORDER BY cargo;
+
+-- 40) Atrasos, ausencias y corrección de tiempos (Fase 8a-3): la migración 143
+--     agrega 4 columnas a proyecto_actividades y las 144 a 146 crean las tablas
+--     actividad_atrasos, ausencias y periodo_correcciones. Debe dar 0 filas: si
+--     ya existe una columna o una tabla con ese nombre (creada a mano o por otra
+--     aplicación), la migración la saltaría y la app fallaría al usarla.
+SELECT table_name, column_name
+FROM information_schema.columns
+WHERE table_schema = DATABASE()
+  AND ((table_name = 'proyecto_actividades'
+        AND column_name IN ('suspendida_hasta', 'suspension_motivo', 'suspendida_por',
+          'suspendida_en'))
+    OR table_name IN ('actividad_atrasos', 'ausencias', 'periodo_correcciones'))
+ORDER BY table_name, column_name;

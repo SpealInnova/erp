@@ -5,6 +5,10 @@ const operarios = require("../servicios/operarios");
 const produccionOperario = require("../servicios/produccionOperario");
 const novedades = require("../servicios/novedades");
 const tableroProduccion = require("../servicios/tableroProduccion");
+const atrasosTarea = require("../servicios/atrasosTarea");
+const correccionesTiempo = require("../servicios/correccionesTiempo");
+const decisionesTarea = require("../servicios/decisionesTarea");
+const ausencias = require("../servicios/ausencias");
 const { LIMITE_EXPEDIENTE } = require("../dominio/archivosExpediente");
 const { ErrorArchivoRequerido } = require("../dominio/erroresArchivosAdjuntos");
 const {
@@ -18,6 +22,18 @@ const {
   novedadesQuerySchema,
   responderNovedadSchema,
   tableroQuerySchema,
+  atrasoSchema,
+  decisionAtrasoSchema,
+  decisionTareaSchema,
+  correccionSchema,
+  decisionSolicitudSchema,
+  solicitudAusenciaSchema,
+  registroAusenciaSchema,
+  anulacionAusenciaSchema,
+  ausenciasQuerySchema,
+  solicitudesQuerySchema,
+  soporteSchema,
+  fueraDeJornadaQuerySchema,
 } = require("../validaciones/produccionSchemas");
 
 // El servicio aplica el límite de la tabla (10 MB para fotos); multer, el mayor del ERP.
@@ -27,6 +43,20 @@ const upload = multer({
 });
 
 const ID = "(\\d+)";
+
+function enviarArchivo(res, { archivo, contenido }, { cache = "private, max-age=3600" } = {}) {
+  res.set("Content-Type", archivo.mime_type || "application/octet-stream");
+  res.set(
+    "Content-Disposition",
+    `inline; filename*=UTF-8''${encodeURIComponent(archivo.nombre_archivo)}`
+  );
+  res.set("Cache-Control", cache);
+  res.status(200).send(contenido);
+}
+
+// Estado de la consulta de solicitudes, en el nombre de cada repositorio.
+const ESTADO_ATRASOS = { pendientes: "reportado", decididas: "decididos", todas: "todos" };
+const ESTADO_CORRECCIONES = { pendientes: "solicitada", decididas: "decididas", todas: "todas" };
 
 // Módulo Producción (Fase 8a). Los operarios solo llegan a /produccion/mis-tareas
 // (middlewares/restringirPerfil.js); lo demás es de Producción y Calidad.
@@ -139,6 +169,70 @@ function crearProduccionRutas(pool) {
     })
   );
 
+  // --- Fase 8a-3: el operario reporta atrasos, pide corregir su tiempo y avisa que no estará ---
+  router.post(
+    `/mis-tareas/:id${ID}/atrasos`,
+    envolverAsync(async (req, res) => {
+      const datos = atrasoSchema.parse(req.body || {});
+      const atraso = await atrasosTarea.reportarAtraso(
+        pool,
+        Number(req.params.id),
+        req.usuario.id,
+        datos
+      );
+      res.status(201).json({ atraso });
+    })
+  );
+  router.post(
+    `/mis-tareas/:id${ID}/periodos/:periodoId${ID}/correccion`,
+    envolverAsync(async (req, res) => {
+      const datos = correccionSchema.parse(req.body || {});
+      const correccion = await correccionesTiempo.solicitarCorreccion(
+        pool,
+        Number(req.params.id),
+        Number(req.params.periodoId),
+        req.usuario.id,
+        datos
+      );
+      res.status(201).json({ correccion });
+    })
+  );
+  router.get(
+    "/mis-ausencias",
+    envolverAsync(async (req, res) => {
+      res.status(200).json({ ausencias: await ausencias.listarDeOperario(pool, req.usuario.id) });
+    })
+  );
+  router.post(
+    "/mis-ausencias",
+    envolverAsync(async (req, res) => {
+      const datos = solicitudAusenciaSchema.parse(req.body || {});
+      const ausencia = await ausencias.solicitar(pool, req.usuario.id, datos);
+      res.status(201).json({ ausencia });
+    })
+  );
+  router.post(
+    `/mis-ausencias/:id${ID}/soporte`,
+    upload.single("archivo"),
+    envolverAsync(async (req, res) => {
+      const { id_cliente: idCliente } = soporteSchema.parse(req.body || {});
+      if (!req.file) throw new ErrorArchivoRequerido();
+      const archivo = await ausencias.subirSoporte(pool, Number(req.params.id), req.usuario.id, {
+        archivo: req.file,
+        idCliente,
+      });
+      res.status(201).json({ archivo });
+    })
+  );
+  router.post(
+    `/mis-ausencias/:id${ID}/anulacion`,
+    envolverAsync(async (req, res) => {
+      const datos = anulacionAusenciaSchema.parse(req.body || {});
+      const ausencia = await ausencias.anular(pool, Number(req.params.id), datos, req.usuario.id);
+      res.status(200).json({ ausencia });
+    })
+  );
+
   // "Mi semana" del operario: horas por día y lo que finalizó.
   router.get(
     "/mi-semana",
@@ -214,6 +308,159 @@ function crearProduccionRutas(pool) {
         req.usuario.id
       );
       res.status(200).json({ novedad });
+    })
+  );
+
+  // --- Fase 8a-3: decisiones de los supervisores (o del responsable de la etapa) ---
+  // Suspender, aplazar, reasignar o reanudar cualquier tarea, sin atraso reportado.
+  router.post(
+    `/actividades/:id${ID}/decision`,
+    envolverAsync(async (req, res) => {
+      const datos = decisionTareaSchema.parse(req.body || {});
+      const resultado = await decisionesTarea.aplicar(
+        pool,
+        Number(req.params.id),
+        datos.accion,
+        datos,
+        req.usuario.id
+      );
+      res.status(200).json(resultado);
+    })
+  );
+  router.get(
+    "/atrasos",
+    envolverAsync(async (req, res) => {
+      const filtros = solicitudesQuerySchema.parse(req.query);
+      const lista = await atrasosTarea.listarAtrasos(pool, {
+        estado: ESTADO_ATRASOS[filtros.estado],
+        usuarioId: filtros.usuario_id,
+      });
+      res.status(200).json({
+        atrasos: await tableroProduccion.filtrarPorAlcance(pool, req.usuario.id, lista),
+      });
+    })
+  );
+  router.post(
+    `/atrasos/:id${ID}/decision`,
+    envolverAsync(async (req, res) => {
+      const datos = decisionAtrasoSchema.parse(req.body || {});
+      const resultado = await atrasosTarea.decidirAtraso(
+        pool,
+        Number(req.params.id),
+        datos,
+        req.usuario.id
+      );
+      res.status(200).json(resultado);
+    })
+  );
+  router.get(
+    "/correcciones",
+    envolverAsync(async (req, res) => {
+      const filtros = solicitudesQuerySchema.parse(req.query);
+      const lista = await correccionesTiempo.listarCorrecciones(pool, {
+        estado: ESTADO_CORRECCIONES[filtros.estado],
+        usuarioId: filtros.usuario_id,
+      });
+      res.status(200).json({
+        correcciones: await tableroProduccion.filtrarPorAlcance(pool, req.usuario.id, lista),
+      });
+    })
+  );
+  router.post(
+    `/correcciones/:id${ID}/decision`,
+    envolverAsync(async (req, res) => {
+      const datos = decisionSolicitudSchema.parse(req.body || {});
+      const correccion = await correccionesTiempo.decidirCorreccion(
+        pool,
+        Number(req.params.id),
+        datos,
+        req.usuario.id
+      );
+      res.status(200).json({ correccion });
+    })
+  );
+
+  // --- Ausencias (gestionar_ausencias: supervisores, Talento Humano y SST) ---
+  router.get(
+    "/ausencias",
+    envolverAsync(async (req, res) => {
+      const filtros = ausenciasQuerySchema.parse(req.query);
+      const lista = await ausencias.listar(pool, req.usuario.id, {
+        estado: filtros.estado,
+        usuarioId: filtros.usuario_id,
+        desde: filtros.desde,
+        hasta: filtros.hasta,
+      });
+      // Los operarios activos (nombre y cargo) para el formulario Registrar.
+      res.status(200).json({
+        ausencias: lista,
+        operarios: await tableroProduccion.listarOperariosActivos(pool),
+      });
+    })
+  );
+  router.post(
+    "/ausencias",
+    envolverAsync(async (req, res) => {
+      const datos = registroAusenciaSchema.parse(req.body || {});
+      res.status(201).json({ ausencia: await ausencias.registrar(pool, datos, req.usuario.id) });
+    })
+  );
+  router.post(
+    `/ausencias/:id${ID}/decision`,
+    envolverAsync(async (req, res) => {
+      const datos = decisionSolicitudSchema.parse(req.body || {});
+      const ausencia = await ausencias.decidir(pool, Number(req.params.id), datos, req.usuario.id);
+      res.status(200).json({ ausencia });
+    })
+  );
+  router.post(
+    `/ausencias/:id${ID}/anulacion`,
+    envolverAsync(async (req, res) => {
+      const datos = anulacionAusenciaSchema.parse(req.body || {});
+      const ausencia = await ausencias.anular(pool, Number(req.params.id), datos, req.usuario.id);
+      res.status(200).json({ ausencia });
+    })
+  );
+  router.post(
+    `/ausencias/:id${ID}/soporte`,
+    upload.single("archivo"),
+    envolverAsync(async (req, res) => {
+      const { id_cliente: idCliente } = soporteSchema.parse(req.body || {});
+      if (!req.file) throw new ErrorArchivoRequerido();
+      const archivo = await ausencias.subirSoporte(pool, Number(req.params.id), req.usuario.id, {
+        archivo: req.file,
+        idCliente,
+      });
+      res.status(201).json({ archivo });
+    })
+  );
+  // El soporte lo ven solo el operario, Talento Humano y SST (403 los demás).
+  router.get(
+    `/ausencias/:id${ID}/soportes`,
+    envolverAsync(async (req, res) => {
+      res.status(200).json({
+        archivos: await ausencias.listarSoportes(pool, Number(req.params.id), req.usuario.id),
+      });
+    })
+  );
+  router.get(
+    `/ausencias/:id${ID}/soporte/:archivoId${ID}`,
+    envolverAsync(async (req, res) => {
+      const resultado = await ausencias.descargarSoporte(
+        pool,
+        Number(req.params.id),
+        Number(req.params.archivoId),
+        req.usuario.id
+      );
+      enviarArchivo(res, resultado, { cache: "private, no-store" });
+    })
+  );
+  // Horas fuera de la jornada por operario en el mes, para la nómina.
+  router.get(
+    "/fuera-de-jornada",
+    envolverAsync(async (req, res) => {
+      const { mes } = fueraDeJornadaQuerySchema.parse(req.query);
+      res.status(200).json(await ausencias.horasFueraDeJornada(pool, req.usuario.id, { mes }));
     })
   );
 

@@ -423,6 +423,49 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   - Conexiones: Resumen por etapa (`mano_de_obra`: horas reales frente a estimadas y "Trabajando
     ahora"), ficha del equipo (`fabricacion`: tareas, operario y horas) y Tiempos y KPI
     (`mano_de_obra` por etapa y `detenido` por tipo de novedad).
+- Atrasos, ausencias y corrección de tiempos (Fase 8a-3, decisiones del 2026-12-29; migraciones
+  143-146): `src/dominio/decisionesTarea.js` (atrasos, acciones y fechas) y
+  `src/dominio/ausencias.js` (tipos, reglas y quién ve el soporte) son las únicas fuentes.
+  - Atraso (`actividad_atrasos`, `POST /produccion/mis-tareas/:id/atrasos`): el responsable de
+    la tarea, con causa (las 7 de la 7a), fecha de fin propuesta (desde hoy y posterior a la
+    actual) y justificación de al menos 20 caracteres (400 con `problemas`). Uno pendiente por
+    tarea (409); no en una finalizada ni suspendida. `id_cliente` como en la 8a. Avisa a los 4
+    supervisores y a los responsables de la etapa (`destinatariosSolicitud`).
+  - Decidir (`POST /produccion/atrasos/:id/decision`): aplazar (fin posterior al actual y desde
+    hoy), reasignar (otra persona activa; fechas desde hoy), suspender hasta una fecha (regreso
+    después de hoy, motivo y fin igual o posterior al regreso) o rechazar (con respuesta). Lo
+    hacen los supervisores o el responsable de la etapa (`exigirQuienDecide`); en una
+    transacción con el atraso y la actividad bloqueados; si ya se decidió, 409. Reasignar o
+    suspender cierra el periodo abierto. `POST /produccion/actividades/:id/decision` hace lo
+    mismo sin atraso (aplazar, reasignar, suspender o reanudar).
+  - Suspendida (`proyecto_actividades.suspendida_hasta` mayor que hoy; queda
+    `suspension_motivo`, `suspendida_por`, `suspendida_en`): el operario no la inicia ni la
+    finaliza (409, `ErrorTareaSuspendida`); no cuenta como vencida (`vencida` del repositorio de
+    producción) ni en riesgo, ni ocupa al operario. Ese día vuelve sola y `avisosProduccion`
+    avisa al responsable y a quien la suspendió (`tarea_reanudada`, una vez). Reanudar la pone en
+    NULL. Como su fecha de fin es igual o posterior al regreso, tampoco sale vencida en el resto
+    del ERP.
+  - Ausencias (`ausencias`, con soft-delete; `gestionar_ausencias`: los 4 supervisores, el Jefe
+    SIG y el Coordinador de Talento Humano): el operario la pide (`POST
+    /produccion/mis-ausencias`, hasta 7 días atrás) y la anula mientras esté por decidir; quien
+    gestiona ausencias la registra (queda aprobada; solo de operarios), la decide una vez (409)
+    y la anula. Avisos a los supervisores, Talento Humano, SST y los responsables de las etapas
+    de sus tareas. Las aprobadas descuentan la capacidad: disponibilidad "Ausente", ocupado
+    hasta, carga, en riesgo y utilización. `GET /produccion/fuera-de-jornada?mes=` da las horas
+    fuera de la jornada por operario, para la nómina.
+  - Soporte de la ausencia: `archivos_adjuntos` con tabla `ausencias` (`TABLAS_RESERVADAS` en
+    `archivosAdjuntos.js`), en la raíz de `DRIVE_FOLDER_ID`; solo por las rutas de Producción
+    (las generales dan 400). Lo ven el operario, Talento Humano y SST (`puedeVerSoporte`); a los
+    demás, 403.
+  - Corrección de tiempo (`periodo_correcciones`, `POST
+    /produccion/mis-tareas/:id/periodos/:pid/correccion`): nuevo inicio y fin (no en el futuro,
+    hasta 24 h, últimos 31 días) y justificación; una pendiente por periodo (409). Aprobada,
+    corrige el periodo con auditoría; si se cruza con otro periodo, 400. La deciden los
+    supervisores o el responsable de la etapa.
+  - Panel: alertas por decidir (atrasos y correcciones del alcance; ausencias solo con
+    `gestionar_ausencias`) y "Afectada por una ausencia". `GET /produccion/atrasos` y
+    `/correcciones` filtran con el alcance del panel. El operario ve sus solicitudes en Mi semana
+    (`solicitudes`) y en la tarea (`atrasos`, `periodos` con `correccion`, `suspension`).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -692,17 +735,27 @@ una copia de producción; nunca directo a `main`.
     Finalizar y "Más" con Elegir archivo; campana), `colaSinConexion.js`
     (IndexedDB "erp-operario": la cola de cada usuario y lo guardado para ver sin señal; se envía
     en orden al volver la señal, al abrir o con "Sincronizar"; un registro rechazado se muestra
-    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` (caché `erp-operario-v3` desde la 8a-2) guarda la
+    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` (caché `erp-operario-v4` desde la 8a-3) guarda la
     página (primero la red) y `manifest.webmanifest` permite instalarla. La sesión del operario
     queda en `localStorage` (`erp_token_operario`, vence en 8 h; Salir la borra, no la cola; un
     401 también). El login y `inicio.js` llevan al operario a `/operario`; el enlace de un aviso
     (`#/produccion/tarea/…`, también el del correo) lo lleva directo a su tarea si esa sesión
-    sigue en el equipo, y sin ese enlace el login se muestra como siempre.
+    sigue en el equipo, y sin ese enlace el login se muestra como siempre. Desde la 8a-3:
+    "🚫 No disponible" en la lista, "⏰ Reportar atraso" en "Más", "Mi tiempo" con "Corregir",
+    el aviso de la tarea suspendida (sin botones de trabajo) y "Mis solicitudes" en Mi semana;
+    la cola suma los registros `atraso`, `ausencia`, `soporte` (espera el id de su ausencia) y
+    `correccion`.
   - Módulo Producción del ERP (`produccion.js`): pestañas Tablero (`#/produccion`, con "Por
     asignar" y el diálogo "Asignar"; desde la 8a-2, alertas, filtros de proyecto, etapa, operario
     y periodo, tarjetas con disponibilidad e indicadores, y Reasignar y Aplazar en cada tarea con
     `abrirDialogoTarea`; `?operario=&tarea=` resalta la tarjeta, como el enlace del aviso), Novedades (`#/produccion/novedades`, responder) y Operarios
-    (`#/produccion/operarios`, con `gestionar_operarios`).
+    (`#/produccion/operarios`, con `gestionar_operarios`). Desde la 8a-3: "Decidir" en las
+    alertas (`abrirDialogoDecision` para atrasos, `abrirDialogoAprobar` para correcciones y
+    ausencias), Suspender o Reanudar en cada tarea, y la pestaña Ausencias
+    (`#/produccion/ausencias`, `gestionar_ausencias`: lista, Registrar, Decidir, Anular,
+    soporte y horas fuera de la jornada). Tablero y Novedades salen solo con
+    `alcance_produccion` (`mostrar` en `SECCIONES_POR_MODULO`); Talento Humano y SST entran por
+    el menú directo a Ausencias.
   - Ventana de la actividad del Gantt: "Para el operario" (`produccionActividad.js`, IIFE
     `window.produccionActividad.seccion`, carga después de `produccion.js`): instrucciones,
     tiempo estimado, equipo, archivos de referencia, tiempo trabajado y novedades.

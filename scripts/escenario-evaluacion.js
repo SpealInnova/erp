@@ -966,6 +966,103 @@ async function recorrer(api, s, evidencia) {
     novedad_atendida: Boolean(terminada.novedades[0]?.atendida_en),
     pendientes_b: filaB ? filaB.pendientes : null,
   };
+
+  // 4f. Fase 8a-3: el segundo operario reporta un atraso (Producción lo aplaza a la fecha que
+  // propone) y avisa que mañana no estará (Producción lo aprueba); el primero pide corregir su
+  // tiempo (10 minutos antes) y Producción lo aprueba.
+  const masDias = (iso, dias) => {
+    const d = new Date(`${iso}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + dias);
+    return d.toISOString().slice(0, 10);
+  };
+  const rutaB = `/produccion/mis-tareas/${tareaB.id}`;
+  const tareaDeB = (await operarioB.get(rutaB)).datos.tarea;
+  const finB = tareaDeB.fecha_fin ? String(tareaDeB.fecha_fin).slice(0, 10) : null;
+  const propuesta =
+    finB && masDias(finB, 1) > masDias(hoy(), 10) ? masDias(finB, 1) : masDias(hoy(), 10);
+  const corto = await operarioB.intentar("POST", `${rutaB}/atrasos`, {
+    causa: "proveedor",
+    fecha_fin_propuesta: propuesta,
+    justificacion: "Sin material",
+  });
+  prevenidas.push({
+    que: "Reportar un atraso sin justificarlo (menos de 20 caracteres)",
+    antes: "Fase 8a-3",
+    esperado: 400,
+    ...corto,
+    ok: corto.estado === 400,
+  });
+  const atrasoB = (
+    await operarioB.post(
+      `${rutaB}/atrasos`,
+      {
+        id_cliente: crypto.randomUUID(),
+        causa: "proveedor",
+        fecha_fin_propuesta: propuesta,
+        justificacion: "El proveedor no ha entregado las válvulas del manifold.",
+      },
+      "Operario: reportar atraso"
+    )
+  ).principal;
+  await api.post(
+    `/produccion/atrasos/${atrasoB.id}/decision`,
+    { accion: "aplazar", fecha_fin: propuesta },
+    "Decidir atraso (aplazar)"
+  );
+  await intento(
+    "Decidir dos veces el mismo atraso",
+    "Fase 8a-3",
+    `/produccion/atrasos/${atrasoB.id}/decision`,
+    { accion: "rechazar", respuesta: "Ya se decidió" },
+    409
+  );
+  const manana = masDias(hoy(), 1);
+  const ausenciaB = (
+    await operarioB.post(
+      "/produccion/mis-ausencias",
+      {
+        id_cliente: crypto.randomUUID(),
+        tipo: "cita_medica",
+        desde: `${manana}T07:30:00-05:00`,
+        hasta: `${manana}T17:30:00-05:00`,
+        justificacion: "Cita de control con el especialista",
+      },
+      "Operario: no disponible"
+    )
+  ).principal;
+  await api.post(
+    `/produccion/ausencias/${ausenciaB.id}/decision`,
+    { aprobar: true },
+    "Aprobar ausencia"
+  );
+  const periodoA = terminada.periodos[0];
+  const correccionA = (
+    await operarioA.post(
+      `${rutaA}/periodos/${periodoA.id}/correccion`,
+      {
+        id_cliente: crypto.randomUUID(),
+        inicio: new Date(new Date(periodoA.inicio).getTime() - 10 * 60000).toISOString(),
+        fin: new Date(periodoA.fin).toISOString(),
+        justificacion: "Empecé 10 minutos antes y olvidé iniciar en el celular.",
+      },
+      "Operario: corregir tiempo"
+    )
+  ).principal;
+  await api.post(
+    `/produccion/correcciones/${correccionA.id}/decision`,
+    { aprobar: true },
+    "Aprobar corrección de tiempo"
+  );
+  const semanaB = (await operarioB.get("/produccion/mi-semana")).datos.semana.solicitudes;
+  const tareaACorregida = (await operarioA.get(rutaA)).datos.tarea;
+  codigos.produccion8a3 = {
+    atraso: (semanaB.atrasos.find((x) => x.id === atrasoB.id) || {}).estado || null,
+    fecha_fin_b: String((await operarioB.get(rutaB)).datos.tarea.fecha_fin || "").slice(0, 10),
+    propuesta,
+    ausencia: (semanaB.ausencias.find((x) => x.id === ausenciaB.id) || {}).estado || null,
+    correccion:
+      (tareaACorregida.periodos.find((x) => x.id === periodoA.id) || {}).correccion?.estado || null,
+  };
   await fase("calidad_fat");
   await intento(
     "Pasar a Logística sin la FAT del equipo",
@@ -1454,8 +1551,19 @@ async function principal() {
       p8.novedad_atendida ? "atendida" : "sin atender"
     }; el segundo tiene ${p8.pendientes_b} tarea pendiente en el tablero`
   );
+  const p83 = c.produccion8a3;
+  const solicitudesOk =
+    p83.atraso === "aplazada" &&
+    p83.fecha_fin_b === p83.propuesta &&
+    p83.ausencia === "aprobada" &&
+    p83.correccion === "aprobada";
   console.log(
-    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a a la 7d y la 8a (el ERP las rechaza):"
+    `Fase 8a-3: ${solicitudesOk ? "✓" : "✗"} atraso ${p83.atraso} (fin ${p83.fecha_fin_b}), ausencia ${
+      p83.ausencia
+    } y corrección de tiempo ${p83.correccion}`
+  );
+  console.log(
+    "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a a la 7d, la 8a y la 8a-3 (el ERP las rechaza):"
   );
   c.prevenidas.forEach((p) =>
     console.log(

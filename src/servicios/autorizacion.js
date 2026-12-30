@@ -25,6 +25,8 @@ const ACCIONES = {
   crear_item_inventario: "Crear ítems del inventario",
   gestionar_operarios: "Crear y administrar los usuarios operarios",
   asignar_operarios: "Asignar actividades a operarios en cualquier etapa",
+  ver_panel_produccion: "Ver el panel de Producción con los indicadores de cada operario",
+  gestionar_ausencias: "Registrar y decidir las ausencias de los operarios",
 };
 
 function mensajeSinPermiso(clave, otras = []) {

@@ -63,9 +63,20 @@ function aplicarPermisosMenu() {
     el.hidden = !puede(el.dataset.permiso);
   });
   // Producción (Fase 8a-2): solo quien ve el panel (supervisores, Calidad, gerencia y
-  // responsables de etapa) o administra operarios. El servidor da 403 a los demás.
+  // responsables de etapa), administra operarios o, desde la 8a-3, gestiona ausencias
+  // (Talento Humano y SST, que entran directo a Ausencias). El servidor da 403 a los demás.
   document.querySelectorAll('.menu [data-modulo="produccion"]').forEach((el) => {
-    el.hidden = !(PERFIL && (PERFIL.alcance_produccion || puede("gestionar_operarios")));
+    const panel = Boolean(PERFIL && PERFIL.alcance_produccion);
+    el.hidden = !(
+      PERFIL &&
+      (panel || puede("gestionar_operarios") || puede("gestionar_ausencias"))
+    );
+    if (el.tagName === "A") {
+      el.setAttribute(
+        "href",
+        panel || puede("gestionar_operarios") ? "#/produccion" : "#/produccion/ausencias"
+      );
+    }
   });
 }
 
@@ -291,9 +302,26 @@ const SECCIONES_POR_MODULO = {
     { seccion: "actas-cierre", texto: "Actas de cierre", ruta: "#/actas-cierre" },
   ],
   // Fase 8a: módulo Producción (produccion.js).
+  // Tablero y Novedades, solo con alcance (8a-2); Ausencias con gestionar_ausencias (8a-3).
   produccion: [
-    { seccion: "produccion-tablero", texto: "Tablero", ruta: "#/produccion" },
-    { seccion: "produccion-novedades", texto: "Novedades", ruta: "#/produccion/novedades" },
+    {
+      seccion: "produccion-tablero",
+      texto: "Tablero",
+      ruta: "#/produccion",
+      mostrar: () => Boolean(PERFIL.alcance_produccion),
+    },
+    {
+      seccion: "produccion-novedades",
+      texto: "Novedades",
+      ruta: "#/produccion/novedades",
+      mostrar: () => Boolean(PERFIL.alcance_produccion),
+    },
+    {
+      seccion: "produccion-ausencias",
+      texto: "Ausencias",
+      ruta: "#/produccion/ausencias",
+      permiso: "gestionar_ausencias",
+    },
     {
       seccion: "produccion-operarios",
       texto: "Operarios",
@@ -302,7 +330,7 @@ const SECCIONES_POR_MODULO = {
     },
   ],
   // "permiso": la pestaña solo aparece a quien lo tiene (el servidor también
-  // lo exige)
+  // lo exige); "mostrar": otra condición del perfil
   usuarios: [
     { seccion: "usuarios", texto: "Usuarios", ruta: "#/usuarios" },
     { seccion: "auditoria", texto: "Auditoría", ruta: "#/auditoria", permiso: "ver_auditoria" },
@@ -318,7 +346,7 @@ function pintarPestanasModulo(modulo, seccionActual) {
   const nav = document.getElementById("subtabs");
   if (!nav) return;
   const secciones = (SECCIONES_POR_MODULO[modulo] || []).filter(
-    (s) => !s.permiso || puede(s.permiso)
+    (s) => (!s.permiso || puede(s.permiso)) && (!s.mostrar || s.mostrar())
   );
   // con una sola pestaña visible no hace falta la barra
   if (secciones.length < 2) {

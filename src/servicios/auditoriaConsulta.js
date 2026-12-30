@@ -91,6 +91,21 @@ const MODULOS = {
     etiqueta: "Tiempo de trabajo",
     enlace: (id, d) => (d.actividad_id ? `#/produccion/tarea/${d.actividad_id}` : null),
   },
+  actividad_atrasos: {
+    etiqueta: "Atraso reportado",
+    enlace: (id, d) =>
+      d.proyecto_id && d.actividad_id
+        ? `#/proyectos/${d.proyecto_id}/actividades/${d.actividad_id}`
+        : null,
+  },
+  ausencias: {
+    etiqueta: "Ausencia",
+    enlace: () => "#/produccion/ausencias",
+  },
+  periodo_correcciones: {
+    etiqueta: "Corrección de tiempo",
+    enlace: (id, d) => (d.actividad_id ? `#/produccion/tarea/${d.actividad_id}` : null),
+  },
   actividad_novedades: {
     etiqueta: "Novedad de producción",
     enlace: (id, d) =>

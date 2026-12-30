@@ -54,6 +54,7 @@ const PANTALLAS = [
   "produccion",
   "produccion/novedades",
   "produccion/operarios",
+  "produccion/ausencias",
   "expedientes-diseno",
   "reportes-servicio",
   "equipos",

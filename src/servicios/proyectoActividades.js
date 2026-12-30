@@ -694,4 +694,9 @@ module.exports = {
   decidirActividad,
   eliminarActividad,
   sincronizarConDocumentos,
+  // Fase 8a-3: las decisiones sobre la tarea de un operario (servicios/decisionesTarea.js).
+  cerrarPeriodoAbierto,
+  avisarAsignacion,
+  avisarCambioDeFechas,
+  textoFechas,
 };

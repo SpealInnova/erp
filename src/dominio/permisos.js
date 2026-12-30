@@ -85,6 +85,10 @@ const PERMISOS = {
   // (los supervisores) y Calidad; admin y Gerente General (Fase 8a-2, 2026-12-29). El
   // responsable de una etapa ve solo sus etapas, sin indicadores por persona.
   ver_panel_produccion: [...SUPERVISORES_PRODUCCION, JEFE_SIG],
+  // Ausencias de los operarios (Fase 8a-3, 2026-12-29): las registran, deciden y anulan los
+  // supervisores, SST (Jefe SIG) y Talento Humano. El soporte solo lo ven Talento Humano, SST y el
+  // propio operario (dominio/ausencias.js).
+  gestionar_ausencias: [...SUPERVISORES_PRODUCCION, JEFE_SIG, "Coordinador de Talento Humano"],
 };
 
 // Un error de digitación en un cargo dejaría el permiso sin nadie: se detecta

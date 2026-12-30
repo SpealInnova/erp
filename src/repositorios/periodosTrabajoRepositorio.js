@@ -134,7 +134,54 @@ async function listarPorProyecto(conexion, proyectoId) {
   return filas;
 }
 
+// --- Corrección de tiempos (Fase 8a-3) ---
+
+// El periodo bloqueado (FOR UPDATE), para corregirlo sin cruzarse con Pausar o Finalizar.
+async function bloquear(conexion, id) {
+  const [filas] = await conexion.query(
+    "SELECT * FROM actividad_periodos_trabajo WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return filas[0] || null;
+}
+
+// Si [inicio, fin) se cruza con otro periodo del mismo operario (de cualquier tarea). Un periodo
+// abierto cuenta hasta ahora.
+async function cruzaConOtro(conexion, { usuarioId, periodoId, inicio, fin }) {
+  const [[fila]] = await conexion.query(
+    `SELECT COUNT(*) AS n FROM actividad_periodos_trabajo
+      WHERE usuario_id = ? AND id <> ? AND inicio < ? AND COALESCE(fin, NOW()) > ?`,
+    [usuarioId, periodoId, fin, inicio]
+  );
+  return Number(fila.n) > 0;
+}
+
+// Pone el inicio y el fin aprobados; si estaba abierto, queda cerrado.
+async function corregir(conexion, id, { inicio, fin }) {
+  await conexion.query(
+    `UPDATE actividad_periodos_trabajo
+        SET inicio = ?, fin = ?, cerrado_en = COALESCE(cerrado_en, NOW())
+      WHERE id = ?`,
+    [inicio, fin, id]
+  );
+}
+
+// Periodos de los operarios dados que tocan [desde, hasta) (horas fuera de jornada, para nómina).
+async function listarDeUsuariosEntre(conexion, usuarioIds, desde, hasta) {
+  if (!usuarioIds.length) return [];
+  const [filas] = await conexion.query(
+    `SELECT usuario_id, actividad_id, inicio, fin FROM actividad_periodos_trabajo
+      WHERE usuario_id IN (?) AND inicio < ? AND (fin IS NULL OR fin > ?)`,
+    [usuarioIds, hasta, desde]
+  );
+  return filas;
+}
+
 module.exports = {
+  bloquear,
+  cruzaConOtro,
+  corregir,
+  listarDeUsuariosEntre,
   obtenerPorId,
   obtenerAbierto,
   ultimoFin,
