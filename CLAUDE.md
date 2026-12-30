@@ -366,7 +366,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     en el token, avisos, correos ni logs.
   - `src/middlewares/restringirPerfil.js` (antes de las rutas): lee cargo y `activo` con caché de
     60 s; un usuario desactivado queda fuera (401) y un operario solo usa `GET /auth/perfil`,
-    `/notificaciones` y `/produccion/mis-tareas…` (403 lo demás).
+    `/notificaciones`, `/produccion/mis-tareas…` y sus mensajes de difusión (`RUTAS_OPERARIO`,
+    que acepta `exacta`, `prefijo` o `patron`; 403 lo demás).
   - Asignar un operario como responsable de una actividad: el Director de Operaciones (desde la
     8a-2, los 4 supervisores de producción) en cualquier etapa (`asignar_operarios`), el responsable de esa etapa en la suya, admin y Gerente General
     (403 con quién puede). La actividad suma `instrucciones`, `tiempo_estimado_min` y `equipo_id`
@@ -466,6 +467,26 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     `gestionar_ausencias`) y "Afectada por una ausencia". `GET /produccion/atrasos` y
     `/correcciones` filtran con el alcance del panel. El operario ve sus solicitudes en Mi semana
     (`solicitudes`) y en la tarea (`atrasos`, `periodos` con `correccion`, `suspension`).
+- Mensajes de difusión (decisiones del 2026-12-30; migraciones 147-148): `src/dominio/difusiones.js`
+  es la única fuente de las reglas.
+  - Los envían Calidad (Jefe SIG), Gerencia (admin y Gerente General) y los Directores
+    (Administrativo y Financiero; de Operaciones y Producción): permiso `enviar_difusiones`.
+    `POST /difusiones` (`titulo`, `mensaje`, `destino` `todos` o `cargos` con `cargos` del
+    catálogo, `enviar_correo`); 400 con `problemas` (`ErrorDatosDifusion`), también si nadie lo
+    recibiría. `GET /difusiones/cargos` da los cargos con cuántas personas activas tienen.
+  - Los destinatarios se fijan al enviar, en la misma transacción (`difusion_destinatarios`):
+    usuarios activos con esos cargos, sin quien envía (operarios incluidos). Los que se crean
+    después no lo reciben. Con `enviar_correo`, un correo por persona después del commit, sin
+    bloquear (un fallo queda en el log).
+  - Cualquiera con sesión: `GET /difusiones/pendientes` (vigentes sin "Entendido", del más
+    antiguo al más nuevo) y `POST /difusiones/:id/entendido` (solo un destinatario, si no 404;
+    una sola vez: repetirlo devuelve la misma hora y no audita de nuevo). `registrado_en` del
+    celular se acota entre el envío y ahora (`horaEntendido`).
+  - Constancia (`GET /difusiones/:id`, quién dio "Entendido" y cuándo) y retiro (`POST
+    /difusiones/:id/retiro` con `motivo`; 409 si ya se retiró): el Jefe SIG y Gerencia, de
+    todos; quien envía, de los suyos (`puedeVerConstancia`; 403 a los demás). `GET /difusiones`
+    lista según eso (`ve_todas`). Retirado, deja de salir a quien no lo había visto; la
+    constancia queda. Enviar, retirar y cada "Entendido" van a la auditoría.
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -735,7 +756,7 @@ una copia de producción; nunca directo a `main`.
     Finalizar y "Más" con Elegir archivo; campana), `colaSinConexion.js`
     (IndexedDB "erp-operario": la cola de cada usuario y lo guardado para ver sin señal; se envía
     en orden al volver la señal, al abrir o con "Sincronizar"; un registro rechazado se muestra
-    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` (caché `erp-operario-v4` desde la 8a-3) guarda la
+    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` (caché `erp-operario-v5` desde las difusiones) guarda la
     página (primero la red) y `manifest.webmanifest` permite instalarla. La sesión del operario
     queda en `localStorage` (`erp_token_operario`, vence en 8 h; Salir la borra, no la cola; un
     401 también). El login y `inicio.js` llevan al operario a `/operario`; el enlace de un aviso
@@ -744,7 +765,8 @@ una copia de producción; nunca directo a `main`.
     "🚫 No disponible" en la lista, "⏰ Reportar atraso" en "Más", "Mi tiempo" con "Corregir",
     el aviso de la tarea suspendida (sin botones de trabajo) y "Mis solicitudes" en Mi semana;
     la cola suma los registros `atraso`, `ausencia`, `soporte` (espera el id de su ausencia) y
-    `correccion`.
+    `correccion`. Desde el 2026-12-30, los mensajes de difusión: se guardan en el celular y
+    "Entendido" va a la cola (registro `entendido`); ya no vuelven a salir aunque siga sin señal.
   - Módulo Producción del ERP (`produccion.js`): pestañas Tablero (`#/produccion`, con "Por
     asignar" y el diálogo "Asignar"; desde la 8a-2, alertas, filtros de proyecto, etapa, operario
     y periodo, tarjetas con disponibilidad e indicadores, y Reasignar y Aplazar en cada tarea con
@@ -759,6 +781,16 @@ una copia de producción; nunca directo a `main`.
   - Ventana de la actividad del Gantt: "Para el operario" (`produccionActividad.js`, IIFE
     `window.produccionActividad.seccion`, carga después de `produccion.js`): instrucciones,
     tiempo estimado, equipo, archivos de referencia, tiempo trabajado y novedades.
+- Mensajes de difusión (2026-12-30): `ventanaDifusion.js` (IIFE `window.ventanaDifusion`, sin
+  dependencias; lo cargan `inicio.html` y `operario.html`) es la ventana encima de todo que solo
+  se cierra con "Entendido" (Esc no la cierra y, si el navegador la cierra igual, se vuelve a
+  abrir; el botón se activa a 1 s), uno a la vez con "1 de N". `difusiones.js` (IIFE, carga
+  después de `produccionActividad.js`): `window.difusiones.iniciar()` (lo llama `inicio.js` con
+  el perfil; revisa al entrar, cada 45 s y al volver a la pestaña) y las vistas de Control ›
+  Difusiones (`enviar_difusiones`): `#/difusiones` (lista con "N de M"), `#/difusiones/nuevo`
+  (todos o cargos con cuántas personas, "Le llegará a N personas", correo, Vista previa y
+  confirmación) y `#/difusiones/<id>` (constancia y "Retirar mensaje"). La revisión de sitio
+  responde `GET /difusiones/pendientes` con una lista vacía: la ventana no tapa las pantallas.
 - Actividades del proyecto: `origen` es `plantilla` (catálogo de la fase) o `manual`
   (subactividad). Las manuales no impiden sembrar la plantilla de su fase y se listan al final.
 - Responsables por etapa (`proyecto_fase_responsables`, varios por fase; los asigna cualquiera con

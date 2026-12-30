@@ -33,7 +33,9 @@ test.describe("Usuarios y auditoría", () => {
     await page.locator('.menu a[data-modulo="usuarios"]').click();
     await expect(page).toHaveURL(/#\/usuarios$/);
     const pestanas = page.locator("#subtabs");
-    await expect(pestanas.getByRole("link")).toHaveCount(2);
+    // Usuarios, Auditoría y Difusiones (mensajes de difusión, 2026-12-30).
+    await expect(pestanas.getByRole("link")).toHaveCount(3);
+    await expect(pestanas.getByRole("link", { name: "Difusiones" })).toBeVisible();
     await pestanas.getByRole("link", { name: "Auditoría" }).click();
     await expect(page).toHaveURL(/#\/auditoria$/);
     await expect(page.getByRole("heading", { name: "Auditoría", level: 2 })).toBeVisible();

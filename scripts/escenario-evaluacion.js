@@ -1063,6 +1063,55 @@ async function recorrer(api, s, evidencia) {
     correccion:
       (tareaACorregida.periodos.find((x) => x.id === periodoA.id) || {}).correccion?.estado || null,
   };
+
+  // 4g. Mensajes de difusión (2026-12-30): Gerencia avisa a los técnicos de mantenimiento; el
+  // segundo operario lo ve y da "Entendido" (dos veces: cuenta una), no ve la constancia, y al
+  // final el mensaje se retira con su motivo. La constancia queda.
+  const difusion = (
+    await api.post(
+      "/difusiones",
+      {
+        titulo: `Uso obligatorio de guantes ${s}`,
+        mensaje: "Desde hoy, guantes de nitrilo en toda la línea de ensamble.",
+        destino: "cargos",
+        cargos: ["Técnico Mantenimiento y Ensamble"],
+      },
+      "Enviar mensaje de difusión"
+    )
+  ).principal;
+  const porVerB = (await operarioB.get("/difusiones/pendientes")).datos.difusiones;
+  await operarioB.post(`/difusiones/${difusion.id}/entendido`, {}, "Operario: Entendido");
+  const repetido = await operarioB.intentar("POST", `/difusiones/${difusion.id}/entendido`, {});
+  const constanciaOperario = await operarioB.intentar("GET", `/difusiones/${difusion.id}`);
+  prevenidas.push({
+    que: "Un operario abre la constancia de un mensaje de difusión",
+    antes: "Difusiones",
+    esperado: 403,
+    ...constanciaOperario,
+    ok: constanciaOperario.estado === 403,
+  });
+  const sinMotivo = await api.intentar("POST", `/difusiones/${difusion.id}/retiro`, {});
+  prevenidas.push({
+    que: "Retirar un mensaje de difusión sin motivo",
+    antes: "Difusiones",
+    esperado: 400,
+    ...sinMotivo,
+    ok: sinMotivo.estado === 400,
+  });
+  await api.post(
+    `/difusiones/${difusion.id}/retiro`,
+    { motivo: "Prueba del escenario de evaluación." },
+    "Retirar mensaje de difusión"
+  );
+  const constancia = (await api.get(`/difusiones/${difusion.id}`)).datos;
+  codigos.difusiones = {
+    le_llego: porVerB.some((d) => d.id === difusion.id),
+    repetido: repetido.estado,
+    entendido_b: Boolean(
+      constancia.destinatarios.find((d) => d.usuario_id === operarios[1].id)?.entendido_en
+    ),
+    estado: constancia.difusion.estado,
+  };
   await fase("calidad_fat");
   await intento(
     "Pasar a Logística sin la FAT del equipo",
@@ -1561,6 +1610,14 @@ async function principal() {
     `Fase 8a-3: ${solicitudesOk ? "✓" : "✗"} atraso ${p83.atraso} (fin ${p83.fecha_fin_b}), ausencia ${
       p83.ausencia
     } y corrección de tiempo ${p83.correccion}`
+  );
+  const pd = c.difusiones;
+  const difusionesOk =
+    pd.le_llego && pd.repetido === 200 && pd.entendido_b && pd.estado === "retirada";
+  console.log(
+    `Difusiones: ${difusionesOk ? "✓" : "✗"} le llegó al operario (${pd.le_llego ? "sí" : "no"}), "Entendido" ${
+      pd.entendido_b ? "registrado" : "sin registrar"
+    } (repetido: ${pd.repetido}) y mensaje ${pd.estado}`
   );
   console.log(
     "\nPrevenidas desde la 2b, la 2c, la 3a, la 3b, la 4, la 6, la 7a a la 7d, la 8a y la 8a-3 (el ERP las rechaza):"

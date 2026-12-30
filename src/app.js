@@ -34,6 +34,7 @@ const { crearActasCierreRutas } = require("./rutas/actasCierreRutas");
 const { crearActasEntregaRutas } = require("./rutas/actasEntregaRutas");
 const { crearUsuariosRutas } = require("./rutas/usuariosRutas");
 const { crearNotificacionesRutas } = require("./rutas/notificacionesRutas");
+const { crearDifusionesRutas } = require("./rutas/difusionesRutas");
 const { crearMisActividadesRutas } = require("./rutas/misActividadesRutas");
 const { crearTareasRutas } = require("./rutas/tareasRutas");
 const { crearCopiasRutas } = require("./rutas/copiasRutas");
@@ -186,6 +187,7 @@ function crearApp() {
   app.use("/actas-entrega-equipos", requireAuth, crearActasEntregaRutas(pool));
   app.use("/usuarios", requireAuth, crearUsuariosRutas(pool));
   app.use("/notificaciones", requireAuth, crearNotificacionesRutas(pool));
+  app.use("/difusiones", requireAuth, crearDifusionesRutas(pool));
   app.use("/actividades", requireAuth, crearMisActividadesRutas(pool));
   app.use("/tareas", requireAuth, crearTareasRutas(pool));
   app.use("/copias", requireAuth, crearCopiasRutas(pool));

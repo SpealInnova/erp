@@ -64,6 +64,7 @@ const PANTALLAS = [
   "usuarios",
   "copias",
   "auditoria",
+  "difusiones",
 ];
 
 // Formularios de creación: se abren, nunca se guardan.
@@ -83,6 +84,7 @@ const FORMULARIOS_NUEVOS = [
   "actas-entrega/nuevo",
   "actas-cierre/nuevo",
   "usuarios/nuevo",
+  "difusiones/nuevo",
 ];
 
 // El primer registro de cada lista: `api` es el listado del servidor de donde sale su id.
@@ -116,6 +118,7 @@ const DETALLES = [
   { api: "/actas-entrega-equipos", ruta: (id) => `actas-entrega/${id}` },
   { api: "/actas-cierre-satisfaccion", ruta: (id) => `actas-cierre/${id}` },
   { api: "/usuarios", ruta: (id) => `usuarios/${id}/editar` },
+  { api: "/difusiones", ruta: (id) => `difusiones/${id}` },
 ];
 
 // Lo que se observa mientras se revisa una pantalla (se reinicia en cada una).
@@ -169,6 +172,11 @@ async function protegerSoloLectura(contexto) {
     const peticion = ruta.request();
     const metodo = peticion.method();
     const camino = new URL(peticion.url()).pathname;
+    // Un mensaje de difusión por ver taparía las pantallas hasta "Entendido" (que es un POST):
+    // la revisión hace como si no hubiera ninguno y no lo marca como visto.
+    if (metodo === "GET" && camino === "/difusiones/pendientes") {
+      return ruta.fulfill({ status: 200, json: { difusiones: [] } });
+    }
     if (metodo === "GET" || metodo === "HEAD") return ruta.continue();
     if (metodo === "POST" && camino === "/auth/login" && loginPermitido) {
       loginPermitido = false;

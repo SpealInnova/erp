@@ -2,7 +2,8 @@
 // con Iniciar, Pausar, fotos, novedades y Finalizar; desde la 8a-2, la barra de abajo (Hoy,
 // Todas y Mi semana), "Hoy llevas X de 8 h" y la barra de acciones fija en la tarea; desde la
 // 8a-3, ⏰ Reportar atraso, 🚫 No disponible, Corregir mi tiempo, la tarea suspendida y "Mis
-// solicitudes" en Mi semana. Todo pasa por la cola sin conexión
+// solicitudes" en Mi semana; desde el 2026-12-30, los mensajes de difusión (la ventana que
+// bloquea hasta "Entendido", ventanaDifusion.js). Todo pasa por la cola sin conexión
 // (colaSinConexion.js): se guarda en el celular y se sube en orden cuando hay señal. El
 // servidor solo le deja al operario /produccion/mis-tareas, /notificaciones y su perfil.
 (function () {
@@ -296,6 +297,13 @@
       formulario.append("archivo", r.blob, r.nombre);
       return pedir("POST", `${base}/fotos`, null, formulario);
     }
+    if (r.tipo === "entendido") {
+      // Mensaje de difusión: el servidor lo acepta una sola vez (repetirlo no cambia la hora).
+      return pedir("POST", `/difusiones/${r.difusionId}/entendido`, {
+        registrado_en: comun.registrado_en,
+        sin_conexion: comun.sin_conexion,
+      });
+    }
     throw { mensaje: "Registro desconocido" };
   }
 
@@ -310,6 +318,7 @@
     correccion: "Corregir tiempo",
     ausencia: "No disponible",
     soporte: "Soporte de la ausencia",
+    entendido: "Mensaje de difusión: Entendido",
   };
 
   async function pintarEstado(resultado) {
@@ -496,6 +505,47 @@
     for (const r of registros) await registrar(r);
     await mostrarRuta();
     sincronizar();
+  }
+
+  // --- Mensajes de difusión (2026-12-30) ---
+  // Los por ver se guardan en el celular: sin señal sale lo último que se bajó. "Entendido" va a
+  // la cola (sube con lo demás) y el mensaje ya no vuelve a salir aunque siga sin señal.
+  async function difusionesPorVer() {
+    const clave = `difusiones:${usuarioId}`;
+    let lista;
+    try {
+      ({ difusiones: lista } = await pedir("GET", "/difusiones/pendientes"));
+      await cola.guardar(clave, lista);
+    } catch (error) {
+      if (error && error.sesion) return [];
+      lista = (await cola.leer(clave)) || [];
+    }
+    const enCola = (await cola.pendientes(usuarioId))
+      .filter((r) => r.tipo === "entendido")
+      .map((r) => r.difusionId);
+    return lista.filter((d) => !enCola.includes(d.id));
+  }
+
+  async function confirmarDifusion(d) {
+    await registrar({ tipo: "entendido", difusionId: d.id });
+    const clave = `difusiones:${usuarioId}`;
+    const guardadas = (await cola.leer(clave)) || [];
+    await cola.guardar(
+      clave,
+      guardadas.filter((g) => g.id !== d.id)
+    );
+    sincronizar();
+    return null;
+  }
+
+  async function revisarDifusiones() {
+    if (sesionVencida) return;
+    try {
+      const lista = await difusionesPorVer();
+      if (lista.length) window.ventanaDifusion.mostrar(lista, { confirmar: confirmarDifusion });
+    } catch {
+      // se revisa en la siguiente vuelta
+    }
   }
 
   // --- Vista: lista ---
@@ -1739,6 +1789,10 @@
   window.addEventListener("offline", () => pintarEstado());
   setInterval(() => sincronizar(), 60000);
   setInterval(() => pintarAvisos(), 60000);
+  setInterval(() => revisarDifusiones(), 45000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") revisarDifusiones();
+  });
 
   async function arrancar() {
     const nombre =
@@ -1759,6 +1813,7 @@
     await mostrarRuta();
     await sincronizar();
     pintarAvisos();
+    revisarDifusiones();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

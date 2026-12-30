@@ -106,6 +106,11 @@ const MODULOS = {
     etiqueta: "Corrección de tiempo",
     enlace: (id, d) => (d.actividad_id ? `#/produccion/tarea/${d.actividad_id}` : null),
   },
+  difusiones: { etiqueta: "Mensaje de difusión", enlace: (id) => `#/difusiones/${id}` },
+  difusion_destinatarios: {
+    etiqueta: "Mensaje de difusión: Entendido",
+    enlace: (id, d) => (d.difusion_id ? `#/difusiones/${d.difusion_id}` : null),
+  },
   actividad_novedades: {
     etiqueta: "Novedad de producción",
     enlace: (id, d) =>

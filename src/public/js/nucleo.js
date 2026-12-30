@@ -334,6 +334,13 @@ const SECCIONES_POR_MODULO = {
   usuarios: [
     { seccion: "usuarios", texto: "Usuarios", ruta: "#/usuarios" },
     { seccion: "auditoria", texto: "Auditoría", ruta: "#/auditoria", permiso: "ver_auditoria" },
+    // Mensajes de difusión (difusiones.js): Calidad, Gerencia y los Directores.
+    {
+      seccion: "difusiones",
+      texto: "Difusiones",
+      ruta: "#/difusiones",
+      permiso: "enviar_difusiones",
+    },
   ],
 };
 

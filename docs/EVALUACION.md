@@ -918,7 +918,50 @@ usuario el 2026-12-30: aditivas y repetibles.
   - revisión de sitio local: 76 de 76 pantallas, con la pestaña Ausencias (se suma a
     `scripts/revisar-sitio.js`).
 
+## Mensajes de difusión (2026-12-30)
+
+Pedido del usuario: un mensaje de Calidad o de Gerencia sale en la pantalla de cada persona y no
+se quita hasta que da «Entendido»; quien no tenía la sesión abierta lo ve al entrar. No es un chat.
+Migraciones 147 y 148, confirmadas por el usuario el 2026-12-30: aditivas y repetibles.
+
+- **Base:**
+  - 147: `difusiones` (título, mensaje, a todos o a cargos, correo, estado y retiro).
+  - 148: `difusion_destinatarios` (a quién le llegó y cuándo dio «Entendido»; una fila por
+    persona).
+- **Quién envía:** Calidad (Jefe SIG), Gerencia (admin y Gerente General) y los Directores
+  (Administrativo y Financiero; de Operaciones y Producción), en Control › Difusiones. A todos o a
+  uno o varios cargos, con «Enviar también por correo» opcional. Antes de enviar dice «Le llegará a
+  N personas» y pide confirmarlo; «Vista previa» muestra la ventana tal como la verán.
+- **Quién lo recibe:** los usuarios activos de esos cargos al momento de enviar (sin quien envía),
+  también los operarios en su página del celular. Los que se crean después no lo reciben.
+- **La ventana:** encima de todo, con el fondo oscuro; no se cierra con Esc ni con un clic afuera,
+  solo con «Entendido» (se activa al segundo de aparecer). Varios mensajes, uno a la vez y del más
+  antiguo («1 de 3»). Con la sesión abierta sale en menos de un minuto; sin sesión, al entrar. En
+  el celular del operario, «Entendido» sin señal queda en la cola y sube al volver la señal.
+- **Constancia:** cuántos dieron «Entendido» («12 de 15») y quién y cuándo; el Jefe SIG y Gerencia
+  ven todos los mensajes, cada Director los suyos. Los mismos pueden retirar un mensaje vigente
+  con un motivo: deja de salirle a quien no lo había visto y la constancia queda.
+- **Auditoría:** enviar, retirar y cada «Entendido» (una sola vez) quedan con quién y cuándo.
+- **Prechequeo:** `docs/prechequeo-produccion.sql`, sección 41 (las tablas de las migraciones 147
+  y 148 aún no existen; usuarios activos con los cargos que envían).
+- **Medición (2026-12-30, `erp_eval`):**
+  - escenario: Gerencia envía a los técnicos de mantenimiento, el segundo operario lo ve y da
+    «Entendido» (repetido: 200, cuenta una vez) y se retira con su motivo; 35 prevenidas (suma
+    «Un operario abre la constancia» 403 y «Retirar sin motivo» 400), 115 peticiones, 376 campos
+    digitados y 163 elegidos; ninguna desconexión nueva;
+  - revisión de sitio local: 79 de 79 pantallas, con la lista, el formulario y la constancia de
+    Difusiones. La revisión responde `GET /difusiones/pendientes` con una lista vacía, para que la
+    ventana no tape las pantallas ni se marque nada como visto.
+
 ## Pruebas
+
+- `tests/unit/difusiones.test.js`, `tests/integration/difusiones.test.js` y
+  `tests/e2e/difusiones.spec.js`: los mensajes de difusión (quién envía y quién ve la constancia;
+  título, mensaje y cargos del catálogo; cargos sin personas activas 400; a todos y por cargos sin
+  quien envía ni los inactivos; correo a cada uno; «Entendido» una sola vez con una fila de
+  auditoría; quien no lo recibió 404; hora del celular acotada; rutas del operario; lista y
+  constancia según quién; retirar sin motivo 400 y dos veces 409; en el navegador, Esc no cierra
+  la ventana y no vuelve a salir; en el celular, «Entendido» sin señal sube al volver la señal).
 
 - `tests/unit/solicitudesProduccion.test.js`, `tests/integration/produccionSolicitudes.test.js` y
   `tests/e2e/produccionSolicitudes.spec.js`: la Fase 8a-3 (reglas de fechas de cada decisión;

@@ -3,7 +3,7 @@
 // guardado. Solo guarda páginas, scripts, estilos e imágenes del ERP: nunca respuestas de la
 // API (las tareas las guarda colaSinConexion.js, por usuario).
 // Se sube la versión cuando cambian los archivos guardados, para renovar la copia sin señal.
-const CACHE = "erp-operario-v4";
+const CACHE = "erp-operario-v5";
 const PRECARGA = [
   "/operario",
   "/login",
@@ -11,6 +11,7 @@ const PRECARGA = [
   "/css/produccion.css",
   "/js/colaSinConexion.js",
   "/js/fotos.js",
+  "/js/ventanaDifusion.js",
   "/js/produccionOperario.js",
   "/js/login.js",
   "/js/accesibilidad.js",

@@ -22,7 +22,8 @@ function esOperario(usuario) {
 }
 
 // Lo único que un operario puede pedir al servidor. Todo lo demás responde 403.
-// "prefijo" cubre la ruta y lo que cuelga de ella (/produccion/mis-tareas/12/...).
+// "prefijo" cubre la ruta y lo que cuelga de ella (/produccion/mis-tareas/12/...); "patron", una
+// expresión que debe cubrir la ruta completa.
 const RUTAS_OPERARIO = [
   { metodo: "GET", exacta: "/auth/perfil" },
   { prefijo: "/notificaciones" },
@@ -30,6 +31,9 @@ const RUTAS_OPERARIO = [
   { metodo: "GET", exacta: "/produccion/mi-semana" },
   // Fase 8a-3: "No disponible" (sus ausencias, el soporte y anularla).
   { prefijo: "/produccion/mis-ausencias" },
+  // Mensajes de difusión (2026-12-30): los suyos por ver y su "Entendido".
+  { metodo: "GET", exacta: "/difusiones/pendientes" },
+  { metodo: "POST", patron: /^\/difusiones\/\d+\/entendido$/ },
 ];
 
 function rutaPermitidaAOperario(metodo, ruta) {
@@ -40,6 +44,7 @@ function rutaPermitidaAOperario(metodo, ruta) {
   return RUTAS_OPERARIO.some((r) => {
     if (r.metodo && r.metodo !== metodo) return false;
     if (r.exacta) return limpia === r.exacta;
+    if (r.patron) return r.patron.test(limpia);
     return limpia === r.prefijo || limpia.startsWith(`${r.prefijo}/`);
   });
 }

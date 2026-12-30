@@ -196,6 +196,11 @@ const {
 const { ErrorLineaBomNoEncontrada } = require("../dominio/erroresBom");
 const { ErrorTareaNoEncontrada } = require("../dominio/erroresTareas");
 const { ErrorCopiaEnCurso } = require("../dominio/erroresCopias");
+const {
+  ErrorDifusionNoEncontrada,
+  ErrorDatosDifusion,
+  ErrorDifusionRetirada,
+} = require("../dominio/erroresDifusiones");
 
 // eslint-disable-next-line no-unused-vars
 function manejadorErrores(error, req, res, next) {
@@ -550,6 +555,16 @@ function manejadorErrores(error, req, res, next) {
 
   if (error instanceof ErrorNotificacionNoEncontrada) {
     return res.status(404).json({ error: error.message });
+  }
+
+  if (error instanceof ErrorDifusionNoEncontrada) {
+    return res.status(404).json({ error: error.message });
+  }
+  if (error instanceof ErrorDatosDifusion) {
+    return res.status(400).json({ error: error.message, problemas: error.problemas });
+  }
+  if (error instanceof ErrorDifusionRetirada) {
+    return res.status(409).json({ error: error.message });
   }
 
   if (error instanceof ErrorResponsableEtapaNoEncontrado) {

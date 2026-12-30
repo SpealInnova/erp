@@ -129,7 +129,13 @@ body {
   position: relative;
 }
 
-h1, h2, h3, h4 { margin: 0; color: var(--ink); }
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--ink);
+}
 
 /* ------------------------------------------------------------
    Fondo ambiental para pantallas de acceso (login / restablecer)
@@ -225,7 +231,10 @@ body:not(.app-body)::before {
   border-radius: var(--r-sm);
   background: var(--surface-2);
   box-shadow: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
 }
 
 .campo select {
@@ -276,7 +285,10 @@ body:not(.app-body)::before {
   border-radius: var(--r-sm);
   box-shadow: 0 12px 22px -8px rgba(79, 95, 224, 0.5);
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .boton:hover {
@@ -540,7 +552,9 @@ body.app-body::before {
   text-decoration: none;
   font-size: 0.86rem;
   font-weight: 600;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
 }
 
 .menu a .ic {
@@ -595,17 +609,39 @@ body.app-body::before {
 }
 
 /* module icon colors — cada módulo con su propio acento */
-.ic-clientes { background: linear-gradient(145deg, #79a8ff, #2952cc); }
-.ic-proyectos { background: linear-gradient(145deg, #a99bff, #5b4fd1); }
-.ic-cotizaciones { background: linear-gradient(145deg, #ff9cbc, #d6467e); }
-.ic-proveedores { background: linear-gradient(145deg, #fdc26b, #c9770f); }
-.ic-requisiciones { background: linear-gradient(145deg, #6fe0c9, #0e8a7a); }
-.ic-ordenes-compra { background: linear-gradient(145deg, #7fd4e6, #0e93a3); }
-.ic-expedientes-diseno { background: linear-gradient(145deg, #5bdba7, #12875a); }
-.ic-reportes-servicio { background: linear-gradient(145deg, #ffb677, #d9731a); }
-.ic-actas-entrega { background: linear-gradient(145deg, #c79bff, #7c5cfc); }
-.ic-actas-cierre { background: linear-gradient(145deg, #8fd9a8, #1e9e6b); }
-.ic-usuarios { background: linear-gradient(145deg, #aeb9d6, #626f91); }
+.ic-clientes {
+  background: linear-gradient(145deg, #79a8ff, #2952cc);
+}
+.ic-proyectos {
+  background: linear-gradient(145deg, #a99bff, #5b4fd1);
+}
+.ic-cotizaciones {
+  background: linear-gradient(145deg, #ff9cbc, #d6467e);
+}
+.ic-proveedores {
+  background: linear-gradient(145deg, #fdc26b, #c9770f);
+}
+.ic-requisiciones {
+  background: linear-gradient(145deg, #6fe0c9, #0e8a7a);
+}
+.ic-ordenes-compra {
+  background: linear-gradient(145deg, #7fd4e6, #0e93a3);
+}
+.ic-expedientes-diseno {
+  background: linear-gradient(145deg, #5bdba7, #12875a);
+}
+.ic-reportes-servicio {
+  background: linear-gradient(145deg, #ffb677, #d9731a);
+}
+.ic-actas-entrega {
+  background: linear-gradient(145deg, #c79bff, #7c5cfc);
+}
+.ic-actas-cierre {
+  background: linear-gradient(145deg, #8fd9a8, #1e9e6b);
+}
+.ic-usuarios {
+  background: linear-gradient(145deg, #aeb9d6, #626f91);
+}
 
 .main {
   min-height: 100vh;
@@ -968,12 +1004,24 @@ body.app-body::before {
 }
 
 /* Anchos fijos por columna; la de la descripción toma el resto. */
-.tabla-items.tabla-lineas th.col-xxs { width: 70px; }
-.tabla-items.tabla-lineas th.col-xs { width: 84px; }
-.tabla-items.tabla-lineas th.col-s { width: 100px; }
-.tabla-items.tabla-lineas th.col-m { width: 124px; }
-.tabla-items.tabla-lineas th.col-l { width: 160px; }
-.tabla-items.tabla-lineas th.col-xl { width: 200px; }
+.tabla-items.tabla-lineas th.col-xxs {
+  width: 70px;
+}
+.tabla-items.tabla-lineas th.col-xs {
+  width: 84px;
+}
+.tabla-items.tabla-lineas th.col-s {
+  width: 100px;
+}
+.tabla-items.tabla-lineas th.col-m {
+  width: 124px;
+}
+.tabla-items.tabla-lineas th.col-l {
+  width: 160px;
+}
+.tabla-items.tabla-lineas th.col-xl {
+  width: 200px;
+}
 
 .tabla-items.tabla-lineas--oc {
   min-width: 900px;
@@ -1025,11 +1073,26 @@ body.app-body::before {
   background: currentColor;
 }
 
-.pill--good { background: var(--good-tint); color: var(--good); }
-.pill--warn { background: var(--warn-tint); color: var(--warn); }
-.pill--crit { background: var(--crit-tint); color: var(--crit); }
-.pill--info { background: var(--accent-tint); color: var(--accent-ink); }
-.pill--mute { background: #f0f2f8; color: var(--ink-soft); }
+.pill--good {
+  background: var(--good-tint);
+  color: var(--good);
+}
+.pill--warn {
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+.pill--crit {
+  background: var(--crit-tint);
+  color: var(--crit);
+}
+.pill--info {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+}
+.pill--mute {
+  background: #f0f2f8;
+  color: var(--ink-soft);
+}
 
 /* ------------------------------------------------------------
    Stage tracker — línea de fases (p. ej. fase de un proyecto)
@@ -1118,8 +1181,13 @@ body.app-body::before {
 }
 
 @keyframes stage-pulso {
-  0%, 100% { box-shadow: 0 0 0 5px var(--accent-tint); }
-  50% { box-shadow: 0 0 0 8px var(--accent-tint); }
+  0%,
+  100% {
+    box-shadow: 0 0 0 5px var(--accent-tint);
+  }
+  50% {
+    box-shadow: 0 0 0 8px var(--accent-tint);
+  }
 }
 
 html[data-contraste="alto"] .stage.hecha .stage-punto,
@@ -1268,4 +1336,169 @@ html[data-contraste="alto"] .stage.actual .stage-punto {
 .tabla-lineas .motivo-fuera-bom {
   width: 100%;
   margin-top: 6px;
+}
+
+/* Mensajes de difusión (ventanaDifusion.js): encima de todo, con el fondo oscuro, hasta
+   "Entendido". La usan el ERP y la página del operario. */
+.difusion-ventana {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  padding: 22px 24px 24px;
+  overflow-y: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: none;
+  border-top: 8px solid var(--warn);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-3);
+}
+
+.difusion-ventana::backdrop {
+  background: rgba(16, 20, 34, 0.78);
+  backdrop-filter: blur(3px);
+}
+
+.difusion-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.difusion-etiqueta {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--warn);
+}
+
+.difusion-contador {
+  padding: 2px 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+}
+
+.difusion-titulo {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  outline: none;
+}
+
+.difusion-remitente {
+  margin: 0 0 16px;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.difusion-mensaje {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--warn-tint);
+  border-radius: var(--r-md);
+}
+
+.difusion-error {
+  margin: 0 0 12px;
+  color: var(--crit);
+  font-weight: 600;
+}
+
+.difusion-entendido {
+  min-height: 48px;
+  font-size: 1.0625rem;
+}
+
+.difusion-entendido:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* Control › Difusiones (difusiones.js) */
+.difusion-form fieldset {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+}
+
+.difusion-form legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.difusion-form .casilla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  font-weight: 400;
+}
+
+.difusion-form textarea {
+  width: 100%;
+}
+
+.difusion-cargos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px 16px;
+  margin: 8px 0 4px;
+}
+
+.difusion-cargos label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.difusion-cargos input,
+.difusion-form .casilla input {
+  width: auto;
+  margin: 0;
+}
+
+.difusion-botones {
+  display: flex;
+  gap: 8px;
+}
+
+.difusion-resumen {
+  margin: 22px 0 10px;
+}
+
+.difusion-alcance {
+  margin: 12px 0;
+  font-weight: 600;
+}
+
+.difusion-avance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.difusion-avance meter {
+  width: 80px;
+}
+
+.difusion-texto {
+  padding: 12px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border: 1px solid var(--borde-suave);
+  border-radius: var(--r-md);
 }

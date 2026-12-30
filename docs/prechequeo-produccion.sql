@@ -530,3 +530,23 @@ WHERE table_schema = DATABASE()
           'suspendida_en'))
     OR table_name IN ('actividad_atrasos', 'ausencias', 'periodo_correcciones'))
 ORDER BY table_name, column_name;
+
+-- 41) Mensajes de difusión (2026-12-30): las migraciones 147 y 148 crean las
+--     tablas difusiones y difusion_destinatarios. Debe dar 0 filas (como en la
+--     40: una tabla con ese nombre haría que la migración la saltara).
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = DATABASE()
+  AND table_name IN ('difusiones', 'difusion_destinatarios');
+
+--     Quién podrá enviarlos: Calidad (Jefe SIG), Gerencia (Gerente General y el
+--     rol admin) y los Directores. Usuarios activos con el cargo exacto; un
+--     cargo que no aparece no podrá enviar hasta crearlo o corregirlo.
+SELECT COALESCE(cargo, '(sin cargo)') AS cargo, rol, COUNT(*) AS usuarios_activos
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND (rol = 'admin'
+    OR cargo IN ('Jefe Sistema Integrado De Gestion', 'Gerente General',
+      'Director Administrativo y Financiero', 'Director de Operaciones y Producción'))
+GROUP BY cargo, rol
+ORDER BY cargo, rol;

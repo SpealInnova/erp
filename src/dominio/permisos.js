@@ -89,6 +89,10 @@ const PERMISOS = {
   // supervisores, SST (Jefe SIG) y Talento Humano. El soporte solo lo ven Talento Humano, SST y el
   // propio operario (dominio/ausencias.js).
   gestionar_ausencias: [...SUPERVISORES_PRODUCCION, JEFE_SIG, "Coordinador de Talento Humano"],
+  // Mensajes de difusión (2026-12-30): los envían Calidad (Jefe SIG), Gerencia (admin y Gerente
+  // General) y los Directores. La constancia de todos la ven el Jefe SIG y Gerencia; cada
+  // Director, la de los suyos (dominio/difusiones.js).
+  enviar_difusiones: [JEFE_SIG, DIR_ADMINISTRATIVO, DIR_OPERACIONES],
 };
 
 // Un error de digitación en un cargo dejaría el permiso sin nadie: se detecta

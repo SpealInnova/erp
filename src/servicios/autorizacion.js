@@ -27,6 +27,7 @@ const ACCIONES = {
   asignar_operarios: "Asignar actividades a operarios en cualquier etapa",
   ver_panel_produccion: "Ver el panel de Producción con los indicadores de cada operario",
   gestionar_ausencias: "Registrar y decidir las ausencias de los operarios",
+  enviar_difusiones: "Enviar mensajes de difusión",
 };
 
 function mensajeSinPermiso(clave, otras = []) {

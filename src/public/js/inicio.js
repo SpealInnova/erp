@@ -200,6 +200,11 @@ function enrutarRuta(ruta, parametros) {
   if (/^#\/copias$/.test(ruta)) return window.vistaCopias(); // copias.js
   // auditoria.js; el filtro (?usuario=ID) lo lee la vista
   if (/^#\/auditoria$/.test(ruta)) return window.vistaAuditoria();
+  // Mensajes de difusión (difusiones.js)
+  if (/^#\/difusiones$/.test(ruta)) return window.vistaDifusiones();
+  if (/^#\/difusiones\/nuevo$/.test(ruta)) return window.vistaDifusionNueva();
+  const difusion = ruta.match(/^#\/difusiones\/(\d+)$/);
+  if (difusion) return window.vistaDifusion(difusion[1]);
 
   return window.vistaTableroGeneral();
 }
@@ -291,4 +296,6 @@ cargarPerfil().finally(() => {
   }
   aplicarPermisosMenu();
   enrutar();
+  // Los mensajes de difusión por ver: la ventana que bloquea hasta "Entendido".
+  window.difusiones.iniciar();
 });
