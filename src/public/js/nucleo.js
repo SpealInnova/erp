@@ -62,6 +62,11 @@ function aplicarPermisosMenu() {
   document.querySelectorAll(".menu [data-permiso]").forEach((el) => {
     el.hidden = !puede(el.dataset.permiso);
   });
+  // Producción (Fase 8a-2): solo quien ve el panel (supervisores, Calidad, gerencia y
+  // responsables de etapa) o administra operarios. El servidor da 403 a los demás.
+  document.querySelectorAll('.menu [data-modulo="produccion"]').forEach((el) => {
+    el.hidden = !(PERFIL && (PERFIL.alcance_produccion || puede("gestionar_operarios")));
+  });
 }
 
 // Aprobar exige el permiso y, salvo admin o Gerente General, no haber creado

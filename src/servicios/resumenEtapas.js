@@ -2,6 +2,8 @@ const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const proyectoActividadesRepositorio = require("../repositorios/proyectoActividadesRepositorio");
 const transicionesRepositorio = require("../repositorios/transicionesRepositorio");
 const faseResponsablesRepositorio = require("../repositorios/proyectoFaseResponsablesRepositorio");
+const periodosTrabajoRepositorio = require("../repositorios/periodosTrabajoRepositorio");
+const { minutosTrabajados } = require("../dominio/tiempoTrabajado");
 const { ESTADOS } = require("../dominio/estadoProyecto");
 const { ESTADOS_TRABAJO, PRIORIDADES } = require("../dominio/trabajo");
 const { ErrorProyectoNoEncontrado } = require("../dominio/erroresProyectos");
@@ -40,6 +42,24 @@ function periodosDeFase(transicionesProyecto) {
   return periodos;
 }
 
+// Horas estimadas frente a reales de las actividades de la etapa y quién trabaja ahora en ella
+// (nombre y tarea; sin indicadores por persona).
+function manoDeObra(actividades, periodos, ahora) {
+  return {
+    minutos_estimados: actividades.reduce((t, a) => t + (Number(a.tiempo_estimado_min) || 0), 0),
+    minutos_reales: minutosTrabajados(periodos, ahora),
+    trabajando_ahora: periodos
+      .filter((p) => !p.fin)
+      .map((p) => ({
+        usuario_id: p.usuario_id,
+        nombre: p.usuario_nombre,
+        actividad_id: p.actividad_id,
+        descripcion: p.descripcion,
+        desde: p.inicio,
+      })),
+  };
+}
+
 // Resumen de cada etapa del proyecto: plan (fechas de sus actividades),
 // tiempo real en la fase, avance, prioridades, vencimientos y evidencias.
 async function obtenerResumenEtapas(pool, proyectoId, ahora = new Date()) {
@@ -53,6 +73,8 @@ async function obtenerResumenEtapas(pool, proyectoId, ahora = new Date()) {
     faseResponsablesRepositorio.listarPorProyecto(pool, proyectoId),
   ]);
   const periodos = periodosDeFase(transiciones.filter((t) => t.entidad === "proyecto"));
+  // Fase 8a-2: mano de obra de cada etapa (periodos de trabajo de sus actividades).
+  const periodosTrabajo = await periodosTrabajoRepositorio.listarPorProyecto(pool, proyectoId);
   const hoy = hoyEnColombia(ahora);
   const indiceActual = FASES.indexOf(proyecto.estado);
 
@@ -96,6 +118,11 @@ async function obtenerResumenEtapas(pool, proyectoId, ahora = new Date()) {
         return dias >= 0 && dias <= DIAS_POR_VENCER;
       }).length,
       evidencias: evidencias[fase] || 0,
+      mano_de_obra: manoDeObra(
+        deFase,
+        periodosTrabajo.filter((p) => p.fase === fase),
+        ahora
+      ),
       responsables: responsables
         .filter((r) => r.fase === fase)
         .map((r) => ({ id: r.id, usuario_id: r.usuario_id, nombre: r.usuario_nombre })),
@@ -105,4 +132,4 @@ async function obtenerResumenEtapas(pool, proyectoId, ahora = new Date()) {
   return { fase_actual: proyecto.estado, etapas, transiciones };
 }
 
-module.exports = { obtenerResumenEtapas, periodosDeFase };
+module.exports = { obtenerResumenEtapas, periodosDeFase, manoDeObra };

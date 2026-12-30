@@ -171,6 +171,7 @@ const {
   ErrorEquipoInvalido,
   ErrorNovedadNoEncontrada,
   ErrorNovedadAtendida,
+  ErrorFechaAsignacion,
 } = require("../dominio/erroresProduccion");
 const {
   ErrorArchivoCarga,
@@ -271,7 +272,8 @@ function manejadorErrores(error, req, res, next) {
   if (
     error instanceof ErrorEstadoTarea ||
     error instanceof ErrorTareaSinEvidencia ||
-    error instanceof ErrorNovedadAtendida
+    error instanceof ErrorNovedadAtendida ||
+    error instanceof ErrorFechaAsignacion
   ) {
     return res.status(409).json({ error: error.message });
   }

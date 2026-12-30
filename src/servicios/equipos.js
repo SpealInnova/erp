@@ -2,6 +2,9 @@ const equiposRepositorio = require("../repositorios/equiposRepositorio");
 const pruebasFatRepositorio = require("../repositorios/pruebasFatRepositorio");
 const proyectosRepositorio = require("../repositorios/proyectosRepositorio");
 const clientesRepositorio = require("../repositorios/clientesRepositorio");
+const produccionRepositorio = require("../repositorios/produccionRepositorio");
+const periodosTrabajoRepositorio = require("../repositorios/periodosTrabajoRepositorio");
+const { minutosTrabajados } = require("../dominio/tiempoTrabajado");
 const auditoria = require("./auditoria");
 const { aLimites } = require("../repositorios/consultaListado");
 const coherencia = require("./coherenciaProyecto");
@@ -28,6 +31,23 @@ async function listarEquipos(pool, { pagina, tamanoPagina, ...filtros }) {
   return equiposRepositorio.listar(pool, { ...filtros, ...aLimites({ pagina, tamanoPagina }) });
 }
 
+// Fase 8a-2: las tareas de fabricación del equipo, con quién trabajó y cuánto tiempo.
+async function fabricacion(pool, equipoId, ahora = new Date()) {
+  const tareas = await produccionRepositorio.listarFabricacionDeEquipo(pool, equipoId);
+  const periodos = await periodosTrabajoRepositorio.listarPorActividades(
+    pool,
+    tareas.map((t) => t.id)
+  );
+  return tareas.map((tarea) => {
+    const suyos = periodos.filter((p) => p.actividad_id === tarea.id);
+    return {
+      ...tarea,
+      minutos_trabajados: minutosTrabajados(suyos, ahora),
+      trabajaron: [...new Set(suyos.map((p) => p.usuario_nombre))],
+    };
+  });
+}
+
 async function obtenerEquipo(pool, id) {
   const equipo = await equiposRepositorio.obtenerPorId(pool, id);
   if (!equipo) {
@@ -35,7 +55,12 @@ async function obtenerEquipo(pool, id) {
   }
   const reportes = await equiposRepositorio.listarReportes(pool, equipo.numero_serie);
   const fat = await pruebasFatRepositorio.listarPorEquipos(pool, [equipo.id]);
-  return { ...equipo, historial_reportes: reportes, historial_fat: fat };
+  return {
+    ...equipo,
+    historial_reportes: reportes,
+    historial_fat: fat,
+    fabricacion: await fabricacion(pool, equipo.id),
+  };
 }
 
 // exigirActivo: el equipo queda en un proyecto nuevo para él (al registrarlo o

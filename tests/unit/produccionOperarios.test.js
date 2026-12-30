@@ -95,7 +95,14 @@ describe("tiempo trabajado", () => {
 
 describe("novedades", () => {
   test("Calidad se entera del material no conforme y de seguridad", () => {
-    expect(cargosAvisados("falta_material")).toEqual(["Director de Operaciones y Producción"]);
+    // Desde la 8a-2, a los 4 supervisores de producción.
+    expect(cargosAvisados("falta_material")).toEqual([
+      "Director de Operaciones y Producción",
+      "Jefe Produccion de Equipos",
+      "Jefe de Produccion e Instalaciones",
+      "Jefe de Soporte Tecnico y mantenimiento",
+    ]);
+    expect(cargosAvisados("falta_material")).not.toContain("Jefe Sistema Integrado De Gestion");
     expect(cargosAvisados("material_no_conforme")).toContain("Jefe Sistema Integrado De Gestion");
     expect(cargosAvisados("seguridad")).toContain("Jefe Sistema Integrado De Gestion");
     expect(Object.keys(TIPOS_NOVEDAD)).toHaveLength(6);
@@ -107,6 +114,8 @@ describe("novedades", () => {
       { id: 2, cargo: "Jefe Sistema Integrado De Gestion", activo: 1 },
       { id: 3, cargo: "Gestor Comercial", activo: 1 },
       { id: 4, cargo: "director de operaciones y producción", activo: 1 },
+      { id: 6, cargo: "Jefe de Soporte Tecnico y mantenimiento", activo: 1 },
+      { id: 7, cargo: "Jefe Produccion de Equipos", activo: 0 },
     ];
     expect(
       destinatariosNovedad({
@@ -115,7 +124,7 @@ describe("novedades", () => {
         responsablesEtapa: [1, 5, 9],
         reportadaPor: 9,
       }).sort()
-    ).toEqual([1, 4, 5]);
+    ).toEqual([1, 4, 5, 6]);
     expect(
       destinatariosNovedad({ tipo: "seguridad", usuarios, responsablesEtapa: [], reportadaPor: 9 })
     ).toEqual(expect.arrayContaining([1, 2, 4]));

@@ -5,6 +5,8 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+// Otras suites que corren a la vez pueden avisar a sus supervisores (novedades, periodos abiertos).
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 
 // Drive simulado: guarda lo que se "sube" para revisarlo.
 const subidos = [];
@@ -77,7 +79,7 @@ describirSiHayBD("Copias de seguridad (integración)", () => {
       Object.values(u),
     ]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [clienteId]);
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [Object.values(u)]);
+    await borrarUsuariosConAvisos(pool, Object.values(u));
     await pool.end();
     Object.entries(variablesOriginales).forEach(([clave, valor]) => {
       if (valor === undefined) delete process.env[clave];

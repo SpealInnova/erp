@@ -4,6 +4,9 @@ const { ESTADOS } = require("../dominio/estadoProyecto");
 const { ESTADOS_TRABAJO } = require("../dominio/trabajo");
 const { hoyEnColombia } = require("../dominio/fechaColombia");
 const { CAUSAS_RETRASO } = require("../dominio/actividadesCriticas");
+const produccionRepositorio = require("../repositorios/produccionRepositorio");
+const { tiempoDetenido } = require("../dominio/cumplimientoOperarios");
+const { TIPOS_NOVEDAD } = require("../dominio/novedadesActividad");
 
 /* Tiempos y KPI (tablero de los cargos directivos).
 
@@ -288,6 +291,14 @@ async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new
   );
 
   const general = indicadores(medidas);
+  // Fase 8a-2: mano de obra por etapa y tiempo detenido por novedades (solo la jornada).
+  const manoDeObra = await repo.manoDeObraPorFase(pool, desde);
+  const inicio = desde ? new Date(desde) : new Date(0);
+  const detenciones = (await produccionRepositorio.listarDetencionesDesde(pool, null, inicio)).map(
+    (n) => ({ ...n, registrada_en: new Date(Math.max(new Date(n.registrada_en), inicio)) })
+  );
+  const detenido = tiempoDetenido(detenciones, { ahora });
+
   const conDesviacion = fases.filter((f) => f.desviacion_pct !== null);
   const faseMasLenta = conDesviacion.sort((a, b) => b.desviacion_pct - a.desviacion_pct)[0];
   return {
@@ -307,6 +318,27 @@ async function obtenerTiemposProcesos(pool, { periodo = "trimestre", ahora = new
     lentas,
     retrasos: retrasosPorCausa(medidas),
     tareas: resumenTareas,
+    mano_de_obra: FASES.map((fase) => manoDeObra.find((m) => m.fase === fase))
+      .filter(Boolean)
+      .map((m) => ({
+        ...m,
+        desviacion_pct: m.minutos_estimados
+          ? Math.round(
+              ((m.minutos_reales_con_estimado - m.minutos_estimados) * 100) / m.minutos_estimados
+            )
+          : null,
+      })),
+    detenido: {
+      minutos: detenido.total,
+      por_tipo: Object.entries(detenido.por_tipo)
+        .map(([tipo, minutos]) => ({
+          tipo,
+          texto: TIPOS_NOVEDAD[tipo] || tipo,
+          minutos,
+          novedades: detenciones.filter((n) => n.tipo === tipo).length,
+        }))
+        .sort((a, b) => b.minutos - a.minutos),
+    },
   };
 }
 

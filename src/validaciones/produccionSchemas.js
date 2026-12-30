@@ -68,6 +68,11 @@ const novedadesQuerySchema = z.object({
   tipo: z.enum(Object.keys(TIPOS_NOVEDAD)).optional(),
 });
 
+// Panel de Producción: indicadores de la semana o del mes.
+const tableroQuerySchema = z.object({
+  periodo: z.enum(["semana", "mes"]).default("semana"),
+});
+
 const responderNovedadSchema = z
   .object({ respuesta: z.string().trim().min(1, "Escribe la respuesta").max(1000) })
   .strict();
@@ -82,4 +87,5 @@ module.exports = {
   fotoSchema,
   novedadesQuerySchema,
   responderNovedadSchema,
+  tableroQuerySchema,
 };

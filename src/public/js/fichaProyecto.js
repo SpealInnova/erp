@@ -668,12 +668,37 @@
         metrica("Actividades", `${pct}% · ${e.actividades_finalizadas}/${e.actividades_total}`),
         metrica("Evidencias", String(e.evidencias))
       );
+      // Fase 8a-2: horas de mano de obra (periodos de los operarios) frente a lo estimado.
+      const mano = e.mano_de_obra;
+      if (mano && (mano.minutos_estimados || mano.minutos_reales)) {
+        const horas = (m) => {
+          const h = Math.floor(m / 60);
+          const r = m % 60;
+          return h ? `${h} h${r ? ` ${String(r).padStart(2, "0")} min` : ""}` : `${r} min`;
+        };
+        metricas.append(
+          metrica(
+            "Mano de obra",
+            `${horas(mano.minutos_reales)}${mano.minutos_estimados ? ` de ${horas(mano.minutos_estimados)} estimadas` : ""}`
+          )
+        );
+      }
+      const trabajando = mano ? mano.trabajando_ahora : [];
+      const ahora = crear("p", "etapa-responsables");
+      ahora.dataset.destino = "trabajando_ahora";
+      if (trabajando.length) {
+        ahora.textContent = `Trabajando ahora: ${trabajando
+          .map((t) => `${t.nombre} (${t.descripcion})`)
+          .join(", ")}`;
+      }
       const sub = crear("h4", "etapa-sub", "Línea de tiempo de la etapa");
       const lista = crear("ol", "vtl");
       (grupos.get(e.fase) || []).forEach((ev) =>
         lista.append(itemEvento(ev, datos.resumen.transiciones))
       );
-      principal.append(cab, quienes, metricas, sub);
+      principal.append(cab, quienes);
+      if (trabajando.length) principal.append(ahora);
+      principal.append(metricas, sub);
       principal.append(
         lista.childElementCount
           ? lista

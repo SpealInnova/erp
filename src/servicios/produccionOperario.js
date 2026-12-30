@@ -15,7 +15,13 @@ const transiciones = require("./transiciones");
 const { enTransaccion } = require("./transaccion");
 const { ESTADOS_TRABAJO } = require("../dominio/trabajo");
 const criticas = require("../dominio/actividadesCriticas");
-const { horaAceptada, minutosTrabajados } = require("../dominio/tiempoTrabajado");
+const {
+  horaAceptada,
+  minutosTrabajados,
+  inicioSemanaColombia,
+} = require("../dominio/tiempoTrabajado");
+const jornada = require("../dominio/jornadaLaboral");
+const { resumenSemana } = require("../dominio/cumplimientoOperarios");
 const {
   ErrorTareaNoAsignada,
   ErrorEstadoTarea,
@@ -352,8 +358,23 @@ async function finalizar(pool, actividadId, usuarioId, datos = {}) {
   return obtenerMiTarea(pool, actividadId, usuarioId);
 }
 
+// "Mi semana" del operario (Fase 8a-2): horas por día frente a las 8 h de la jornada, total
+// frente a 40 h, lo trabajado fuera de la jornada y lo que finalizó (a tiempo o no).
+async function miSemana(pool, usuarioId, { ahora = new Date() } = {}) {
+  const desde = inicioSemanaColombia(ahora);
+  const periodos = await periodosTrabajoRepositorio.listarDeUsuarioDesde(pool, usuarioId, desde);
+  const finalizadas = await produccionRepositorio.listarFinalizadasDesde(pool, [usuarioId], desde);
+  const semana = resumenSemana(
+    { periodos, finalizadas },
+    { lunes: jornada.claveDia(desde), ahora }
+  );
+  const hoy = semana.dias.find((d) => d.dia === jornada.hoyClave(ahora)) || null;
+  return { ...semana, hoy, meta_semana: jornada.MINUTOS_SEMANA };
+}
+
 module.exports = {
   estadoOperario,
+  miSemana,
   listarMisTareas,
   obtenerMiTarea,
   iniciar,

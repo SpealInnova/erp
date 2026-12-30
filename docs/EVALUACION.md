@@ -834,7 +834,52 @@ personal y tiempos, registro de tiempos de mano de obra).
   - revisión de sitio local: 75 de 75 pantallas (72 más Producción › Tablero, Novedades y
     Operarios).
 
+## Fase 8a-2: panel de cumplimiento técnico (2026-12-29)
+
+Segunda etapa de producción (SIG-HSEQ, sección 4). Sin cambios en la base. Los atrasos, la no
+disponibilidad y la corrección de tiempos quedan para la 8a-3 (migraciones 143 a 146, por
+confirmar).
+
+- **Jornada:** igual para todos, lunes a viernes de 7:30 a 12:00 y de 14:00 a 17:30 (8 h al día,
+  40 h a la semana), sin los festivos de Colombia. `src/dominio/jornadaLaboral.js`.
+- **Supervisores:** el Director de Operaciones y Producción, el Jefe Produccion de Equipos, el Jefe
+  de Produccion e Instalaciones y el Jefe de Soporte Tecnico y mantenimiento asignan, reasignan,
+  aplazan y responden novedades, y reciben sus avisos. Ninguna tarea se asigna con fecha de fin
+  anterior a hoy (409).
+- **Quién ve el panel:** los 4 supervisores, Calidad (Jefe SIG) y Gerencia lo ven completo, con los
+  indicadores por persona; el responsable de una etapa ve solo los operarios y tareas de sus
+  etapas, sin indicadores; los demás reciben 403 y no ven el menú Producción.
+- **Panel (Producción › Tablero):** alertas (periodo abierto fuera de la jornada, vencidas y en
+  riesgo, con «Ver operario»); por operario, disponibilidad, tarea y proyecto actuales, «Ocupado
+  hasta», carga de 7 días, horas de hoy y de la semana, último registro desde el celular e
+  indicadores de la semana o el mes (plazo, plan, eficiencia, utilización, fuera de jornada, tiempo
+  detenido y devoluciones); cada tarea con avance, miniaturas de las fotos, Reasignar y Aplazar.
+  Filtros de proyecto, etapa, operario y periodo. `src/dominio/cumplimientoOperarios.js`.
+- **Operario (celular):** barra de abajo «Hoy», «Todas» y «Mi semana»; «Hoy llevas X de 8 h»; «Mi
+  semana» (horas por día, total y finalizadas a tiempo, también sin señal); en la tarea, la barra
+  de acciones fija abajo con botones de 48 px o más.
+- **Avisos:** periodo abierto fuera de la jornada, al operario y a los 4 supervisores, sin cerrarlo
+  (`src/servicios/avisosProduccion.js`, cada 10 minutos).
+- **Conexiones:** Resumen por etapa (horas reales frente a estimadas y «Trabajando ahora»), ficha
+  del equipo («Fabricación»: tareas, operario y horas) y Tiempos y KPI (mano de obra por etapa y
+  tiempo detenido por novedades).
+- **Prechequeo:** `docs/prechequeo-produccion.sql`, sección 39 (usuarios con los cargos de los
+  supervisores y del Coordinador de Talento Humano).
+- **Medición (2026-12-29, `erp_eval`):**
+  - escenario sin cambios: 31 prevenidas, 106 peticiones, 354 campos digitados y 163 elegidos;
+    ninguna desconexión nueva; el operario finaliza su tarea;
+  - revisión de sitio local: 75 de 75 pantallas.
+
 ## Pruebas
+
+- `tests/unit/cumplimientoOperarios.test.js`, `tests/integration/produccionOperario.test.js`
+  (describe «panel de cumplimiento (8a-2)») y `tests/e2e/produccionOperario.spec.js`: la Fase 8a-2
+  (festivos 2026 y 2027 contra la lista oficial; minutos laborables y ocupado hasta cruzando el
+  almuerzo, el fin de semana y un festivo, también con TZ de Bogotá y Tokio; disponibilidad, en
+  riesgo, carga e indicadores; los 3 jefes asignan y Comercial recibe 403; alcance por etapas;
+  fecha pasada 409; periodo `anio` 400; fotos de otra tarea 404; avisos de periodo abierto una
+  vez y sin cerrarlo; conexiones con etapas, equipo y Tiempos; en el celular, barra de acciones
+  y de secciones, Mi semana sin señal; en el panel, la alerta, «Ver operario» y Aplazar).
 
 - `tests/unit/operarios.test.js`, `tests/unit/produccionOperarios.test.js`,
   `tests/integration/operarios.test.js`, `tests/integration/produccionOperario.test.js`,

@@ -1,20 +1,66 @@
-// Quién pone a un operario como responsable de una actividad (Fase 8a, decisión del usuario
-// del 2026-12-28): el Director de Operaciones en cualquier etapa (permiso asignar_operarios),
-// el responsable de esa etapa en ese proyecto (proyecto_fase_responsables) y, como siempre,
-// admin y Gerente General. Asignar a quien no es operario sigue igual que antes.
-const { tienePermiso } = require("./permisos");
+// Quién asigna, supervisa y ve a los operarios (Fase 8a del 2026-12-28 y 8a-2 del 2026-12-29).
+//
+// - Asignan a un operario como responsable de una actividad: los supervisores de producción en
+//   cualquier etapa (permiso asignar_operarios: Director de Operaciones y Producción, Jefe
+//   Produccion de Equipos, Jefe de Produccion e Instalaciones y Jefe de Soporte Tecnico y
+//   mantenimiento), el responsable de esa etapa en ese proyecto (proyecto_fase_responsables) y,
+//   como siempre, admin y Gerente General. Asignar a quien no es operario sigue igual que antes.
+// - Nunca se asigna una tarea a un operario con fecha de fin anterior a hoy.
+// - Panel de Producción: completo (con los indicadores de cada operario) con ver_panel_produccion;
+//   el responsable de una etapa ve solo sus etapas, sin indicadores por persona; los demás, nada.
+// - Los avisos de los operarios (novedades, atrasos, no disponibilidad, periodos olvidados) llegan
+//   a los supervisores por su cargo (no a admin ni al Gerente General) y a los responsables de la
+//   etapa.
+const { tienePermiso, normalizarCargo, SUPERVISORES_PRODUCCION } = require("./permisos");
 const { esOperario } = require("./operarios");
 
 const PERMISO_ASIGNAR = "asignar_operarios";
+const PERMISO_PANEL = "ver_panel_produccion";
 
 const MENSAJE_SIN_PERMISO =
-  "Asignar una actividad a un operario lo hace el Director de Operaciones o el responsable de esta etapa del proyecto.";
+  "Asignar una actividad a un operario lo hacen los supervisores de producción (Director de Operaciones, Jefe Produccion de Equipos, Jefe de Produccion e Instalaciones o Jefe de Soporte Tecnico y mantenimiento) o el responsable de esta etapa del proyecto.";
+
+const MENSAJE_FECHA_PASADA =
+  "No se asigna una tarea a un operario con fecha de fin anterior a hoy: pon una fecha de fin desde hoy.";
+
+const MENSAJE_SIN_PANEL =
+  "El panel de Producción lo ven los supervisores de producción, Calidad y el responsable de cada etapa (solo la suya).";
+
+const SUPERVISORES_NORMALIZADOS = SUPERVISORES_PRODUCCION.map(normalizarCargo);
 
 // usuario: quien asigna (con su cargo). esResponsableDeEtapa: si es responsable de la etapa
 // de la actividad en ese proyecto.
 function puedeAsignarOperario(usuario, { esResponsableDeEtapa }) {
   if (!usuario) return false;
   return tienePermiso(usuario, PERMISO_ASIGNAR) || Boolean(esResponsableDeEtapa);
+}
+
+// Supervisor por su cargo (para los avisos).
+function esSupervisor(usuario) {
+  return (
+    Boolean(usuario) &&
+    usuario.activo !== 0 &&
+    usuario.activo !== false &&
+    SUPERVISORES_NORMALIZADOS.includes(normalizarCargo(usuario.cargo))
+  );
+}
+
+// Ids de los supervisores activos entre `usuarios`.
+function idsSupervisores(usuarios) {
+  return (usuarios || []).filter(esSupervisor).map((u) => Number(u.id));
+}
+
+// "completo", "etapas" o null. esResponsableDeEtapa: si es responsable de alguna etapa de un
+// proyecto activo.
+function alcanceProduccion(usuario, { esResponsableDeEtapa = false } = {}) {
+  if (!usuario || esOperario(usuario)) return null;
+  if (tienePermiso(usuario, PERMISO_PANEL)) return "completo";
+  return esResponsableDeEtapa ? "etapas" : null;
+}
+
+// fechaFin y hoy como 'AAAA-MM-DD'. Sin fecha de fin no hay nada que revisar.
+function fechaFinPermitida(fechaFin, hoy) {
+  return !fechaFin || String(fechaFin).slice(0, 10) >= hoy;
 }
 
 // A dónde lleva el aviso de una actividad: el operario la abre en su módulo; los demás, en la
@@ -25,4 +71,16 @@ function enlaceActividad(actividad, responsable) {
     : `#/proyectos/${actividad.proyecto_id}/actividades/${actividad.id}`;
 }
 
-module.exports = { PERMISO_ASIGNAR, MENSAJE_SIN_PERMISO, puedeAsignarOperario, enlaceActividad };
+module.exports = {
+  PERMISO_ASIGNAR,
+  PERMISO_PANEL,
+  MENSAJE_SIN_PERMISO,
+  MENSAJE_FECHA_PASADA,
+  MENSAJE_SIN_PANEL,
+  puedeAsignarOperario,
+  esSupervisor,
+  idsSupervisores,
+  alcanceProduccion,
+  fechaFinPermitida,
+  enlaceActividad,
+};

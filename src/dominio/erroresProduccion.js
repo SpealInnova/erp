@@ -37,7 +37,11 @@ class ErrorNovedadAtendida extends Error {
   }
 }
 
+// Asignar o reasignar a un operario con fecha de fin anterior a hoy (409, Fase 8a-2).
+class ErrorFechaAsignacion extends Error {}
+
 module.exports = {
+  ErrorFechaAsignacion,
   ErrorTareaNoAsignada,
   ErrorEstadoTarea,
   ErrorTareaSinEvidencia,

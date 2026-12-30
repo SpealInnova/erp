@@ -74,8 +74,9 @@ async function listarPorActividad(conexion, actividadId) {
 async function listarPorActividades(conexion, actividadIds) {
   if (!actividadIds.length) return [];
   const [filas] = await conexion.query(
-    `SELECT actividad_id, usuario_id, inicio, fin FROM actividad_periodos_trabajo
-      WHERE actividad_id IN (?)`,
+    `SELECT pt.actividad_id, pt.usuario_id, pt.inicio, pt.fin, u.nombre AS usuario_nombre
+       FROM actividad_periodos_trabajo pt JOIN usuarios u ON u.id = pt.usuario_id
+      WHERE pt.actividad_id IN (?)`,
     [actividadIds]
   );
   return filas;
@@ -91,6 +92,48 @@ async function listarDesde(conexion, desde) {
   return filas;
 }
 
+// Periodos de un operario que tocan el intervalo [desde, ahora] ("Mi semana").
+async function listarDeUsuarioDesde(conexion, usuarioId, desde) {
+  const [filas] = await conexion.query(
+    `SELECT usuario_id, actividad_id, inicio, fin FROM actividad_periodos_trabajo
+      WHERE usuario_id = ? AND (fin IS NULL OR fin >= ?)`,
+    [usuarioId, desde]
+  );
+  return filas;
+}
+
+// Periodos abiertos de tareas vivas, con la tarea, el proyecto y el operario (avisos de
+// periodos olvidados, Fase 8a-2).
+async function listarAbiertosConTarea(conexion) {
+  const [filas] = await conexion.query(
+    `SELECT pt.id, pt.actividad_id, pt.usuario_id, pt.inicio, a.descripcion, a.proyecto_id,
+            p.codigo_pry, u.nombre AS usuario_nombre
+       FROM actividad_periodos_trabajo pt
+       JOIN proyecto_actividades a ON a.id = pt.actividad_id AND a.deleted_at IS NULL
+       JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
+       JOIN usuarios u ON u.id = pt.usuario_id
+      WHERE pt.fin IS NULL
+      ORDER BY pt.inicio, pt.id`
+  );
+  return filas;
+}
+
+// Periodos de las actividades de un proyecto, con la fase y el nombre de quien trabajó
+// (Resumen por etapa: horas reales y "Trabajando ahora").
+async function listarPorProyecto(conexion, proyectoId) {
+  const [filas] = await conexion.query(
+    `SELECT pt.actividad_id, pt.usuario_id, pt.inicio, pt.fin, a.fase, a.descripcion,
+            u.nombre AS usuario_nombre
+       FROM actividad_periodos_trabajo pt
+       JOIN proyecto_actividades a ON a.id = pt.actividad_id AND a.deleted_at IS NULL
+       JOIN usuarios u ON u.id = pt.usuario_id
+      WHERE a.proyecto_id = ?
+      ORDER BY pt.inicio, pt.id`,
+    [proyectoId]
+  );
+  return filas;
+}
+
 module.exports = {
   obtenerPorId,
   obtenerAbierto,
@@ -101,4 +144,7 @@ module.exports = {
   listarPorActividad,
   listarPorActividades,
   listarDesde,
+  listarDeUsuarioDesde,
+  listarAbiertosConTarea,
+  listarPorProyecto,
 };

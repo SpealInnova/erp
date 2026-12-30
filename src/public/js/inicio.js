@@ -144,7 +144,13 @@ function enrutarRuta(ruta, parametros) {
   if (/^#\/almacen\/cuarentena$/.test(ruta)) return window.vistaAlmacenCuarentena();
   if (/^#\/compras\/centros-costo$/.test(ruta)) return window.vistaCentrosCosto();
   // Fase 8a: Producción (produccion.js)
-  if (/^#\/produccion$/.test(ruta)) return window.vistaTableroProduccion();
+  // ?operario=ID&tarea=ID: desde un aviso (periodo abierto fuera de la jornada, 8a-2).
+  if (/^#\/produccion$/.test(ruta)) {
+    return window.vistaTableroProduccion({
+      operario: parametros.get("operario") || "",
+      tarea: parametros.get("tarea") || "",
+    });
+  }
   if (/^#\/produccion\/novedades$/.test(ruta)) return window.vistaNovedadesProduccion();
   if (/^#\/produccion\/operarios$/.test(ruta)) return window.vistaOperarios();
   if (/^#\/compras\/niveles-aprobacion$/.test(ruta)) return window.vistaNivelesAprobacion();

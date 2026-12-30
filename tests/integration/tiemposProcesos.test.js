@@ -3,6 +3,8 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+// Otras suites que corren a la vez pueden avisar a sus supervisores (novedades, periodos abiertos).
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 const { hoyEnColombia } = require("../../src/dominio/fechaColombia");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
@@ -136,7 +138,7 @@ describirSiHayBD("Tiempos y KPI (integración)", () => {
     // las actividades vencidas de la prueba pueden generar avisos (según la
     // fecha y la hora en que corra): se borran antes que sus usuarios
     await pool.query("DELETE FROM notificaciones WHERE usuario_id IN (?)", [Object.values(u)]);
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [Object.values(u)]);
+    await borrarUsuariosConAvisos(pool, Object.values(u));
     await pool.end();
   });
 

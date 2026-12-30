@@ -1,5 +1,6 @@
 // Vista del operario (Fase 8a), página /operario, primero el celular: sus tareas de producción,
-// con Iniciar, Pausar, fotos, novedades y Finalizar. Todo pasa por la cola sin conexión
+// con Iniciar, Pausar, fotos, novedades y Finalizar; desde la 8a-2, la barra de abajo (Hoy,
+// Todas y Mi semana), "Hoy llevas X de 8 h" y la barra de acciones fija en la tarea. Todo pasa por la cola sin conexión
 // (colaSinConexion.js): se guarda en el celular y se sube en orden cuando hay señal. El
 // servidor solo le deja al operario /produccion/mis-tareas, /notificaciones y su perfil.
 (function () {
@@ -335,6 +336,19 @@
     }
   }
 
+  // "Mi semana" (8a-2): horas por día y lo finalizado; se guarda para verla sin señal.
+  async function cargarSemana() {
+    try {
+      const { semana } = await pedir("GET", "/produccion/mi-semana");
+      await cola.guardar(`semana:${usuarioId}`, { semana, guardado: Date.now() });
+      return { semana, guardadoEn: null };
+    } catch (error) {
+      const guardado = await cola.leer(`semana:${usuarioId}`);
+      if (!guardado) throw error;
+      return { semana: guardado.semana, guardadoEn: guardado.guardado };
+    }
+  }
+
   async function cargarTarea(id) {
     try {
       const { tarea } = await pedir("GET", `/produccion/mis-tareas/${id}`);
@@ -405,7 +419,8 @@
   }
 
   // --- Vista: lista ---
-  let periodo = localStorage.getItem("operario-periodo") || "hoy";
+  // Hoy o Todas (barra de abajo, 8a-2). "semana" de la versión anterior pasa a "hoy".
+  let periodo = localStorage.getItem("operario-periodo") === "todas" ? "todas" : "hoy";
 
   function tarjetaTarea(tarea) {
     const estado = ESTADOS[tarea.estado_operario] || ESTADOS.pendiente;
@@ -469,29 +484,19 @@
     }
     const pendientes = await cola.pendientes(usuarioId);
     const tareas = datos.tareas.map((t) => conPendientes(t, pendientes));
-    const filtros = crear(
-      "div",
-      { clase: "filtros-periodo", role: "group", "aria-label": "Qué tareas ver" },
-      [
-        ["hoy", "Hoy"],
-        ["semana", "Semana"],
-        ["todas", "Todas"],
-      ].map(([valor, texto]) =>
-        crear("button", {
-          type: "button",
-          clase: `boton boton-pequeno${periodo === valor ? "" : " boton-secundario"}`,
-          "aria-pressed": String(periodo === valor),
-          texto,
-          onclick: () => {
-            periodo = valor;
-            localStorage.setItem("operario-periodo", valor);
-            vistaLista();
-          },
-        })
-      )
-    );
     const visibles = tareas.filter((t) => enPeriodo(t, periodo));
-    const partes = [crear("h2", { texto: "Mis tareas de producción" }), filtros];
+    const partes = [crear("h2", { texto: "Mis tareas de producción" })];
+    // Arriba, lo que lleva hoy frente a la jornada (lo guardado si no hay señal).
+    const llevas = crear("p", { clase: "hoy-llevas", "data-destino": "hoy-llevas" });
+    partes.push(llevas);
+    cargarSemana()
+      .then(({ semana }) => {
+        if (!semana.hoy) return;
+        llevas.textContent = semana.hoy.meta
+          ? `Hoy llevas ${textoMinutos(semana.hoy.minutos)} de ${textoMinutos(semana.hoy.meta)}`
+          : `Hoy no es día laborable · llevas ${textoMinutos(semana.hoy.minutos)}`;
+      })
+      .catch(() => llevas.remove());
     if (datos.guardadoEn) {
       partes.push(
         aviso(
@@ -512,6 +517,94 @@
       );
     }
     partes.push(crear("div", { clase: "lista-tareas" }, visibles.map(tarjetaTarea)));
+    contenido.replaceChildren(...partes);
+  }
+
+  // --- Vista: Mi semana ---
+  const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+  function barra(minutos, meta) {
+    const porcentaje = meta ? Math.min(100, Math.round((minutos / meta) * 100)) : 0;
+    const relleno = crear("span", { clase: "barra-horas-relleno" });
+    relleno.style.width = `${porcentaje}%`;
+    return crear("span", { clase: "barra-horas", "aria-hidden": "true" }, relleno);
+  }
+
+  async function vistaSemana() {
+    let datos;
+    try {
+      datos = await cargarSemana();
+    } catch (error) {
+      contenido.replaceChildren(
+        crear("h2", { texto: "Mi semana" }),
+        aviso(
+          "error",
+          error && error.sesion
+            ? "Tu sesión venció: entra de nuevo."
+            : "No hay conexión y tu semana aún no está guardada en este celular."
+        )
+      );
+      return;
+    }
+    const { semana } = datos;
+    const partes = [crear("h2", { texto: "Mi semana" })];
+    if (datos.guardadoEn) {
+      partes.push(
+        aviso(
+          "aviso",
+          `Sin conexión: mostrando lo guardado el ${textoFechaHora(datos.guardadoEn)}.`
+        )
+      );
+    }
+    partes.push(
+      crear("section", { clase: "seccion-tarea resumen-semana", "data-destino": "total-semana" }, [
+        crear("p", {
+          clase: "total-semana",
+          texto: `${textoMinutos(semana.minutos)} de ${textoMinutos(semana.meta)}`,
+        }),
+        barra(semana.minutos, semana.meta),
+        crear("p", {
+          clase: "subtitulo",
+          texto: `Jornada: lunes a viernes, 7:30 a 12:00 y 14:00 a 17:30 (8 h). Semana completa: ${textoMinutos(semana.meta_semana)}.`,
+        }),
+      ]),
+      crear(
+        "ul",
+        { clase: "dias-semana" },
+        semana.dias.map((d) => {
+          const fecha = new Date(`${d.dia}T12:00:00Z`);
+          const nombre = `${DIAS[fecha.getUTCDay()]} ${textoFecha(d.dia).slice(0, 5)}`;
+          const esHoy = semana.hoy && semana.hoy.dia === d.dia;
+          return crear(
+            "li",
+            { clase: `dia-semana${esHoy ? " hoy" : ""}${d.laborable ? "" : " no-laborable"}` },
+            [
+              crear("span", { clase: "dia-nombre", texto: esHoy ? `${nombre} (hoy)` : nombre }),
+              crear("span", {
+                clase: "dia-horas",
+                texto: d.laborable
+                  ? `${textoMinutos(d.minutos)} de ${textoMinutos(d.meta)}`
+                  : d.minutos
+                    ? `${textoMinutos(d.minutos)} (no laborable)`
+                    : "No laborable",
+              }),
+              d.laborable ? barra(d.minutos, d.meta) : null,
+            ]
+          );
+        })
+      ),
+      seccion("Lo que hiciste", [
+        crear("p", {
+          texto: `Finalizaste ${semana.finalizadas} tarea(s), ${semana.a_tiempo} a tiempo.`,
+        }),
+        crear("p", {
+          clase: "subtitulo",
+          texto: semana.minutos_fuera_jornada
+            ? `Trabajaste ${textoMinutos(semana.minutos_fuera_jornada)} fuera de la jornada.`
+            : "No trabajaste fuera de la jornada.",
+        }),
+      ])
+    );
     contenido.replaceChildren(...partes);
   }
 
@@ -766,30 +859,30 @@
     const camara = selectorArchivo({ camara: true, alElegir: subirFotos });
     const galeria = selectorArchivo({ camara: false, alElegir: subirFotos });
 
+    // Barra fija abajo, al alcance del pulgar: Iniciar o Pausar en grande; Foto, Novedad,
+    // Finalizar y "Más" (elegir un archivo) en el resto.
+    const principal = [];
     const acciones = [];
     if (!cerrada && tarea.estado_operario !== "en_curso") {
-      acciones.push(
+      principal.push(
         botonAccion("▶ Iniciar", "iniciar", () =>
           registrarYSubir([{ tipo: "iniciar", actividadId: tarea.id }])
         )
       );
     }
     if (tarea.estado_operario === "en_curso") {
-      acciones.push(
+      principal.push(
         botonAccion("⏸ Pausar", "pausar", () =>
           registrarYSubir([{ tipo: "pausar", actividadId: tarea.id }])
         )
       );
     }
     if (tarea.estado_operario !== "finalizada") {
-      acciones.push(
-        botonAccion("📷 Tomar foto", "tomar-foto", () => camara.click(), true),
-        botonAccion("🖼 Elegir archivo", "elegir-archivo", () => galeria.click(), true)
-      );
+      acciones.push(botonAccion("📷 Foto", "tomar-foto", () => camara.click(), true));
     }
     if (!cerrada) {
       acciones.push(
-        botonAccion("⚠ Reportar novedad", "novedad", () => abrirDialogoNovedad(tarea), true),
+        botonAccion("⚠ Novedad", "novedad", () => abrirDialogoNovedad(tarea), true),
         botonAccion("✓ Finalizar", "finalizar", () => {
           const evidencias = (tarea.fotos || []).length + tarea.fotos_por_subir;
           if (!evidencias) {
@@ -798,6 +891,16 @@
           }
           abrirDialogoFinalizar(tarea);
         })
+      );
+    }
+    if (tarea.estado_operario !== "finalizada") {
+      acciones.push(
+        crear("details", { clase: "mas-acciones" }, [
+          crear("summary", { clase: "boton boton-accion boton-secundario", texto: "Más" }),
+          crear("div", { clase: "mas-acciones-menu" }, [
+            botonAccion("🖼 Elegir archivo", "elegir-archivo", () => galeria.click(), true),
+          ]),
+        ])
       );
     }
 
@@ -868,7 +971,15 @@
         )
       );
     }
-    partes.push(crear("div", { clase: "acciones-tarea" }, acciones), camara, galeria);
+    if (principal.length || acciones.length) {
+      partes.push(
+        crear("div", { clase: "barra-acciones-tarea", "data-destino": "acciones-tarea" }, [
+          crear("div", { clase: "acciones-principal" }, principal),
+          crear("div", { clase: "acciones-tarea" }, acciones),
+        ])
+      );
+    }
+    partes.push(camara, galeria);
     partes.push(
       seccion("Instrucciones", [
         crear("p", {
@@ -964,6 +1075,36 @@
     window.location.replace("/login");
   });
 
+  // --- Barra de navegación de abajo: Hoy, Todas y Mi semana (8a-2) ---
+  const navegacion = document.getElementById("nav-operario");
+
+  function pintarNavegacion(vista) {
+    if (!navegacion) return;
+    navegacion.hidden = vista === "tarea";
+    document.body.classList.toggle("con-barra-tarea", vista === "tarea");
+    const activa = vista === "semana" ? "semana" : periodo;
+    navegacion.querySelectorAll("button[data-vista]").forEach((b) => {
+      const actual = b.dataset.vista === activa;
+      b.setAttribute("aria-current", actual ? "page" : "false");
+      b.classList.toggle("activa", actual);
+    });
+  }
+
+  if (navegacion) {
+    navegacion.addEventListener("click", (evento) => {
+      const b = evento.target.closest("button[data-vista]");
+      if (!b) return;
+      if (b.dataset.vista === "semana") {
+        window.location.hash = "#/produccion/mi-semana";
+        return;
+      }
+      periodo = b.dataset.vista;
+      localStorage.setItem("operario-periodo", periodo);
+      if (window.location.hash === "#/produccion/mis-tareas") mostrarRuta();
+      else window.location.hash = "#/produccion/mis-tareas";
+    });
+  }
+
   // --- Enrutador ---
   // Si se pide pintar mientras se pinta (otra ruta o datos nuevos), se vuelve a
   // pintar al terminar: la última petición es la que queda en pantalla.
@@ -976,7 +1117,13 @@
     }
     const hash = window.location.hash || "#/produccion/mis-tareas";
     const tarea = hash.match(/^#\/produccion\/tarea\/(\d+)/);
-    pintando = (tarea ? vistaTarea(Number(tarea[1])) : vistaLista()).finally(() => {
+    const semana = /^#\/produccion\/mi-semana/.test(hash);
+    pintarNavegacion(tarea ? "tarea" : semana ? "semana" : "lista");
+    let vista;
+    if (tarea) vista = vistaTarea(Number(tarea[1]));
+    else if (semana) vista = vistaSemana();
+    else vista = vistaLista();
+    pintando = vista.finally(() => {
       pintando = null;
       if (repintar) {
         repintar = false;

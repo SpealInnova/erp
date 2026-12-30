@@ -502,3 +502,17 @@ FROM usuarios
 WHERE deleted_at IS NULL AND activo = 1
   AND cargo IN ('Director de Operaciones y Producción', 'Jefe Sistema Integrado De Gestion')
 ORDER BY cargo, nombre;
+
+-- 39) Supervisores de producción (Fase 8a-2): los 4 cargos asignan, reasignan,
+--     aplazan y responden novedades, y reciben sus avisos; con el Jefe SIG ven
+--     el panel completo. El Coordinador de Talento Humano manejará las
+--     ausencias en la 8a-3. Usuarios activos con el cargo exacto; si un cargo
+--     no aparece, nadie cumple ese papel hasta crearlo o corregir el cargo.
+SELECT cargo, COUNT(*) AS usuarios_activos
+FROM usuarios
+WHERE deleted_at IS NULL AND activo = 1
+  AND cargo IN ('Director de Operaciones y Producción', 'Jefe Produccion de Equipos',
+    'Jefe de Produccion e Instalaciones', 'Jefe de Soporte Tecnico y mantenimiento',
+    'Jefe Sistema Integrado De Gestion', 'Coordinador de Talento Humano')
+GROUP BY cargo
+ORDER BY cargo;

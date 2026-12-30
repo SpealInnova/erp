@@ -13,6 +13,14 @@ const JEFE_PROYECTOS = "Jefe de Proyectos";
 const JEFE_SIG = "Jefe Sistema Integrado De Gestion";
 const ALMACENISTA = "Coordinador de Almacén / Almacenista";
 const AUXILIAR_COMPRAS_ALMACEN = "Auxiliar de compras y almacen";
+// Supervisores de los operarios (Fase 8a-2, decisión del usuario del 2026-12-29): ven el panel de
+// Producción, asignan, deciden y reciben los avisos de los operarios.
+const SUPERVISORES_PRODUCCION = [
+  DIR_OPERACIONES,
+  "Jefe Produccion de Equipos",
+  "Jefe de Produccion e Instalaciones",
+  "Jefe de Soporte Tecnico y mantenimiento",
+];
 
 const PERMISOS = {
   // Aprobar una OC ya no es un permiso fijo: la aprueba el cargo del nivel de aprobación de su
@@ -69,9 +77,14 @@ const PERMISOS = {
   // la líder de Calidad y el Director de Operaciones (Fase 8a, decisión del usuario,
   // 2026-12-28). Los demás usuarios siguen siendo del rol admin.
   gestionar_operarios: [DIR_OPERACIONES, JEFE_SIG],
-  // Asignar actividades a operarios en cualquier etapa: el Director de Operaciones. El
-  // responsable de cada etapa también asigna, pero solo en la suya (asignacionOperarios.js).
-  asignar_operarios: [DIR_OPERACIONES],
+  // Asignar actividades a operarios en cualquier etapa, reasignarlas y aplazarlas: los 4
+  // supervisores (Fase 8a-2; en la 8a, solo el Director de Operaciones). El responsable de cada
+  // etapa también asigna, pero solo en la suya (asignacionOperarios.js).
+  asignar_operarios: SUPERVISORES_PRODUCCION,
+  // Panel de cumplimiento técnico completo, con los indicadores de cada operario: Operaciones
+  // (los supervisores) y Calidad; admin y Gerente General (Fase 8a-2, 2026-12-29). El
+  // responsable de una etapa ve solo sus etapas, sin indicadores por persona.
+  ver_panel_produccion: [...SUPERVISORES_PRODUCCION, JEFE_SIG],
 };
 
 // Un error de digitación en un cargo dejaría el permiso sin nadie: se detecta
@@ -128,6 +141,7 @@ function permisosDe(usuario) {
 
 module.exports = {
   PERMISOS,
+  SUPERVISORES_PRODUCCION,
   CLAVES,
   ROL_ADMIN,
   GERENTE_GENERAL,

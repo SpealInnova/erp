@@ -108,7 +108,13 @@ describirSiHayBD("Tareas de producción de los operarios (integración)", () => 
     await crearUsuario("director", "Director de Operaciones y Producción");
     await crearUsuario("calidad", "Jefe Sistema Integrado De Gestion");
     await crearUsuario("jefe", "Jefe de Proyectos");
-    await crearUsuario("etapa", "Jefe de Produccion e Instalaciones");
+    // Responsable de la etapa de producción, sin cargo de supervisor (8a-2).
+    await crearUsuario("etapa", "Ingeniero de diseño y producción");
+    // Los otros tres supervisores de producción (8a-2) y un responsable de otra etapa.
+    await crearUsuario("jefeEquipos", "Jefe Produccion de Equipos");
+    await crearUsuario("jefeInstalaciones", "Jefe de Produccion e Instalaciones");
+    await crearUsuario("jefeSoporte", "Jefe de Soporte Tecnico y mantenimiento");
+    await crearUsuario("etapaOtro", "Jefe de Proyectos");
     await crearUsuario("comercial", "Gestor Comercial");
     await crearUsuario("operario", "Operario de Planta");
     await crearUsuario("operario2", "Técnico Mantenimiento y Ensamble");
@@ -123,6 +129,10 @@ describirSiHayBD("Tareas de producción de los operarios (integración)", () => 
     await pool.query(
       "INSERT INTO proyecto_fase_responsables (proyecto_id, fase, usuario_id) VALUES (?, 'produccion', ?)",
       [ids.proyecto, ids.etapa]
+    );
+    await pool.query(
+      "INSERT INTO proyecto_fase_responsables (proyecto_id, fase, usuario_id) VALUES (?, 'produccion', ?)",
+      [ids.otroProyecto, ids.etapaOtro]
     );
     const [eq] = await pool.query(
       `INSERT INTO equipos (numero_serie, cliente_id, proyecto_id, descripcion, origen)
@@ -200,7 +210,7 @@ describirSiHayBD("Tareas de producción de los operarios (integración)", () => 
       });
       expect(comercial.status).toBe(403);
       expect(comercial.body.error).toMatch(
-        /Director de Operaciones o el responsable de esta etapa/
+        /supervisores de producción .*o el responsable de esta etapa/
       );
 
       // Calidad no es responsable de esta etapa ni tiene el permiso de asignar.
@@ -241,10 +251,21 @@ describirSiHayBD("Tareas de producción de los operarios (integración)", () => 
         responsable_id: ids.operario,
       });
       expect(director.status).toBe(200);
-      for (const id of [act.sinFoto, act.vencida, act.critica]) {
+      for (const id of [act.sinFoto, act.critica]) {
         const r = await asignar(ids.proyecto, id, ids.director, { responsable_id: ids.operario });
         expect(r.status).toBe(200);
       }
+      // 8a-2: nunca se asigna a un operario con fecha de fin anterior a hoy (409).
+      const pasada = await asignar(ids.proyecto, act.vencida, ids.director, {
+        responsable_id: ids.operario,
+      });
+      expect(pasada.status).toBe(409);
+      expect(pasada.body.error).toMatch(/fecha de fin desde hoy/);
+      // La tarea que se venció después de asignada (para las pruebas de la vencida).
+      await pool.query("UPDATE proyecto_actividades SET responsable_id = ? WHERE id = ?", [
+        ids.operario,
+        act.vencida,
+      ]);
       const noOperario = await asignar(ids.proyecto, act.libre, ids.comercial, {
         responsable_id: ids.jefe,
       });
@@ -416,6 +437,14 @@ describirSiHayBD("Tareas de producción de los operarios (integración)", () => 
       expect(avisos.map((a) => a.usuario_id).sort()).toEqual(
         [ids.director, ids.etapa, ids.calidad].sort()
       );
+      // 8a-2: también a los otros tres supervisores de producción.
+      const [aJefes] = await pool.query(
+        "SELECT DISTINCT usuario_id FROM notificaciones WHERE tipo = 'novedad_produccion' AND usuario_id IN (?)",
+        [[ids.jefeEquipos, ids.jefeInstalaciones, ids.jefeSoporte, ids.etapaOtro]]
+      );
+      expect(aJefes.map((a) => a.usuario_id).sort()).toEqual(
+        [ids.jefeEquipos, ids.jefeInstalaciones, ids.jefeSoporte].sort()
+      );
 
       const foto = await subirFoto(act.ensamble, uuid(), { novedad_id: ids.novedad });
       expect(foto.status).toBe(201);
@@ -510,11 +539,214 @@ describirSiHayBD("Tareas de producción de los operarios (integración)", () => 
       const asignables = await request(app).get("/produccion/asignables").set(como(ids.etapa));
       expect(asignables.status).toBe(200);
       const fila = asignables.body.operarios.find((o) => o.id === ids.operario);
-      expect(fila).toEqual({
+      expect(fila).toMatchObject({
         id: ids.operario,
         nombre: "Prod operario",
         cargo: "Operario de Planta",
+        disponibilidad: { clave: expect.any(String), texto: expect.any(String) },
+        ocupado_hasta: { minutos_restantes: expect.any(Number) },
       });
+      expect(fila.correo).toBeUndefined();
+    });
+  });
+
+  // Fase 8a-2: quién ve el panel, los indicadores, las alertas, las fotos y "Mi semana".
+  describe("panel de cumplimiento (8a-2)", () => {
+    const tablero = (usuarioId, consulta = "") =>
+      request(app).get(`/produccion/tablero${consulta}`).set(como(usuarioId));
+
+    test("los otros tres supervisores asignan en cualquier etapa", async () => {
+      for (const clave of ["jefeEquipos", "jefeInstalaciones", "jefeSoporte"]) {
+        const id = await crearActividad(ids.otroProyecto, "calidad_fat", `De ${clave} ${sufijo}`);
+        const r = await asignar(ids.otroProyecto, id, ids[clave], {
+          responsable_id: ids.operario2,
+          fecha_fin: "2099-01-31",
+        });
+        expect(r.status).toBe(200);
+      }
+    });
+
+    test("Comercial no ve el panel (403); el perfil dice qué ve cada uno", async () => {
+      for (const ruta of [
+        "/produccion/tablero",
+        "/produccion/novedades",
+        "/produccion/asignables",
+      ]) {
+        const r = await request(app).get(ruta).set(como(ids.comercial));
+        expect(r.status).toBe(403);
+      }
+      const esperado = {
+        director: "completo",
+        calidad: "completo",
+        jefeSoporte: "completo",
+        etapa: "etapas",
+        etapaOtro: "etapas",
+        comercial: null,
+        operario: null,
+      };
+      for (const [clave, alcance] of Object.entries(esperado)) {
+        const r = await request(app).get("/auth/perfil").set(como(ids[clave]));
+        expect(r.body.usuario.alcance_produccion).toBe(alcance);
+      }
+    });
+
+    test("el responsable de una etapa ve solo sus etapas, sin indicadores ni horas por persona", async () => {
+      const r = await tablero(ids.etapaOtro);
+      expect(r.status).toBe(200);
+      expect(r.body.alcance).toBe("etapas");
+      const visibles = r.body.operarios.map((o) => o.id);
+      expect(visibles).toContain(ids.operario2);
+      expect(visibles).not.toContain(ids.operario);
+      const fila = r.body.operarios.find((o) => o.id === ids.operario2);
+      expect(fila.tareas.map((t) => t.id)).toContain(act.ajena);
+      // La de calidad_fat del mismo proyecto no es de su etapa.
+      expect(fila.tareas.every((t) => t.fase === "produccion")).toBe(true);
+      expect(fila.indicadores).toBeUndefined();
+      expect(fila.minutos_hoy).toBeUndefined();
+      expect(r.body.por_asignar.map((a) => a.id)).not.toContain(act.libre);
+
+      const novedades = await request(app)
+        .get("/produccion/novedades?estado=todas")
+        .set(como(ids.etapaOtro));
+      expect(novedades.status).toBe(200);
+      expect(novedades.body.novedades.map((n) => n.id)).not.toContain(ids.novedad);
+    });
+
+    test("Calidad y los supervisores ven los indicadores de la semana o del mes", async () => {
+      const semana = await tablero(ids.calidad);
+      expect(semana.status).toBe(200);
+      expect(semana.body.alcance).toBe("completo");
+      expect(semana.body.periodo).toBe("semana");
+      const mes = await tablero(ids.jefeSoporte, "?periodo=mes");
+      expect(mes.status).toBe(200);
+      expect(mes.body.periodo).toBe("mes");
+      const operario = mes.body.operarios.find((o) => o.id === ids.operario);
+      // Finalizó la vencida (tarde) y pidió aprobar la crítica (sin fecha de fin).
+      expect(operario.indicadores.plazo).toEqual({ porcentaje: 0, a_tiempo: 0, total: 1 });
+      expect(operario.indicadores).toMatchObject({
+        utilizacion: { laborables: expect.any(Number) },
+        detenido: { total: expect.any(Number) },
+        reprocesos: 0,
+      });
+      expect(operario.disponibilidad.clave).toEqual(expect.any(String));
+      expect(operario.meta_semana).toBe(2400);
+      const ensamble = operario.tareas.find((t) => t.id === act.ensamble);
+      expect(ensamble.avance).toMatchObject({ porcentaje: expect.any(Number) });
+      expect(ensamble.fotos.length).toBeGreaterThanOrEqual(1);
+      const malo = await tablero(ids.director, "?periodo=anio");
+      expect(malo.status).toBe(400);
+    });
+
+    test("una tarea que no alcanza a terminarse en la jornada sale en riesgo en las alertas", async () => {
+      const hoy = require("../../src/dominio/jornadaLaboral").hoyClave();
+      const id = await crearActividad(ids.otroProyecto, "produccion", `Larga ${sufijo}`, {
+        fechaFin: hoy,
+        responsable: ids.operario2,
+      });
+      await pool.query("UPDATE proyecto_actividades SET tiempo_estimado_min = 9000 WHERE id = ?", [
+        id,
+      ]);
+      const r = await tablero(ids.director);
+      const alerta = r.body.alertas.find((a) => a.actividad_id === id);
+      expect(alerta).toMatchObject({ tipo: "en_riesgo", operario_id: ids.operario2 });
+    });
+
+    test("la foto de una tarea la ven el panel y la etapa; Comercial y otra etapa no", async () => {
+      const [[foto]] = await pool.query(
+        `SELECT id FROM archivos_adjuntos
+          WHERE tabla = 'proyecto_actividades' AND registro_id = ? AND deleted_at IS NULL LIMIT 1`,
+        [act.ensamble]
+      );
+      const ruta = `/produccion/actividades/${act.ensamble}/fotos/${foto.id}`;
+      const director = await request(app).get(ruta).set(como(ids.director));
+      expect(director.status).toBe(200);
+      expect(director.headers["content-type"]).toMatch(/image\/jpeg/);
+      const etapa = await request(app).get(ruta).set(como(ids.etapa));
+      expect(etapa.status).toBe(200);
+      for (const clave of ["comercial", "etapaOtro"]) {
+        const r = await request(app).get(ruta).set(como(ids[clave]));
+        expect(r.status).toBe(403);
+      }
+      const ajena = await request(app)
+        .get(`/produccion/actividades/${act.sinFoto}/fotos/${foto.id}`)
+        .set(como(ids.director));
+      expect(ajena.status).toBe(404);
+    });
+
+    test("un periodo abierto desde ayer avisa una vez al operario y a los supervisores, sin cerrarlo", async () => {
+      const { generarAvisosPeriodosAbiertos } = require("../../src/servicios/avisosProduccion");
+      const [p] = await pool.query(
+        `INSERT INTO actividad_periodos_trabajo (actividad_id, usuario_id, inicio)
+         VALUES (?, ?, NOW() - INTERVAL 1 DAY)`,
+        [act.sinFoto, ids.operario]
+      );
+      await generarAvisosPeriodosAbiertos(pool);
+      await generarAvisosPeriodosAbiertos(pool);
+      const [avisos] = await pool.query(
+        "SELECT usuario_id, enlace FROM notificaciones WHERE tipo = 'periodo_abierto' AND usuario_id IN (?)",
+        [[ids.operario, ids.director, ids.jefeSoporte, ids.calidad, ids.etapa]]
+      );
+      const de = (id) => avisos.filter((a) => a.usuario_id === id);
+      expect(de(ids.operario)).toEqual([
+        { usuario_id: ids.operario, enlace: `#/produccion/tarea/${act.sinFoto}` },
+      ]);
+      expect(de(ids.director)).toEqual([
+        {
+          usuario_id: ids.director,
+          enlace: `#/produccion?operario=${ids.operario}&tarea=${act.sinFoto}`,
+        },
+      ]);
+      expect(de(ids.jefeSoporte)).toHaveLength(1);
+      expect(de(ids.calidad)).toHaveLength(0);
+      const [[periodo]] = await pool.query(
+        "SELECT fin FROM actividad_periodos_trabajo WHERE id = ?",
+        [p.insertId]
+      );
+      expect(periodo.fin).toBeNull();
+      await pool.query("UPDATE actividad_periodos_trabajo SET fin = NOW() WHERE id = ?", [
+        p.insertId,
+      ]);
+    });
+
+    test("conexiones: Resumen por etapa, ficha del equipo y Tiempos y KPI", async () => {
+      const resumen = await request(app)
+        .get(`/proyectos/${ids.proyecto}/resumen-etapas`)
+        .set(como(ids.comercial));
+      expect(resumen.status).toBe(200);
+      const produccion = resumen.body.etapas.find((e) => e.fase === "produccion");
+      expect(produccion.mano_de_obra).toMatchObject({
+        minutos_estimados: expect.any(Number),
+        minutos_reales: expect.any(Number),
+        trabajando_ahora: expect.any(Array),
+      });
+      expect(produccion.mano_de_obra.minutos_estimados).toBeGreaterThanOrEqual(90);
+
+      const equipo = await request(app).get(`/equipos/${ids.equipo}`).set(como(ids.comercial));
+      expect(equipo.status).toBe(200);
+      const { fabricacion } = equipo.body.equipo;
+      const ensamble = fabricacion.find((t) => t.id === act.ensamble);
+      expect(ensamble).toMatchObject({ responsable_nombre: "Prod operario" });
+      expect(ensamble.trabajaron).toContain("Prod operario");
+      expect(ensamble.evidencias).toBeGreaterThanOrEqual(1);
+
+      const kpi = await request(app).get("/tableros/tiempos").set(como(ids.director));
+      expect(kpi.status).toBe(200);
+      const etapa = kpi.body.tablero.mano_de_obra.find((m) => m.fase === "produccion");
+      expect(etapa.minutos_reales).toBeGreaterThanOrEqual(0);
+      const material = kpi.body.tablero.detenido.por_tipo.find(
+        (t) => t.tipo === "material_no_conforme"
+      );
+      expect(material).toMatchObject({ texto: "Material dañado o no conforme" });
+      expect(material.novedades).toBeGreaterThanOrEqual(1);
+    });
+
+    test("Mi semana: horas por día frente a 8 h y lo que finalizó", async () => {
+      const r = await request(app).get("/produccion/mi-semana").set(como(ids.operario));
+      expect(r.status).toBe(200);
+      expect(r.body.semana.dias).toHaveLength(7);
+      expect(r.body.semana.meta_semana).toBe(2400);
+      expect(r.body.semana.finalizadas).toBeGreaterThanOrEqual(2);
+      expect(r.body.semana.a_tiempo).toBe(0);
     });
   });
 });

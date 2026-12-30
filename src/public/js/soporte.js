@@ -43,21 +43,25 @@ function renderSeccionParametrosReporte(reporteId) {
         const caja = document.createElement("div");
         caja.className = "accion-vacia";
         const aviso = document.createElement("div");
-        const cargarFormato = boton("Cargar parámetros del formato (FO-ST-005)", async () => {
-          cargarFormato.disabled = true;
-          aviso.replaceChildren();
-          try {
-            for (const p of PARAMETROS_FORMATO_FO_ST_005) {
-              const r = await api("POST", `${rutaBase}/parametros-medidos`, p);
-              if (r.status !== 201) throw new Error(r.cuerpo?.error || "No se pudieron cargar.");
+        const cargarFormato = boton(
+          "Cargar parámetros del formato (FO-ST-005)",
+          async () => {
+            cargarFormato.disabled = true;
+            aviso.replaceChildren();
+            try {
+              for (const p of PARAMETROS_FORMATO_FO_ST_005) {
+                const r = await api("POST", `${rutaBase}/parametros-medidos`, p);
+                if (r.status !== 201) throw new Error(r.cuerpo?.error || "No se pudieron cargar.");
+              }
+            } catch (error) {
+              if (error.message !== "sesion-expirada") aviso.append(alerta("error", error.message));
+            } finally {
+              cargarFormato.disabled = false;
+              recargar();
             }
-          } catch (error) {
-            if (error.message !== "sesion-expirada") aviso.append(alerta("error", error.message));
-          } finally {
-            cargarFormato.disabled = false;
-            recargar();
-          }
-        }, true);
+          },
+          true
+        );
         caja.append(cargarFormato, aviso);
         return caja;
       },
@@ -93,15 +97,43 @@ function tipoPillTipoServicio(valor) {
 // usuarios: activos, para elegir el técnico (por defecto, quien crea el reporte).
 const CAMPOS_REPORTE = (clientes, proyectos, usuarios) => [
   { nombre: "equipo_numero_serie", etiqueta: "Número de serie del equipo", requerido: true },
-  { nombre: "cliente_id", etiqueta: "Cliente", tipo: "select", requerido: true,
-    opciones: clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social })) },
-  { nombre: "proyecto_id", etiqueta: "Proyecto", tipo: "select", requerido: true,
-    opciones: opcionesProyectosDeCliente(proyectos, null) },
-  { nombre: "tipo_servicio", etiqueta: "Tipo de servicio", tipo: "select", requerido: true, opciones: TIPOS_SERVICIO },
-  { nombre: "en_garantia", etiqueta: "¿En garantía?", tipo: "select",
-    opciones: [{ valor: "no", texto: "No" }, { valor: "si", texto: "Sí" }] },
-  { nombre: "tecnico_responsable_id", etiqueta: "Técnico responsable", tipo: "select", requerido: true,
-    opciones: usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre })) },
+  {
+    nombre: "cliente_id",
+    etiqueta: "Cliente",
+    tipo: "select",
+    requerido: true,
+    opciones: clientes.map((c) => ({ valor: String(c.id), texto: c.nombre_razon_social })),
+  },
+  {
+    nombre: "proyecto_id",
+    etiqueta: "Proyecto",
+    tipo: "select",
+    requerido: true,
+    opciones: opcionesProyectosDeCliente(proyectos, null),
+  },
+  {
+    nombre: "tipo_servicio",
+    etiqueta: "Tipo de servicio",
+    tipo: "select",
+    requerido: true,
+    opciones: TIPOS_SERVICIO,
+  },
+  {
+    nombre: "en_garantia",
+    etiqueta: "¿En garantía?",
+    tipo: "select",
+    opciones: [
+      { valor: "no", texto: "No" },
+      { valor: "si", texto: "Sí" },
+    ],
+  },
+  {
+    nombre: "tecnico_responsable_id",
+    etiqueta: "Técnico responsable",
+    tipo: "select",
+    requerido: true,
+    opciones: usuarios.map((u) => ({ valor: String(u.id), texto: u.nombre })),
+  },
   { nombre: "fecha_servicio", etiqueta: "Fecha de servicio", tipo: "date" },
   { nombre: "hora_inicio", etiqueta: "Hora de inicio", tipo: "time" },
   { nombre: "hora_fin", etiqueta: "Hora de fin", tipo: "time" },
@@ -131,12 +163,14 @@ function tablaReportesServicio(reportes) {
   const tabla = document.createElement("table");
   const thead = document.createElement("thead");
   const filaCabecera = document.createElement("tr");
-  ["Número", "Equipo (N° serie)", "Cliente", "Proyecto", "Tipo de servicio", "Fecha", ""].forEach((texto) => {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = texto;
-    filaCabecera.append(th);
-  });
+  ["Número", "Equipo (N° serie)", "Cliente", "Proyecto", "Tipo de servicio", "Fecha", ""].forEach(
+    (texto) => {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = texto;
+      filaCabecera.append(th);
+    }
+  );
   thead.append(filaCabecera);
 
   const tbody = document.createElement("tbody");
@@ -146,10 +180,16 @@ function tablaReportesServicio(reportes) {
     fila.append(celda(r.equipo_numero_serie));
     fila.append(celda(r.cliente_nombre || "—"));
     fila.append(celda(r.proyecto_codigo || "—"));
-    fila.append(celda(estadoPill(textoTipoServicio(r.tipo_servicio), tipoPillTipoServicio(r.tipo_servicio))));
+    fila.append(
+      celda(estadoPill(textoTipoServicio(r.tipo_servicio), tipoPillTipoServicio(r.tipo_servicio)))
+    );
     fila.append(celda(r.fecha_servicio ? r.fecha_servicio.substring(0, 10) : "—"));
     const accion = document.createElement("td");
-    const editar = boton("Editar", () => (window.location.hash = `#/reportes-servicio/${r.id}`), true);
+    const editar = boton(
+      "Editar",
+      () => (window.location.hash = `#/reportes-servicio/${r.id}`),
+      true
+    );
     editar.setAttribute("aria-label", `Editar reporte de ${r.equipo_numero_serie}`);
     accion.append(editar);
     fila.append(accion);
@@ -172,7 +212,10 @@ async function vistaReporteServicioForm(id, opciones = {}) {
   if (id) {
     const r = await api("GET", `/reportes-servicio-tecnico/${id}`);
     if (r.status !== 200) {
-      contenido.replaceChildren(encabezado("Reporte de servicio"), alerta("error", "No se encontró el reporte."));
+      contenido.replaceChildren(
+        encabezado("Reporte de servicio"),
+        alerta("error", "No se encontró el reporte.")
+      );
       return;
     }
     reporte = r.cuerpo.reporte;
@@ -201,7 +244,11 @@ async function vistaReporteServicioForm(id, opciones = {}) {
 
   contenido.replaceChildren();
   const volver = modoVersion
-    ? boton("Cancelar nueva versión", () => (window.location.hash = `#/reportes-servicio/${id}`), true)
+    ? boton(
+        "Cancelar nueva versión",
+        () => (window.location.hash = `#/reportes-servicio/${id}`),
+        true
+      )
     : boton("Volver a reportes", () => (window.location.hash = "#/reportes-servicio"), true);
   const tituloReporte = !id
     ? "Nuevo reporte de servicio"
@@ -222,8 +269,10 @@ async function vistaReporteServicioForm(id, opciones = {}) {
       valor = String(reporte ? reporte.tecnico_responsable_id : PERFIL.id || "");
     } else if (reporte) {
       if (config.nombre === "en_garantia") valor = reporte.en_garantia ? "si" : "no";
-      else if (config.nombre === "proyecto_id") valor = reporte.proyecto_id ? String(reporte.proyecto_id) : "";
-      else if (config.nombre === "fecha_servicio") valor = reporte.fecha_servicio ? reporte.fecha_servicio.substring(0, 10) : "";
+      else if (config.nombre === "proyecto_id")
+        valor = reporte.proyecto_id ? String(reporte.proyecto_id) : "";
+      else if (config.nombre === "fecha_servicio")
+        valor = reporte.fecha_servicio ? reporte.fecha_servicio.substring(0, 10) : "";
       else valor = reporte[config.nombre] || "";
     }
     grid.append(construirCampo(config, valor));
@@ -285,10 +334,7 @@ async function vistaReporteServicioForm(id, opciones = {}) {
     const opciones = opcionesProyectosDeCliente(proyectos, equipo.cliente_id);
     // El proyecto del equipo solo se propone si sigue activo; si no vino en la
     // lista (más de 100), se agrega.
-    if (
-      equipo.proyecto_activo &&
-      !opciones.some((o) => o.valor === String(equipo.proyecto_id))
-    ) {
+    if (equipo.proyecto_activo && !opciones.some((o) => o.valor === String(equipo.proyecto_id))) {
       opciones.push({
         valor: String(equipo.proyecto_id),
         texto: `${equipo.proyecto_codigo} · ${equipo.proyecto_nombre}`,
@@ -337,7 +383,13 @@ async function vistaReporteServicioForm(id, opciones = {}) {
 
     guardar.disabled = true;
     try {
-      const r = await guardarDocumento("reportes-servicio", { id, modoVersion, datos, form, mensaje });
+      const r = await guardarDocumento("reportes-servicio", {
+        id,
+        modoVersion,
+        datos,
+        form,
+        mensaje,
+      });
       if (!r) return;
       if (r.status === 200 || r.status === 201) {
         window.location.hash = modoVersion ? `#/reportes-servicio/${id}` : "#/reportes-servicio";
@@ -361,7 +413,9 @@ async function vistaReporteServicioForm(id, opciones = {}) {
   if (id && !modoVersion) {
     tarjeta.append(bloqueFalla);
     tarjeta.append(await renderSeccionParametrosReporte(id));
-    tarjeta.append(renderSeccionEvidencias("reportes_servicio_tecnico", id, "Evidencias del servicio"));
+    tarjeta.append(
+      renderSeccionEvidencias("reportes_servicio_tecnico", id, "Evidencias del servicio")
+    );
     tarjeta.append(await renderPanelVersiones("reportes-servicio", id));
   }
 }
@@ -461,7 +515,9 @@ function bloqueEvaluacionFalla(reporte, causas, alEvaluar) {
     }
     if (
       datos.causa_falla === "diseno" &&
-      !window.confirm("La causa es el diseño: se crea un cambio propuesto en el expediente del modelo. ¿Continuar?")
+      !window.confirm(
+        "La causa es el diseño: se crea un cambio propuesto en el expediente del modelo. ¿Continuar?"
+      )
     ) {
       return;
     }
@@ -473,7 +529,9 @@ function bloqueEvaluacionFalla(reporte, causas, alEvaluar) {
         return;
       }
       if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
-        mensaje.append(alerta("error", mostrarErroresValidacion(form, campos, r.cuerpo.detalles).join(" · ")));
+        mensaje.append(
+          alerta("error", mostrarErroresValidacion(form, campos, r.cuerpo.detalles).join(" · "))
+        );
       } else {
         mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar la evaluación."));
       }
@@ -500,7 +558,10 @@ function pillOrigenEquipo(equipo) {
 
 async function vistaEquipos() {
   marcarMenu("equipos");
-  const nuevo = boton("Registrar equipo histórico", () => (window.location.hash = "#/equipos/nuevo"));
+  const nuevo = boton(
+    "Registrar equipo histórico",
+    () => (window.location.hash = "#/equipos/nuevo")
+  );
   const nota = document.createElement("p");
   nota.className = "subtitulo";
   nota.textContent =
@@ -523,14 +584,21 @@ function tablaEquipos(equipos) {
   const tabla = document.createElement("table");
   const thead = document.createElement("thead");
   const filaCabecera = document.createElement("tr");
-  ["Número de serie", "Equipo", "Cliente", "Proyecto", "Origen", "Reportes", "Último servicio", ""].forEach(
-    (texto) => {
-      const th = document.createElement("th");
-      th.scope = "col";
-      th.textContent = texto;
-      filaCabecera.append(th);
-    }
-  );
+  [
+    "Número de serie",
+    "Equipo",
+    "Cliente",
+    "Proyecto",
+    "Origen",
+    "Reportes",
+    "Último servicio",
+    "",
+  ].forEach((texto) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = texto;
+    filaCabecera.append(th);
+  });
   thead.append(filaCabecera);
   const tbody = document.createElement("tbody");
   equipos.forEach((q) => {
@@ -567,7 +635,8 @@ function renderHistorialFatEquipo(equipo) {
   titulo.textContent = "Pruebas FAT";
   const ir = boton(
     "Ir a Equipos a fabricar",
-    () => (window.location.hash = `#/proyectos/${equipo.proyecto_id}?pestana=datos&resaltar=modelos`),
+    () =>
+      (window.location.hash = `#/proyectos/${equipo.proyecto_id}?pestana=datos&resaltar=modelos`),
     true
   );
   cabecera.append(titulo, ir);
@@ -594,12 +663,98 @@ function renderHistorialFatEquipo(equipo) {
   fats.forEach((f, i) => {
     const fila = document.createElement("tr");
     const resultado =
-      f.resultado === "conforme" ? estadoPill("Conforme", "good") : estadoPill("No conforme", "crit");
+      f.resultado === "conforme"
+        ? estadoPill("Conforme", "good")
+        : estadoPill("No conforme", "crit");
     fila.append(
       celda(`${fechaCortaTexto(f.fecha)}${i === 0 ? " (la que cuenta)" : ""}`),
       celda(resultado),
       celda(f.responsable || "—"),
       celda(f.observaciones || "—")
+    );
+    tbody.append(fila);
+  });
+  tabla.append(thead, tbody);
+  bloque.append(tabla);
+  return bloque;
+}
+
+// Fabricación del equipo (Fase 8a-2, ISO 13485 7.5.1): las tareas ligadas a este serial, con
+// quién trabajó, cuánto tiempo, sus fechas y sus evidencias (las fotos del operario).
+const ESTADOS_TAREA_FABRICACION = {
+  pendiente: ["Pendiente", "mute"],
+  en_curso: ["En curso", "info"],
+  por_aprobar: ["Por aprobar", "warn"],
+  completada: ["Completada", "good"],
+};
+
+function textoHorasFabricacion(minutos) {
+  const total = Math.max(0, Math.round(Number(minutos) || 0));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
+}
+
+function renderFabricacionEquipo(equipo) {
+  const bloque = document.createElement("div");
+  bloque.className = "docs-proyecto";
+  bloque.dataset.destino = "fabricacion";
+  const titulo = document.createElement("h3");
+  titulo.textContent = "Fabricación";
+  bloque.append(titulo);
+  const tareas = equipo.fabricacion || [];
+  if (tareas.length === 0) {
+    const p = document.createElement("p");
+    p.className = "subtitulo";
+    p.textContent =
+      'Ninguna tarea de producción está ligada a este equipo. Se liga en la actividad del proyecto ("Para el operario" › Equipo).';
+    bloque.append(p);
+    return bloque;
+  }
+  const tabla = document.createElement("table");
+  const thead = document.createElement("thead");
+  const filaCabecera = document.createElement("tr");
+  ["Tarea", "Estado", "Quién trabajó", "Tiempo", "Fechas", "Evidencias"].forEach((texto) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = texto;
+    filaCabecera.append(th);
+  });
+  thead.append(filaCabecera);
+  const tbody = document.createElement("tbody");
+  tareas.forEach((t) => {
+    const fila = document.createElement("tr");
+    const enlace = document.createElement("a");
+    enlace.href = `#/proyectos/${t.proyecto_id}/actividades/${t.id}`;
+    enlace.textContent = `${t.codigo_pry} · ${t.descripcion}`;
+    const [texto, tipo] = ESTADOS_TAREA_FABRICACION[t.estado] || [t.estado, "mute"];
+    const quienes = t.trabajaron.length ? t.trabajaron.join(", ") : t.responsable_nombre || "—";
+    const tiempo = `${textoHorasFabricacion(t.minutos_trabajados)}${
+      t.tiempo_estimado_min ? ` de ${textoHorasFabricacion(t.tiempo_estimado_min)}` : ""
+    }`;
+    const fechas =
+      t.fecha_inicio || t.fecha_fin
+        ? `${t.fecha_inicio ? fechaCortaTexto(t.fecha_inicio) : "—"} → ${t.fecha_fin ? fechaCortaTexto(t.fecha_fin) : "—"}`
+        : "—";
+    let evidencias = "0";
+    if (t.evidencias) {
+      evidencias = document.createElement("a");
+      evidencias.href = `#/proyectos/${t.proyecto_id}/actividades/${t.id}?evidencias=1`;
+      evidencias.textContent = `Ver ${t.evidencias}`;
+    }
+    // celda() solo pinta texto o una marca: los enlaces van en su propia celda.
+    const celdaEnlace = (nodo) => {
+      const td = document.createElement("td");
+      td.append(nodo);
+      return td;
+    };
+    fila.append(
+      celdaEnlace(enlace),
+      celda(estadoPill(texto, tipo)),
+      celda(quienes),
+      celda(tiempo),
+      celda(fechas),
+      celdaEnlace(evidencias)
     );
     tbody.append(fila);
   });
@@ -704,7 +859,11 @@ async function vistaEquipoForm(id) {
       // Fase 7b: código · modelo · Rev. N del diseño con el que se fabricó.
       { nombre: "e_modelo", etiqueta: "Diseño", valor: identificacionDiseno(equipo) },
       { nombre: "e_cliente", etiqueta: "Cliente", valor: equipo.cliente },
-      { nombre: "e_proyecto", etiqueta: "Proyecto", valor: `${equipo.proyecto_codigo} · ${equipo.proyecto_nombre}` },
+      {
+        nombre: "e_proyecto",
+        etiqueta: "Proyecto",
+        valor: `${equipo.proyecto_codigo} · ${equipo.proyecto_nombre}`,
+      },
       // Fase 3b: versión del diseño con la que se fabricó (y la vigente, si ya subió).
       {
         nombre: "e_version",
@@ -770,7 +929,10 @@ async function vistaEquipoForm(id) {
   campos.forEach((config) => {
     let valor = "";
     if (equipo) {
-      valor = equipo[config.nombre] === null || equipo[config.nombre] === undefined ? "" : String(equipo[config.nombre]);
+      valor =
+        equipo[config.nombre] === null || equipo[config.nombre] === undefined
+          ? ""
+          : String(equipo[config.nombre]);
     }
     grid.append(construirCampo(config, valor));
   });
@@ -787,6 +949,7 @@ async function vistaEquipoForm(id) {
   if (!equipo) form.append(botonCancelar("#/equipos"));
   tarjeta.append(mensaje, form);
   enlazarClienteConProyectos(form, proyectos);
+  if (equipo) tarjeta.append(renderFabricacionEquipo(equipo));
   if (fabricado) tarjeta.append(renderHistorialFatEquipo(equipo));
   if (equipo) tarjeta.append(renderHistorialServicioEquipo(equipo));
 
@@ -814,7 +977,9 @@ async function vistaEquipoForm(id) {
         return;
       }
       if (r.status === 400 && Array.isArray(r.cuerpo?.detalles)) {
-        mensaje.append(alerta("error", mostrarErroresValidacion(form, campos, r.cuerpo.detalles).join(" · ")));
+        mensaje.append(
+          alerta("error", mostrarErroresValidacion(form, campos, r.cuerpo.detalles).join(" · "))
+        );
       } else {
         mensaje.append(alerta("error", r.cuerpo?.error || "No se pudo guardar el equipo."));
       }

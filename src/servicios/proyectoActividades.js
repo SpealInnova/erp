@@ -34,7 +34,8 @@ const { esOperario } = require("../dominio/operarios");
 const asignacionOperarios = require("../dominio/asignacionOperarios");
 const { horaAceptada } = require("../dominio/tiempoTrabajado");
 const { ErrorSinPermiso } = require("../dominio/erroresPermisos");
-const { ErrorEquipoInvalido } = require("../dominio/erroresProduccion");
+const { ErrorEquipoInvalido, ErrorFechaAsignacion } = require("../dominio/erroresProduccion");
+const { hoyClave } = require("../dominio/jornadaLaboral");
 
 const TABLA = "proyecto_actividades";
 const TABLA_PERIODOS = "actividad_periodos_trabajo";
@@ -103,6 +104,32 @@ function cambianFechas(anterior, datos) {
   return ["fecha_inicio", "fecha_fin"].some(
     (campo) => datos[campo] !== undefined && datos[campo] !== diaISO(anterior[campo])
   );
+}
+
+// Fase 8a-2: a un operario no se le asigna una tarea con fecha de fin anterior a hoy, ni al
+// asignarla o reasignarla ni al cambiarle las fechas (409). Una finalizada o por aprobar no se
+// revisa. responsableNuevo: el usuario de datos.responsable_id, si viene.
+async function exigirFechaDeAsignacion(pool, anterior, datos, responsableNuevo) {
+  const cambiaResponsable =
+    Boolean(datos.responsable_id) && datos.responsable_id !== anterior.responsable_id;
+  if (!cambiaResponsable && !cambianFechas(anterior, datos)) return;
+  const estadoFinal = datos.estado || anterior.estado;
+  if (
+    estadoFinal === ESTADOS_TRABAJO.COMPLETADA ||
+    criticas.estaFinalizadaOPorAprobar(estadoFinal)
+  ) {
+    return;
+  }
+  let responsable = null;
+  if (cambiaResponsable) responsable = responsableNuevo;
+  else if (anterior.responsable_id) {
+    responsable = await usuariosRepositorio.buscarPorId(pool, anterior.responsable_id);
+  }
+  if (!esOperario(responsable)) return;
+  const fechaFin = datos.fecha_fin !== undefined ? datos.fecha_fin : diaISO(anterior.fecha_fin);
+  if (!asignacionOperarios.fechaFinPermitida(fechaFin, hoyClave())) {
+    throw new ErrorFechaAsignacion(asignacionOperarios.MENSAJE_FECHA_PASADA);
+  }
 }
 
 function textoFechas(actividad) {
@@ -369,6 +396,7 @@ async function actualizarActividad(
       );
     }
   }
+  await exigirFechaDeAsignacion(pool, anterior, datos, responsable);
   // Fase 8a: detalle técnico, tiempo estimado y equipo (serial) del proyecto.
   if (datos.equipo_id) await exigirEquipoDelProyecto(pool, datos.equipo_id, anterior.proyecto_id);
   if (datos.instrucciones !== undefined) {

@@ -123,12 +123,6 @@
   padding: 16px 16px 80px;
 }
 
-.filtros-periodo {
-  display: flex;
-  gap: 8px;
-  margin: 0 0 12px;
-}
-
 .lista-tareas {
   display: grid;
   gap: 12px;
@@ -179,6 +173,161 @@
 .boton-accion {
   min-height: 52px;
   font-size: 1rem;
+}
+
+/* Barra de navegación de abajo (Hoy, Todas, Mi semana) y barra de acciones de la tarea (8a-2):
+   fijas abajo, al alcance del pulgar; botones de al menos 48 px. */
+.nav-operario {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  box-shadow: 0 -4px 14px -6px rgba(30, 41, 90, 0.25);
+}
+.nav-operario[hidden] {
+  display: none;
+}
+.nav-operario button {
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.nav-operario button.activa {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.barra-acciones-tarea {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  box-shadow: 0 -4px 14px -6px rgba(30, 41, 90, 0.25);
+}
+.barra-acciones-tarea .acciones-principal {
+  display: grid;
+  margin-bottom: 8px;
+}
+.barra-acciones-tarea .acciones-principal:empty {
+  display: none;
+}
+.barra-acciones-tarea .acciones-principal .boton-accion {
+  min-height: 56px;
+  font-size: 1.1rem;
+}
+.barra-acciones-tarea .acciones-tarea {
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.barra-acciones-tarea .boton-accion {
+  min-height: 48px;
+  padding: 6px 8px;
+  font-size: 0.95rem;
+}
+.mas-acciones {
+  position: relative;
+}
+.mas-acciones > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  list-style: none;
+  min-height: 48px;
+}
+.mas-acciones > summary::-webkit-details-marker {
+  display: none;
+}
+.mas-acciones-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  min-width: 200px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+}
+.mas-acciones-menu .boton-accion {
+  width: 100%;
+}
+.contenido-operario {
+  padding-bottom: 96px;
+}
+.con-barra-tarea .contenido-operario {
+  padding-bottom: 190px;
+}
+.hoy-llevas {
+  margin: -4px 0 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+/* Mi semana */
+.total-semana {
+  margin: 0 0 8px;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.barra-horas {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--canvas);
+  overflow: hidden;
+}
+.barra-horas-relleno {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.dias-semana {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.dia-semana {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--relieve-suave);
+}
+.dia-semana .barra-horas {
+  grid-column: 1 / -1;
+}
+.dia-semana.hoy {
+  outline: 2px solid var(--accent);
+}
+.dia-semana.no-laborable {
+  background: var(--surface-2);
+  color: var(--ink-mute);
+  box-shadow: none;
+}
+.dia-nombre {
+  font-weight: 600;
 }
 
 .seccion-tarea {
@@ -304,6 +453,90 @@
   flex-wrap: wrap;
   gap: 6px;
   margin: 6px 0;
+}
+
+/* Panel de cumplimiento (Fase 8a-2) */
+.tablero-operarios {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+.tarjeta-operario > p {
+  margin: 4px 0;
+}
+.tarea-actual {
+  margin: 4px 0;
+}
+.indicadores-operario {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.indicadores-operario > p {
+  margin: 0 0 4px;
+}
+.indicadores-operario dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.indicadores-operario dt {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+.indicadores-operario dd {
+  margin: 0;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+}
+.indicadores-operario dd .subtitulo {
+  font-weight: normal;
+  font-size: 0.75rem;
+  margin: 0;
+}
+.lista-tareas-panel {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.tarea-panel {
+  padding: 8px 0;
+  border-top: 1px solid var(--borde-suave);
+}
+.tarea-panel p {
+  margin: 4px 0;
+}
+.miniaturas-tarea {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.miniatura {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.miniatura img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--canvas);
+}
+.alertas-produccion {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.alertas-produccion li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.filtros-produccion {
+  margin-bottom: 12px;
 }
 
 /* "Para el operario" en la ventana de la actividad (produccionActividad.js) */

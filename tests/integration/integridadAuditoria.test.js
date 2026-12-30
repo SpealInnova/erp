@@ -15,6 +15,8 @@ const {
 const { registroConHash } = require("../../src/repositorios/cadenaAuditoriaRepositorio");
 const { volcarBaseDeDatos } = require("../../src/servicios/copiasSeguridad");
 const { sufijoUnico } = require("../helpers/unico");
+// Otras suites que corren a la vez pueden avisar a sus supervisores (novedades, periodos abiertos).
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
 const describirSiHayBD = hayBaseDeDatos ? describe : describe.skip;
@@ -302,7 +304,7 @@ describirSiHayBD("GET /auditoria/integridad (integración)", () => {
   });
 
   afterAll(async () => {
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [Object.values(u)]);
+    await borrarUsuariosConAvisos(pool, Object.values(u));
     await pool.end();
   });
 

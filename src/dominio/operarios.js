@@ -27,6 +27,7 @@ const RUTAS_OPERARIO = [
   { metodo: "GET", exacta: "/auth/perfil" },
   { prefijo: "/notificaciones" },
   { prefijo: "/produccion/mis-tareas" },
+  { metodo: "GET", exacta: "/produccion/mi-semana" },
 ];
 
 function rutaPermitidaAOperario(metodo, ruta) {

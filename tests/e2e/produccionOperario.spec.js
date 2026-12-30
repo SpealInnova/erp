@@ -195,6 +195,14 @@ test.describe("Producción › tareas del operario (celular)", () => {
     await page.locator(`a.tarjeta-tarea[data-tarea="${ids.conSenal}"]`).click();
     await expect(page.locator(".instrucciones")).toContainText("Torque de 12 N·m");
     await expect(page.getByText("Trabajado: 0 min de 1 h 30 min estimados")).toBeVisible();
+    // 8a-2: las acciones van en una barra fija abajo, al alcance del pulgar (botones de 48 px o
+    // más); la barra de navegación se oculta en la tarea.
+    const barraAcciones = page.locator('[data-destino="acciones-tarea"]');
+    const caja = await barraAcciones.boundingBox();
+    expect(caja.y + caja.height).toBeGreaterThan(840);
+    const iniciarCaja = await page.locator('[data-accion="iniciar"]').boundingBox();
+    expect(iniciarCaja.height).toBeGreaterThanOrEqual(48);
+    await expect(page.locator("#nav-operario")).toBeHidden();
 
     // Iniciar: se pierde la respuesta del servidor (el registro sí llegó). Queda por subir y,
     // al sincronizar, el servidor devuelve el mismo periodo: no se duplica.
@@ -314,12 +322,79 @@ test.describe("Producción › tareas del operario (celular)", () => {
     await page.waitForURL(`**/operario#/produccion/tarea/${ids.conSenal}`);
     await expect(page.locator(".instrucciones")).toContainText("Torque de 12 N·m");
 
+    // --- 8a-2: barra de abajo (Hoy, Todas, Mi semana) ---
+    await page.getByRole("link", { name: "← Mis tareas" }).click();
+    const navegacion = page.locator("#nav-operario");
+    await navegacion.getByRole("button", { name: "Hoy" }).click();
+    await expect(page.locator('[data-destino="hoy-llevas"]')).toHaveText(
+      /Hoy (llevas .+ de 8 h|no es día laborable)/
+    );
+    await navegacion.getByRole("button", { name: "Mi semana" }).click();
+    await expect(page.getByRole("heading", { name: "Mi semana" })).toBeVisible();
+    await expect(page.locator("li.dia-semana")).toHaveCount(7);
+    await expect(page.locator("main")).toContainText("Finalizaste 2 tarea(s)");
+    await expect(navegacion.getByRole("button", { name: "Mi semana" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    // Sin señal se ve lo guardado en el celular.
+    await context.setOffline(true);
+    await navegacion.getByRole("button", { name: "Todas" }).click();
+    await navegacion.getByRole("button", { name: "Mi semana" }).click();
+    await expect(page.getByText(/Sin conexión: mostrando lo guardado/)).toBeVisible();
+    await expect(page.locator("li.dia-semana")).toHaveCount(7);
+    await context.setOffline(false);
+    await alDia();
+
     // --- Producción responde la novedad (otra pestaña, con su propia sesión) ---
     const produccion = await context.newPage();
     await produccion.setViewportSize({ width: 1280, height: 900 });
     await iniciarSesionComo(produccion, USUARIO_PRINCIPAL, PASSWORD);
+    // 8a-2: una tarea que no alcanza a terminarse hoy sale "en riesgo" en el panel.
+    const hoy = hoyEnColombia();
+    const diaHoy = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()]
+      .map((n) => String(n).padStart(2, "0"))
+      .join("-");
+    const descripcionRiesgo = `Soldar bastidor ${sufijo}`;
+    const conexion = crearPool();
+    try {
+      const [r] = await conexion.query(
+        `INSERT INTO proyecto_actividades
+           (proyecto_id, fase, categoria, descripcion, orden, origen, estado, fecha_inicio,
+            fecha_fin, responsable_id, tiempo_estimado_min)
+         VALUES (?, 'produccion', 'Producción', ?, 3, 'manual', 'pendiente', ?, ?, ?, 9000)`,
+        [ids.proyecto, descripcionRiesgo, diaHoy, diaHoy, ids.operario]
+      );
+      ids.riesgo = r.insertId;
+    } finally {
+      await conexion.end();
+    }
     await produccion.goto("/inicio#/produccion");
     await expect(produccion.locator("main")).toContainText(operario.nombre);
+    const tarjetaOperario = produccion.locator(`article[data-operario="${ids.operario}"]`);
+    await expect(tarjetaOperario.locator('[data-destino="disponibilidad"] .pill')).toHaveCount(1);
+    await expect(tarjetaOperario.locator('[data-destino="ocupado_hasta"]')).toContainText(
+      "Ocupado hasta"
+    );
+    await expect(tarjetaOperario.locator('[data-destino="indicadores"]')).toContainText("Plazo");
+    const alertaRiesgo = produccion.locator('[data-destino="alertas"] li', {
+      hasText: descripcionRiesgo,
+    });
+    await expect(alertaRiesgo).toContainText("En riesgo");
+    // Desde la alerta se llega a la tarjeta del operario con la tarea resaltada.
+    await alertaRiesgo.getByRole("link", { name: "Ver operario" }).click();
+    const tareaRiesgo = produccion.locator(`li[data-tarea="${ids.riesgo}"]`);
+    await expect(tareaRiesgo).toHaveClass(/destino-resaltado/);
+    // Aplazar: la nueva fecha de fin, desde hoy.
+    await tareaRiesgo.getByRole("button", { name: `Aplazar ${descripcionRiesgo}` }).click();
+    const dialogoAplazar = produccion.getByRole("dialog", { name: /Aplazar/ });
+    await expect(dialogoAplazar.locator('[name="fecha_fin"]')).toHaveAttribute("min", diaHoy);
+    await dialogoAplazar.locator('[name="fecha_fin"]').fill(sumarDias(diaHoy, 60));
+    await dialogoAplazar.getByRole("button", { name: "Aplazar" }).click();
+    await expect(produccion.locator(".alerta.ok", { hasText: "Tarea aplazada" })).toBeVisible();
+    await expect(
+      produccion.locator('[data-destino="alertas"] li', { hasText: descripcionRiesgo })
+    ).toHaveCount(0);
     await produccion.goto("/inicio#/produccion/novedades");
     const tarjeta = produccion.locator("article[data-novedad]", {
       hasText: `Faltan bornes ${sufijo}`,

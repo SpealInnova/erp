@@ -3,6 +3,7 @@ const recuperacionPassword = require("../servicios/recuperacionPassword");
 const usuariosRepositorio = require("../repositorios/usuariosRepositorio");
 const { permisosDe, esSuperusuario } = require("../dominio/permisos");
 const { esOperario } = require("../dominio/operarios");
+const { obtenerAlcance } = require("../servicios/tableroProduccion");
 const {
   loginSchema,
   solicitarRecuperacionSchema,
@@ -33,6 +34,7 @@ function crearAuthControlador(pool) {
   // vuelve a validar cada una).
   async function perfil(req, res) {
     const usuario = await usuariosRepositorio.buscarPorId(pool, req.usuario.id);
+    const { alcance } = await obtenerAlcance(pool, req.usuario.id);
     res.status(200).json({
       usuario: {
         ...req.usuario,
@@ -43,6 +45,8 @@ function crearAuthControlador(pool) {
         superusuario: Boolean(usuario && usuario.activo) && esSuperusuario(usuario),
         // Fase 8a: el operario solo ve su módulo (el servidor le niega lo demás).
         operario: esOperario(usuario),
+        // Fase 8a-2: "completo", "etapas" (solo las suyas) o null (no ve Producción).
+        alcance_produccion: alcance,
       },
     });
   }

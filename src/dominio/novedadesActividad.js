@@ -1,7 +1,8 @@
 // Novedades que reporta el operario en una tarea (Fase 8a): qué pasó, si detiene la tarea y a
-// quién se avisa. Siempre al Director de Operaciones y al responsable de la etapa; además, a
-// Calidad (Jefe SIG) si el material está no conforme o si es de seguridad.
-const { normalizarCargo } = require("./permisos");
+// quién se avisa. Siempre a los supervisores de producción (desde la 8a-2, los 4 cargos de
+// SUPERVISORES_PRODUCCION; antes, solo el Director de Operaciones) y al responsable de la etapa;
+// además, a Calidad (Jefe SIG) si el material está no conforme o si es de seguridad.
+const { normalizarCargo, SUPERVISORES_PRODUCCION } = require("./permisos");
 
 const TIPOS_NOVEDAD = {
   falta_material: "Falta material",
@@ -19,7 +20,9 @@ const TIPOS_CON_CALIDAD = ["material_no_conforme", "seguridad"];
 
 // Cargos a los que se avisa, según el tipo (los responsables de etapa se suman aparte).
 function cargosAvisados(tipo) {
-  return TIPOS_CON_CALIDAD.includes(tipo) ? [CARGO_PRODUCCION, CARGO_CALIDAD] : [CARGO_PRODUCCION];
+  return TIPOS_CON_CALIDAD.includes(tipo)
+    ? [...SUPERVISORES_PRODUCCION, CARGO_CALIDAD]
+    : [...SUPERVISORES_PRODUCCION];
 }
 
 // Ids a los que se avisa: los usuarios activos con esos cargos, los responsables de la etapa y

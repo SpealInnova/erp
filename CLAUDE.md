@@ -367,8 +367,8 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
   - `src/middlewares/restringirPerfil.js` (antes de las rutas): lee cargo y `activo` con caché de
     60 s; un usuario desactivado queda fuera (401) y un operario solo usa `GET /auth/perfil`,
     `/notificaciones` y `/produccion/mis-tareas…` (403 lo demás).
-  - Asignar un operario como responsable de una actividad: el Director de Operaciones en cualquier
-    etapa (`asignar_operarios`), el responsable de esa etapa en la suya, admin y Gerente General
+  - Asignar un operario como responsable de una actividad: el Director de Operaciones (desde la
+    8a-2, los 4 supervisores de producción) en cualquier etapa (`asignar_operarios`), el responsable de esa etapa en la suya, admin y Gerente General
     (403 con quién puede). La actividad suma `instrucciones`, `tiempo_estimado_min` y `equipo_id`
     (equipo del mismo proyecto, si no 400) y archivos de referencia (`archivos_adjuntos`, tabla
     `actividad_instrucciones`). Al asignar o cambiar fechas, aviso en el ERP y por correo con
@@ -384,12 +384,45 @@ Excel/Word dispersos (ver diccionario de datos en el repo de documentación, fue
     servidor devuelve el que ya existe (también en `archivos_adjuntos.id_cliente`). La hora del
     celular (`registrado_en`) se acota: no futura, no de hace más de 7 días ni anterior al
     periodo previo; queda también `recibido_en` y `sin_conexion`.
-  - Novedades (`src/servicios/novedades.js`): avisan al Director de Operaciones y a los
-    responsables de la etapa; material no conforme y seguridad, también al Jefe SIG. Responde quien
+  - Novedades (`src/servicios/novedades.js`): avisan al Director de Operaciones (desde la 8a-2, a
+    los 4 supervisores de producción) y a los responsables de la etapa; material no conforme y seguridad, también al Jefe SIG. Responde quien
     puede asignar o gestionar operarios, una sola vez (409), y avisa al operario.
   - Producción (`src/servicios/tableroProduccion.js`): `GET /produccion/tablero` (por operario y
     "Por asignar": etapa actual, sin responsable, proyectos activos), `/asignables`,
     `/actividades/:id/resumen`, `/novedades` y `POST /novedades/:id/respuesta`.
+- Panel de cumplimiento técnico (Fase 8a-2, decisiones del 2026-12-29; sin cambios en la base):
+  `src/dominio/jornadaLaboral.js` (jornada y festivos de Colombia) y
+  `src/dominio/cumplimientoOperarios.js` (disponibilidad, avance, en riesgo, ocupado hasta, carga,
+  indicadores y Mi semana) son las únicas fuentes; `asignacionOperarios.js` suma quién ve el panel.
+  - Jornada igual para todos: lunes a viernes, 7:30–12:00 y 14:00–17:30 (8 h, 40 h a la semana).
+    Los festivos se calculan (fijos, trasladables al lunes por la Ley 51 de 1983 y los de la
+    Pascua); la prueba unitaria los compara con la lista oficial de 2026 y 2027.
+  - Supervisores (`SUPERVISORES_PRODUCCION` en `permisos.js`): Director de Operaciones y
+    Producción, Jefe Produccion de Equipos, Jefe de Produccion e Instalaciones y Jefe de Soporte
+    Tecnico y mantenimiento. Los 4 tienen `asignar_operarios` (asignan, reasignan, aplazan y
+    responden novedades) y reciben los avisos de las novedades. `ver_panel_produccion`: los 4 y el
+    Jefe SIG.
+  - Alcance (`alcanceProduccion`, `GET /auth/perfil` lo devuelve en `alcance_produccion`):
+    `completo` (con el permiso: todo, con indicadores por persona), `etapas` (responsable de una
+    etapa de un proyecto activo: solo los operarios y tareas de sus etapas, sin indicadores) o
+    `null` (403 en `/produccion/tablero`, `/asignables`, `/novedades` y las fotos; el menú
+    Producción se oculta salvo con `gestionar_operarios`).
+  - Fechas: asignar o reasignar a un operario con `fecha_fin` anterior a hoy da 409
+    (`ErrorFechaAsignacion`, `exigirFechaDeAsignacion` en `proyectoActividades.js`).
+  - Tablero (`?periodo=semana|mes`): alertas (periodo abierto fuera de horario, vencida, en riesgo),
+    y por operario disponibilidad, tarea actual, ocupado hasta, carga de 7 días, horas de hoy y de
+    la semana, último registro desde el celular, indicadores (plazo, plan, eficiencia,
+    utilización, fuera de jornada, tiempo detenido, devoluciones) y sus tareas con avance y
+    miniaturas (`GET /produccion/actividades/:id/fotos/:archivoId`). "Plan" cuenta las tareas que
+    vencían en el periodo hasta ayer; las de hoy, solo si ya se finalizaron.
+  - Avisos (`src/servicios/avisosProduccion.js`, cada 10 min): periodo abierto fuera de la jornada,
+    al operario y a los 4 supervisores, solo en el ERP y sin repetir en el día para la misma tarea
+    (`existeReciente`). No lo cierra.
+  - Operario: `GET /produccion/mi-semana` (horas por día frente a 8 h, total, finalizadas y a
+    tiempo).
+  - Conexiones: Resumen por etapa (`mano_de_obra`: horas reales frente a estimadas y "Trabajando
+    ahora"), ficha del equipo (`fabricacion`: tareas, operario y horas) y Tiempos y KPI
+    (`mano_de_obra` por etapa y `detenido` por tipo de novedad).
 - Almacén (FO-AM-001, Fase 2a): `src/dominio/inventario.js` es la única fuente de las reglas. El
   kardex (`inventario_movimientos`) no se edita ni se borra: los errores se corrigen con un ajuste.
   Costo por promedio ponderado, sin IVA. Cada movimiento va en una transacción con el ítem
@@ -654,18 +687,21 @@ una copia de producción; nunca directo a `main`.
   hace" o "Se hace fuera del ERP" con el botón Evidencias.
 - Producción (Fase 8a):
   - Página del operario `/operario` (`operario.html`, primero el celular; no carga el resto del
-    ERP): `produccionOperario.js` (lista Hoy/Semana/Todas, detalle con Iniciar, Pausar, Tomar
-    foto, Elegir archivo, Reportar novedad y Finalizar, campana), `colaSinConexion.js`
+    ERP): `produccionOperario.js` (barra de abajo Hoy/Todas/Mi semana desde la 8a-2, "Hoy llevas X
+    de 8 h", detalle con la barra de acciones fija abajo: Iniciar o Pausar, Foto, Novedad,
+    Finalizar y "Más" con Elegir archivo; campana), `colaSinConexion.js`
     (IndexedDB "erp-operario": la cola de cada usuario y lo guardado para ver sin señal; se envía
     en orden al volver la señal, al abrir o con "Sincronizar"; un registro rechazado se muestra
-    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` guarda la
+    con "Reintentar" o "Descartar") y `fotos.js` (JPEG de máximo 1600 px). `sw.js` (caché `erp-operario-v3` desde la 8a-2) guarda la
     página (primero la red) y `manifest.webmanifest` permite instalarla. La sesión del operario
     queda en `localStorage` (`erp_token_operario`, vence en 8 h; Salir la borra, no la cola; un
     401 también). El login y `inicio.js` llevan al operario a `/operario`; el enlace de un aviso
     (`#/produccion/tarea/…`, también el del correo) lo lleva directo a su tarea si esa sesión
     sigue en el equipo, y sin ese enlace el login se muestra como siempre.
   - Módulo Producción del ERP (`produccion.js`): pestañas Tablero (`#/produccion`, con "Por
-    asignar" y el diálogo "Asignar"), Novedades (`#/produccion/novedades`, responder) y Operarios
+    asignar" y el diálogo "Asignar"; desde la 8a-2, alertas, filtros de proyecto, etapa, operario
+    y periodo, tarjetas con disponibilidad e indicadores, y Reasignar y Aplazar en cada tarea con
+    `abrirDialogoTarea`; `?operario=&tarea=` resalta la tarjeta, como el enlace del aviso), Novedades (`#/produccion/novedades`, responder) y Operarios
     (`#/produccion/operarios`, con `gestionar_operarios`).
   - Ventana de la actividad del Gantt: "Para el operario" (`produccionActividad.js`, IIFE
     `window.produccionActividad.seccion`, carga después de `produccion.js`): instrucciones,

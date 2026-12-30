@@ -17,6 +17,7 @@ const {
   fotoSchema,
   novedadesQuerySchema,
   responderNovedadSchema,
+  tableroQuerySchema,
 } = require("../validaciones/produccionSchemas");
 
 // El servicio aplica el límite de la tabla (10 MB para fotos); multer, el mayor del ERP.
@@ -138,18 +139,31 @@ function crearProduccionRutas(pool) {
     })
   );
 
-  // --- Producción (Director de Operaciones, Calidad y responsables de etapa) ---
+  // "Mi semana" del operario: horas por día y lo que finalizó.
+  router.get(
+    "/mi-semana",
+    envolverAsync(async (req, res) => {
+      res.status(200).json({ semana: await produccionOperario.miSemana(pool, req.usuario.id) });
+    })
+  );
+
+  // --- Producción (supervisores, Calidad y responsables de etapa; el servicio da 403 al resto) ---
   router.get(
     "/tablero",
     envolverAsync(async (req, res) => {
-      res.status(200).json(await tableroProduccion.obtenerTablero(pool));
+      const { periodo } = tableroQuerySchema.parse(req.query);
+      res
+        .status(200)
+        .json(await tableroProduccion.obtenerTablero(pool, { usuarioId: req.usuario.id, periodo }));
     })
   );
-  // Operarios activos para asignar (sin correo ni documento).
+  // Operarios activos para asignar (sin correo ni documento), con disponibilidad y ocupado hasta.
   router.get(
     "/asignables",
     envolverAsync(async (req, res) => {
-      res.status(200).json({ operarios: await tableroProduccion.listarOperariosActivos(pool) });
+      res
+        .status(200)
+        .json({ operarios: await tableroProduccion.listarAsignables(pool, req.usuario.id) });
     })
   );
   // Tiempo trabajado y novedades de una actividad (ventana de la actividad en la ficha).
@@ -159,17 +173,33 @@ function crearProduccionRutas(pool) {
       res.status(200).json(await tableroProduccion.resumenActividad(pool, Number(req.params.id)));
     })
   );
+  // Foto de una tarea (miniaturas del panel).
+  router.get(
+    `/actividades/:id${ID}/fotos/:archivoId${ID}`,
+    envolverAsync(async (req, res) => {
+      const { archivo, contenido } = await tableroProduccion.descargarFotoDeTarea(
+        pool,
+        Number(req.params.id),
+        Number(req.params.archivoId),
+        req.usuario.id
+      );
+      res.set("Content-Type", archivo.mime_type || "application/octet-stream");
+      res.set("Cache-Control", "private, max-age=3600");
+      res.status(200).send(contenido);
+    })
+  );
   router.get(
     "/novedades",
     envolverAsync(async (req, res) => {
       const filtros = novedadesQuerySchema.parse(req.query);
+      const lista = await novedades.listarNovedades(pool, {
+        estado: filtros.estado,
+        proyectoId: filtros.proyecto_id,
+        usuarioId: filtros.usuario_id,
+        tipo: filtros.tipo,
+      });
       res.status(200).json({
-        novedades: await novedades.listarNovedades(pool, {
-          estado: filtros.estado,
-          proyectoId: filtros.proyecto_id,
-          usuarioId: filtros.usuario_id,
-          tipo: filtros.tipo,
-        }),
+        novedades: await tableroProduccion.filtrarNovedades(pool, req.usuario.id, lista),
       });
     })
   );

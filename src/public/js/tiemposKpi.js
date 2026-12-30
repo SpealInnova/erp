@@ -242,6 +242,79 @@
     return marco;
   }
 
+  function textoHoras(minutos) {
+    return numero(Math.round((Number(minutos) || 0) / 6) / 10, " h");
+  }
+
+  function tablaSimple(columnas, filas) {
+    const tabla = crear("table", "tk-tabla");
+    const cabecera = crear("tr");
+    columnas.forEach(([texto, clase]) => {
+      const th = crear("th", clase, texto);
+      th.scope = "col";
+      cabecera.append(th);
+    });
+    const thead = crear("thead");
+    thead.append(cabecera);
+    const tbody = crear("tbody");
+    filas.forEach((celdas) => {
+      const fila = crear("tr");
+      celdas.forEach(([valor, clase]) => {
+        const td = crear("td", clase);
+        td.append(valor);
+        fila.append(td);
+      });
+      tbody.append(fila);
+    });
+    tabla.append(thead, tbody);
+    const marco = crear("div", "tk-tabla-marco");
+    marco.append(tabla);
+    return marco;
+  }
+
+  // Fase 8a-2: horas de mano de obra por etapa (periodos de los operarios) frente al tiempo
+  // estimado de esas actividades.
+  function tablaManoDeObra(mano) {
+    if (!mano || !mano.length) {
+      return crear("p", "subtitulo", "Aún no hay tiempo registrado por los operarios.");
+    }
+    return tablaSimple(
+      [
+        ["Etapa", ""],
+        ["Actividades", "num"],
+        ["Estimado", "num"],
+        ["Real", "num"],
+        ["Frente al estimado", "num"],
+      ],
+      mano.map((m) => [
+        [textoEstadoProyecto(m.fase), ""],
+        [numero(m.actividades), "num"],
+        [m.con_estimado ? textoHoras(m.minutos_estimados) : "—", "num"],
+        [textoHoras(m.minutos_reales), "num"],
+        [pillDesvio(m.desviacion_pct), "num"],
+      ])
+    );
+  }
+
+  // Tiempo detenido por novedades, por tipo (solo las horas de la jornada).
+  function tablaDetenido(detenido) {
+    if (!detenido || !detenido.por_tipo.length) {
+      return crear("p", "subtitulo", "Ninguna novedad detuvo una tarea en este periodo.");
+    }
+    return tablaSimple(
+      [
+        ["Tipo de novedad", ""],
+        ["Novedades", "num"],
+        ["Tiempo detenido", "num"],
+      ],
+      detenido.por_tipo.map((d) => [
+        [d.texto, ""],
+        [numero(d.novedades), "num"],
+        [textoHoras(d.minutos), "num"],
+      ])
+    );
+  }
+
   function pintar(raiz, t, alCambiarPeriodo) {
     const cab = crear("div", "tg-cab");
     const textos = crear("div");
@@ -339,9 +412,23 @@
     );
     retrasos.append(tablaRetrasos(t.retrasos));
 
+    const manoDeObra = tarjeta(
+      "Mano de obra por etapa",
+      "Horas que registraron los operarios (Iniciar y Pausar) frente al tiempo estimado de esas actividades. Solo cuenta lo estimado de las que tienen tiempo estimado."
+    );
+    manoDeObra.dataset.destino = "mano_de_obra";
+    manoDeObra.append(tablaManoDeObra(t.mano_de_obra));
+
+    const detenido = tarjeta(
+      "Tiempo detenido por novedades",
+      "Desde que una novedad detuvo una tarea hasta que se volvió a iniciar, contando solo la jornada (lunes a viernes, 7:30 a 17:30 sin el almuerzo)."
+    );
+    detenido.dataset.destino = "tiempo_detenido";
+    detenido.append(tablaDetenido(t.detenido));
+
     const grilla = crear("div", "tg-grilla");
     grilla.append(lentas, tareas);
-    raiz.append(cab, fila, fases, categorias, retrasos, grilla);
+    raiz.append(cab, fila, fases, categorias, retrasos, manoDeObra, detenido, grilla);
   }
 
   async function vistaTiempos() {

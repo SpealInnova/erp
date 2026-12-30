@@ -59,6 +59,19 @@ async function listarUsuariosDeFase(pool, proyectoId, fase) {
   return filas.map((f) => f.usuario_id);
 }
 
+// Las etapas (proyecto y fase) de proyectos activos de las que el usuario es responsable: el
+// panel de Producción le muestra solo esas (Fase 8a-2).
+async function listarEtapasDeUsuario(pool, usuarioId) {
+  const [filas] = await pool.query(
+    `SELECT r.proyecto_id, r.fase FROM proyecto_fase_responsables r
+       JOIN proyectos p ON p.id = r.proyecto_id
+      WHERE r.usuario_id = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL
+        AND p.estado NOT IN ('cerrado', 'cancelado')`,
+    [usuarioId]
+  );
+  return filas;
+}
+
 async function softDelete(pool, id) {
   await pool.query("UPDATE proyecto_fase_responsables SET deleted_at = NOW() WHERE id = ?", [id]);
 }
@@ -70,5 +83,6 @@ module.exports = {
   obtenerPorId,
   listarPorProyecto,
   listarUsuariosDeFase,
+  listarEtapasDeUsuario,
   softDelete,
 };

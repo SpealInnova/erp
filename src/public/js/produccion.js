@@ -1,5 +1,5 @@
 /* global alerta, api, boton, construirCampo, contenido, contenidoEvidencias, encabezado,
-   marcarMenu, mostrarCargando, pill, puede */
+   marcarMenu, mostrarCargando, pill, puede, token */
 /* ------------------------------------------------------------------
    Módulo Producción (Fase 8a):
 
@@ -9,9 +9,13 @@
      al crearlo le llega un correo para crearla (vence en 72 horas) y se puede
      reenviar. Entra con el correo o el documento de identidad.
 
-   - #/produccion (Tablero): por operario, sus tareas en curso, en pausa, pendientes,
-     vencidas y por aprobar, y las horas de hoy y de la semana; y "Por asignar" (las
-     actividades de la etapa actual sin responsable), con el diálogo "Asignar".
+   - #/produccion (Tablero, panel de cumplimiento de la 8a-2): alertas (en riesgo,
+     vencidas y tiempo abierto fuera de la jornada); por operario, su disponibilidad
+     ahora, la tarea y el proyecto en que trabaja, hasta cuándo está ocupado, la carga de
+     7 días, las horas de hoy y de la semana, el último registro y sus indicadores de la
+     semana o del mes (solo con alcance "completo"); sus tareas con avance, miniaturas y
+     los diálogos Reasignar y Aplazar; filtros por proyecto, etapa y operario
+     (?operario=ID&tarea=ID desde un aviso); y "Por asignar" con el diálogo "Asignar".
    - #/produccion/novedades: las novedades que reportan los operarios; Producción las
      responde y quedan atendidas.
 
@@ -282,50 +286,78 @@
     por_aprobar: ["Por aprobar", "warn"],
   };
 
-  function tarjetaOperario(o) {
-    const tarjeta = crear("article", "tarjeta-operario");
-    tarjeta.dataset.operario = o.id;
-    tarjeta.append(crear("h3", "", o.nombre), crear("p", "subtitulo", o.cargo));
-    const cifras = crear("div", "cifras-operario");
-    [
-      ["En curso", o.en_curso, "info"],
-      ["En pausa", o.en_pausa, "warn"],
-      ["Pendientes", o.pendientes, "mute"],
-      ["Vencidas", o.vencidas, "crit"],
-      ["Por aprobar", o.por_aprobar, "warn"],
-      ["Novedades abiertas", o.novedades_abiertas, "crit"],
-    ].forEach(([texto, n, tipo]) => {
-      if (n) cifras.append(pill(`${texto}: ${n}`, tipo));
+  // Color de la disponibilidad (src/dominio/cumplimientoOperarios.js, DISPONIBILIDAD).
+  const TIPO_DISPONIBILIDAD = {
+    ausente: "mute",
+    trabajando: "info",
+    almuerzo: "mute",
+    fuera_de_jornada: "mute",
+    detenido: "crit",
+    en_pausa: "warn",
+    disponible: "good",
+    sin_tareas: "mute",
+  };
+
+  const ALERTAS = {
+    periodo_abierto: ["Tiempo abierto fuera de la jornada", "crit"],
+    vencida: ["Vencida", "crit"],
+    en_riesgo: ["En riesgo", "warn"],
+  };
+
+  // "Hoy" en Colombia como AAAA-MM-DD (mínimo de las fechas de fin).
+  function hoyColombia() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+  }
+
+  function textoHora(valor) {
+    if (!valor) return "";
+    return new Date(valor).toLocaleTimeString("es-CO", {
+      timeZone: "America/Bogota",
+      hour: "2-digit",
+      minute: "2-digit",
     });
-    if (!cifras.hasChildNodes()) cifras.append(pill("Sin tareas abiertas", "good"));
-    tarjeta.append(
-      cifras,
-      crear(
-        "p",
-        "subtitulo",
-        `Trabajado hoy: ${textoMinutos(o.minutos_hoy)} · Semana: ${textoMinutos(o.minutos_semana)}`
-      )
-    );
-    if (o.tareas.length) {
-      const detalle = crear("details");
-      detalle.append(crear("summary", "", `Ver sus ${o.tareas.length} tarea(s)`));
-      const lista = crear("ul");
-      o.tareas.forEach((t) => {
-        const [texto, tipo] = ESTADO_OPERARIO[t.estado_operario] || ESTADO_OPERARIO.pendiente;
-        const li = crear("li");
-        li.append(
-          pill(texto, tipo),
-          " ",
-          enlaceActividad(t),
-          crear("span", "subtitulo", ` · ${t.codigo_pry} · ${textoMinutos(t.minutos_trabajados)}`)
-        );
-        if (t.vencida) li.append(" ", pill("Vencida", "crit"));
-        lista.append(li);
-      });
-      detalle.append(lista);
-      tarjeta.append(detalle);
+  }
+
+  const textoPorcentaje = (p) => (p === null || p === undefined ? "—" : `${p} %`);
+
+  // --- Miniaturas de las fotos (se cargan al abrir la lista de tareas) ---
+  async function cargarMiniatura(img) {
+    try {
+      const r = await fetch(
+        `/produccion/actividades/${img.dataset.actividad}/fotos/${img.dataset.foto}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!r.ok) throw new Error(String(r.status));
+      img.src = URL.createObjectURL(await r.blob());
+    } catch {
+      img.closest("button").replaceWith(crear("span", "subtitulo", "Foto no disponible"));
     }
-    return tarjeta;
+  }
+
+  function cargarMiniaturas(raiz) {
+    raiz.querySelectorAll("img[data-foto]:not([src])").forEach(cargarMiniatura);
+  }
+
+  function miniaturas(tarea) {
+    const caja = crear("div", "miniaturas-tarea");
+    tarea.fotos.forEach((foto) => {
+      const img = crear("img");
+      img.alt = `Foto de "${tarea.descripcion}"`;
+      img.width = 72;
+      img.height = 72;
+      img.dataset.actividad = tarea.id;
+      img.dataset.foto = foto.id;
+      const ver = crear("button", "miniatura");
+      ver.type = "button";
+      ver.title = `${foto.nombre_archivo} · ${textoFechaHora(foto.created_at)}`;
+      ver.setAttribute("aria-label", `Ver la foto ${foto.nombre_archivo}`);
+      ver.append(img);
+      ver.addEventListener("click", () => {
+        if (img.src) window.open(img.src, "_blank", "noopener");
+      });
+      caja.append(ver);
+    });
+    return caja;
   }
 
   // Campo de texto largo (construirCampo solo arma input y select).
@@ -343,36 +375,79 @@
     return div;
   }
 
-  async function abrirDialogoAsignar(actividad, alAsignar) {
-    const r = await api("GET", "/produccion/asignables");
-    const operarios = r.status === 200 ? r.cuerpo.operarios : [];
+  // --- Diálogo Asignar, Reasignar o Aplazar (PUT de la actividad; el servidor no deja una
+  // fecha de fin anterior a hoy) ---
+  function textoOperario(o) {
+    const partes = [o.nombre];
+    if (o.disponibilidad) partes.push(o.disponibilidad.texto);
+    if (o.ocupado_hasta && o.ocupado_hasta.hasta) {
+      partes.push(`ocupado hasta ${textoFechaHora(o.ocupado_hasta.hasta)}`);
+    }
+    return partes.join(" · ");
+  }
+
+  const TITULOS_DIALOGO = {
+    asignar: ["Asignar", "Asignar"],
+    reasignar: ["Reasignar", "Reasignar"],
+    aplazar: ["Aplazar", "Aplazar"],
+  };
+
+  async function abrirDialogoTarea(actividad, modo, alListo) {
+    const hoy = hoyColombia();
+    const conOperario = modo !== "aplazar";
+    let operarios = [];
+    if (conOperario) {
+      const r = await api("GET", "/produccion/asignables");
+      operarios = (r.status === 200 ? r.cuerpo.operarios : []).filter(
+        (o) => modo === "asignar" || o.id !== actividad.responsable_id
+      );
+    }
+    const [titulo, textoBoton] = TITULOS_DIALOGO[modo];
     const dialogo = crear("dialog", "dialogo-actividad");
-    dialogo.setAttribute("aria-label", "Asignar a un operario");
+    dialogo.setAttribute("aria-label", `${titulo}: ${actividad.descripcion}`);
     const mensaje = crear("div");
     const form = crear("form", "dialogo-seccion");
     form.noValidate = true;
     form.dataset.sucioVigilado = "1";
     const grid = crear("div", "formulario-grid");
-    const campos = [
-      {
+    const campos = [];
+    if (conOperario) {
+      campos.push({
         nombre: "responsable_id",
         etiqueta: "Operario",
         tipo: "select",
         requerido: true,
         opciones: [
           { valor: "", texto: "— Elige —" },
-          ...operarios.map((o) => ({ valor: String(o.id), texto: `${o.nombre} (${o.cargo})` })),
+          ...operarios.map((o) => ({ valor: String(o.id), texto: textoOperario(o) })),
         ],
-      },
-      { nombre: "tiempo_estimado_min", etiqueta: "Tiempo estimado (minutos)", tipo: "number" },
+      });
+    }
+    if (modo === "asignar") {
+      campos.push({
+        nombre: "tiempo_estimado_min",
+        etiqueta: "Tiempo estimado (minutos)",
+        tipo: "number",
+      });
+    }
+    campos.push(
       { nombre: "fecha_inicio", etiqueta: "Fecha de inicio", tipo: "date" },
-      { nombre: "fecha_fin", etiqueta: "Fecha de fin", tipo: "date" },
-    ];
-    campos.forEach((c) => grid.append(construirCampo(c, actividad[c.nombre] ?? "")));
-    grid.append(
-      campoTexto("instrucciones", "Instrucciones para el operario", actividad.instrucciones)
+      { nombre: "fecha_fin", etiqueta: "Fecha de fin", tipo: "date", requerido: modo !== "asignar" }
     );
-    const guardar = crear("button", "boton boton-pequeno", "Asignar");
+    // Una fecha de fin ya pasada no se ofrece: hay que poner una desde hoy.
+    const valores = {
+      ...actividad,
+      responsable_id: "",
+      fecha_fin: actividad.fecha_fin && actividad.fecha_fin >= hoy ? actividad.fecha_fin : "",
+    };
+    campos.forEach((c) => grid.append(construirCampo(c, valores[c.nombre] ?? "")));
+    grid.querySelector("[name=fecha_fin]").min = hoy;
+    if (modo === "asignar") {
+      grid.append(
+        campoTexto("instrucciones", "Instrucciones para el operario", actividad.instrucciones)
+      );
+    }
+    const guardar = crear("button", "boton boton-pequeno", textoBoton);
     guardar.type = "submit";
     const acciones = crear("div", "dialogo-acciones");
     acciones.append(
@@ -380,33 +455,54 @@
       boton("Cancelar", () => dialogo.close(), true)
     );
     form.append(grid, acciones);
+    const nota = crear(
+      "p",
+      "subtitulo",
+      modo === "aplazar"
+        ? "La nueva fecha de fin no puede ser anterior a hoy. El cambio queda en la auditoría y le llega el aviso al operario."
+        : "La fecha de fin no puede ser anterior a hoy. Le llega el aviso al operario."
+    );
     dialogo.append(
-      crear("h3", "", `Asignar: ${actividad.descripcion}`),
+      crear("h3", "", `${titulo}: ${actividad.descripcion}`),
       crear(
         "p",
         "subtitulo",
         `${actividad.codigo_pry} · ${FASES[actividad.fase] || actividad.fase}`
       ),
+      nota,
       mensaje,
       form
     );
     form.addEventListener("submit", async (evento) => {
       evento.preventDefault();
       mensaje.replaceChildren();
-      const valor = (n) => form.elements[n].value.trim();
-      if (!valor("responsable_id")) {
+      const valor = (n) => (form.elements[n] ? form.elements[n].value.trim() : "");
+      if (conOperario && !valor("responsable_id")) {
         mensaje.append(alerta("error", "Elige el operario."));
+        return;
+      }
+      if (modo !== "asignar" && !valor("fecha_fin")) {
+        mensaje.append(alerta("error", "Indica la fecha de fin."));
         return;
       }
       if (Boolean(valor("fecha_inicio")) !== Boolean(valor("fecha_fin"))) {
         mensaje.append(alerta("error", "Indica la fecha de inicio y la de fin, o ninguna."));
         return;
       }
-      const datos = { responsable_id: Number(valor("responsable_id")) };
+      if (valor("fecha_fin") && valor("fecha_fin") < hoy) {
+        mensaje.append(alerta("error", "La fecha de fin no puede ser anterior a hoy."));
+        return;
+      }
+      if (valor("fecha_inicio") && valor("fecha_fin") < valor("fecha_inicio")) {
+        mensaje.append(alerta("error", "La fecha de fin no puede ser anterior a la de inicio."));
+        return;
+      }
+      const datos = {};
+      if (conOperario) datos.responsable_id = Number(valor("responsable_id"));
       if (valor("tiempo_estimado_min"))
         datos.tiempo_estimado_min = Number(valor("tiempo_estimado_min"));
       if (valor("instrucciones")) datos.instrucciones = valor("instrucciones");
-      if (valor("fecha_inicio")) {
+      if (valor("fecha_fin")) {
         datos.fecha_inicio = valor("fecha_inicio");
         datos.fecha_fin = valor("fecha_fin");
       }
@@ -418,56 +514,414 @@
       );
       guardar.disabled = false;
       if (g.status !== 200) {
-        mensaje.append(alerta("error", g.cuerpo?.error || "No se pudo asignar."));
+        mensaje.append(alerta("error", g.cuerpo?.error || "No se pudo guardar."));
         return;
       }
       dialogo.close();
-      await alAsignar();
+      await alListo(modo);
     });
     dialogo.addEventListener("close", () => dialogo.remove());
     document.body.append(dialogo);
     dialogo.showModal();
   }
 
-  async function vistaTableroProduccion({ resultado = null } = {}) {
+  const abrirDialogoAsignar = (actividad, alListo) =>
+    abrirDialogoTarea(actividad, "asignar", alListo);
+
+  // --- Tarjeta de cada operario ---
+  function itemTarea(t, alCambiar) {
+    const li = crear("li", "tarea-panel");
+    li.dataset.tarea = t.id;
+    const [texto, tipo] = ESTADO_OPERARIO[t.estado_operario] || ESTADO_OPERARIO.pendiente;
+    const linea = crear("div");
+    linea.append(
+      pill(texto, tipo),
+      " ",
+      enlaceActividad(t),
+      crear("span", "subtitulo", ` · ${t.codigo_pry} · ${FASES[t.fase] || t.fase}`)
+    );
+    if (t.periodo_olvidado) linea.append(" ", pill("Tiempo abierto", "crit"));
+    if (t.vencida) linea.append(" ", pill("Vencida", "crit"));
+    else if (t.en_riesgo) linea.append(" ", pill("En riesgo", "warn"));
+    if (t.novedades_detienen) linea.append(" ", pill("Detenida por novedad", "crit"));
+    const tiempo = t.avance
+      ? `${textoMinutos(t.minutos_trabajados)} de ${textoMinutos(t.tiempo_estimado_min)} (${t.avance.porcentaje} %)`
+      : `${textoMinutos(t.minutos_trabajados)} · sin tiempo estimado`;
+    const detalle = crear(
+      "p",
+      "subtitulo",
+      `${tiempo} · Fin: ${textoFecha(t.fecha_fin)} · ${t.evidencias} evidencia(s)`
+    );
+    if (t.avance && t.avance.excedido) detalle.append(" ", pill("Pasó el estimado", "warn"));
+    li.append(linea, detalle);
+    if (t.fotos && t.fotos.length) li.append(miniaturas(t));
+    if (t.estado_operario !== "por_aprobar") {
+      const acciones = crear("div", "acciones-fila");
+      const reasignar = boton(
+        "Reasignar",
+        () => abrirDialogoTarea(t, "reasignar", alCambiar),
+        true
+      );
+      reasignar.setAttribute("aria-label", `Reasignar ${t.descripcion}`);
+      const aplazar = boton("Aplazar", () => abrirDialogoTarea(t, "aplazar", alCambiar), true);
+      aplazar.setAttribute("aria-label", `Aplazar ${t.descripcion}`);
+      acciones.append(reasignar, aplazar);
+      li.append(acciones);
+    }
+    return li;
+  }
+
+  function bloqueIndicadores(ind, periodo) {
+    const caja = crear("div", "indicadores-operario");
+    caja.dataset.destino = "indicadores";
+    caja.append(
+      crear(
+        "p",
+        "subtitulo",
+        periodo === "mes" ? "Indicadores del mes" : "Indicadores de la semana"
+      )
+    );
+    const lista = crear("dl");
+    [
+      [
+        "Plazo",
+        textoPorcentaje(ind.plazo.porcentaje),
+        `${ind.plazo.a_tiempo} de ${ind.plazo.total} a tiempo`,
+      ],
+      [
+        "Plan",
+        textoPorcentaje(ind.plan.porcentaje),
+        `${ind.plan.cumplidas} de ${ind.plan.total} que vencían`,
+      ],
+      [
+        "Eficiencia",
+        textoPorcentaje(ind.eficiencia.porcentaje),
+        "estimado ÷ real de lo finalizado",
+      ],
+      [
+        "Utilización",
+        textoPorcentaje(ind.utilizacion.porcentaje),
+        `${textoMinutos(ind.utilizacion.minutos)} de ${textoMinutos(ind.utilizacion.laborables)}`,
+      ],
+      ["Fuera de jornada", textoMinutos(ind.minutos_fuera_jornada), "posibles horas extra"],
+      ["Detenido", textoMinutos(ind.detenido.total), "por novedades, en la jornada"],
+      ["Reprocesos", String(ind.reprocesos), "críticas devueltas"],
+    ].forEach(([nombre, valor, nota]) => {
+      const fila = crear("div");
+      const dd = crear("dd", "", valor);
+      dd.append(crear("span", "subtitulo", nota));
+      fila.append(crear("dt", "", nombre), dd);
+      lista.append(fila);
+    });
+    caja.append(lista);
+    return caja;
+  }
+
+  function tarjetaOperario(o, { periodo, completo, alCambiar, abrir }) {
+    const tarjeta = crear("article", "tarjeta-operario");
+    tarjeta.dataset.operario = o.id;
+    tarjeta.append(crear("h3", "", o.nombre), crear("p", "subtitulo", o.cargo));
+
+    const ahora = crear("div", "cifras-operario");
+    ahora.dataset.destino = "disponibilidad";
+    ahora.append(pill(o.disponibilidad.texto, TIPO_DISPONIBILIDAD[o.disponibilidad.clave]));
+    if (o.disponibilidad.fuera_de_jornada) ahora.append(pill("Fuera de la jornada", "warn"));
+    tarjeta.append(ahora);
+    const actual = o.disponibilidad.tarea_actual;
+    if (actual) {
+      const p = crear("p", "tarea-actual");
+      const enlace = enlaceActividad(actual);
+      p.append(
+        "En ",
+        enlace,
+        crear(
+          "span",
+          "subtitulo",
+          ` · ${actual.codigo_pry} ${actual.nombre_proyecto} · desde las ${textoHora(actual.desde)}`
+        )
+      );
+      tarjeta.append(p);
+    }
+
+    const ocupado = o.ocupado_hasta;
+    const carga = o.carga_7_dias;
+    const plan = crear("p", "subtitulo");
+    plan.dataset.destino = "ocupado_hasta";
+    plan.textContent = ocupado.hasta
+      ? `Ocupado hasta ${textoFechaHora(ocupado.hasta)} (${textoMinutos(ocupado.minutos_restantes)} por hacer)`
+      : "Sin trabajo estimado pendiente";
+    if (ocupado.sin_estimado) plan.textContent += ` · ${ocupado.sin_estimado} sin tiempo estimado`;
+    plan.textContent += ` · Carga 7 días: ${textoPorcentaje(carga.porcentaje)}`;
+    tarjeta.append(plan);
+
+    if (completo) {
+      tarjeta.append(
+        crear(
+          "p",
+          "subtitulo",
+          `Hoy: ${textoMinutos(o.minutos_hoy)} de ${textoMinutos(o.meta_hoy)} · Semana: ${textoMinutos(o.minutos_semana)} de ${textoMinutos(o.meta_semana)}`
+        ),
+        crear(
+          "p",
+          "subtitulo",
+          o.ultimo_registro
+            ? `Último registro desde el celular: ${textoFechaHora(o.ultimo_registro)}`
+            : "Sin registros desde el celular"
+        )
+      );
+    }
+
+    const cifras = crear("div", "cifras-operario");
+    [
+      ["En curso", o.en_curso, "info"],
+      ["En pausa", o.en_pausa, "warn"],
+      ["Pendientes", o.pendientes, "mute"],
+      ["Vencidas", o.vencidas, "crit"],
+      ["Por aprobar", o.por_aprobar, "warn"],
+      ["Novedades abiertas", o.novedades_abiertas, "crit"],
+    ].forEach(([texto, n, tipo]) => {
+      if (n) cifras.append(pill(`${texto}: ${n}`, tipo));
+    });
+    if (!cifras.hasChildNodes()) cifras.append(pill("Sin tareas abiertas", "good"));
+    tarjeta.append(cifras);
+    if (completo && o.indicadores) tarjeta.append(bloqueIndicadores(o.indicadores, periodo));
+
+    if (o.tareas.length) {
+      const detalle = crear("details");
+      detalle.append(crear("summary", "", `Ver sus ${o.tareas.length} tarea(s)`));
+      const lista = crear("ul", "lista-tareas-panel");
+      o.tareas.forEach((t) => lista.append(itemTarea(t, alCambiar)));
+      detalle.append(lista);
+      detalle.addEventListener("toggle", () => {
+        if (detalle.open) cargarMiniaturas(detalle);
+      });
+      if (abrir) detalle.open = true;
+      tarjeta.append(detalle);
+    }
+    return tarjeta;
+  }
+
+  function listaAlertas(alertas) {
+    const lista = crear("ul", "alertas-produccion");
+    lista.dataset.destino = "alertas";
+    alertas.forEach((a) => {
+      const [texto, tipo] = ALERTAS[a.tipo] || [a.tipo, "warn"];
+      const li = crear("li");
+      li.append(
+        pill(texto, tipo),
+        " ",
+        enlaceActividad({
+          id: a.actividad_id,
+          proyecto_id: a.proyecto_id,
+          descripcion: a.descripcion,
+        }),
+        crear(
+          "span",
+          "subtitulo",
+          ` · ${a.codigo_pry} · ${a.operario}${
+            a.tipo === "periodo_abierto"
+              ? ` · desde ${textoFechaHora(a.desde)}`
+              : ` · fin ${textoFecha(a.fecha_fin)}`
+          }`
+        )
+      );
+      const ver = crear("a", "", "Ver operario");
+      ver.href = `#/produccion?operario=${a.operario_id}&tarea=${a.actividad_id}`;
+      li.append(" ", ver);
+      lista.append(li);
+    });
+    return lista;
+  }
+
+  // Filtros del panel: periodo (lo calcula el servidor), proyecto, etapa y operario (aquí).
+  function filtrosPanel(datos, filtros, alCambiar) {
+    const proyectos = new Map();
+    const fases = new Set();
+    datos.operarios.forEach((o) =>
+      o.tareas.forEach((t) => {
+        proyectos.set(String(t.proyecto_id), t.codigo_pry);
+        fases.add(t.fase);
+      })
+    );
+    datos.por_asignar.forEach((a) => {
+      proyectos.set(String(a.proyecto_id), a.codigo_pry);
+      fases.add(a.fase);
+    });
+    const caja = crear("div", "formulario-grid filtros-produccion");
+    const campos = [
+      datos.alcance === "completo" && {
+        nombre: "filtro_periodo",
+        etiqueta: "Indicadores de",
+        tipo: "select",
+        opciones: [
+          { valor: "semana", texto: "Esta semana" },
+          { valor: "mes", texto: "Este mes" },
+        ],
+        valor: datos.periodo,
+      },
+      {
+        nombre: "filtro_proyecto",
+        etiqueta: "Proyecto",
+        tipo: "select",
+        opciones: [
+          { valor: "", texto: "Todos" },
+          ...[...proyectos].map(([valor, texto]) => ({ valor, texto })),
+        ],
+        valor: filtros.proyecto,
+      },
+      {
+        nombre: "filtro_etapa",
+        etiqueta: "Etapa",
+        tipo: "select",
+        opciones: [
+          { valor: "", texto: "Todas" },
+          ...Object.entries(FASES)
+            .filter(([valor]) => fases.has(valor))
+            .map(([valor, texto]) => ({ valor, texto })),
+        ],
+        valor: filtros.etapa,
+      },
+      {
+        nombre: "filtro_operario",
+        etiqueta: "Operario",
+        tipo: "select",
+        opciones: [
+          { valor: "", texto: "Todos" },
+          ...datos.operarios.map((o) => ({ valor: String(o.id), texto: o.nombre })),
+        ],
+        valor: filtros.operario,
+      },
+    ].filter(Boolean);
+    campos.forEach((c) => caja.append(construirCampo(c, c.valor || "")));
+    caja.addEventListener("change", () => {
+      const valor = (n) => (caja.querySelector(`[name=${n}]`) || {}).value || "";
+      alCambiar({
+        periodo: valor("filtro_periodo") || datos.periodo,
+        proyecto: valor("filtro_proyecto"),
+        etapa: valor("filtro_etapa"),
+        operario: valor("filtro_operario"),
+      });
+    });
+    return caja;
+  }
+
+  // filtros: { periodo, proyecto, etapa, operario, tarea } (operario y tarea llegan de un aviso:
+  // #/produccion?operario=ID&tarea=ID).
+  async function vistaTableroProduccion({ resultado = null, ...opciones } = {}) {
+    const filtros = {
+      periodo: opciones.periodo || "semana",
+      proyecto: opciones.proyecto ? String(opciones.proyecto) : "",
+      etapa: opciones.etapa || "",
+      operario: opciones.operario ? String(opciones.operario) : "",
+      tarea: opciones.tarea ? String(opciones.tarea) : "",
+    };
     marcarMenu("produccion-tablero");
     mostrarCargando();
-    const r = await api("GET", "/produccion/tablero");
+    const r = await api("GET", `/produccion/tablero?periodo=${filtros.periodo}`);
     contenido.replaceChildren(encabezado("Producción"));
     if (r.status !== 200) {
       contenido.append(alerta("error", r.cuerpo?.error || "No se pudo cargar el tablero."));
       return;
     }
     if (resultado) contenido.append(alerta(resultado.tipo, resultado.aviso));
-    const { operarios, por_asignar: porAsignar } = r.cuerpo;
-    contenido.append(crear("h3", "", "Operarios"));
+    const datos = r.cuerpo;
+    const completo = datos.alcance === "completo";
+    if (!completo) {
+      contenido.append(
+        alerta(
+          "aviso",
+          "Ves los operarios y las tareas de las etapas de las que eres responsable. Los indicadores por persona los ven los supervisores de producción y Calidad."
+        )
+      );
+    }
+    const recargar = (aviso) => vistaTableroProduccion({ ...filtros, resultado: aviso });
+    const alCambiar = (modo) =>
+      recargar({
+        tipo: "ok",
+        aviso:
+          modo === "aplazar"
+            ? "Tarea aplazada. Le llegó el aviso al operario."
+            : "Tarea asignada. Le llegó el aviso al operario.",
+      });
+    contenido.append(
+      filtrosPanel(datos, filtros, (nuevos) => vistaTableroProduccion({ ...nuevos }))
+    );
+
+    const cumple = (t) =>
+      (!filtros.proyecto || String(t.proyecto_id) === filtros.proyecto) &&
+      (!filtros.etapa || t.fase === filtros.etapa);
+    const operarios = datos.operarios
+      .filter((o) => !filtros.operario || String(o.id) === filtros.operario)
+      .map((o) => ({ ...o, tareas: o.tareas.filter(cumple) }))
+      .filter((o) => !(filtros.proyecto || filtros.etapa) || o.tareas.length);
+    const alertas = datos.alertas.filter(
+      (a) => (!filtros.operario || String(a.operario_id) === filtros.operario) && cumple(a)
+    );
+
+    contenido.append(crear("h3", "", `Alertas (${alertas.length})`));
+    contenido.append(
+      alertas.length ? listaAlertas(alertas) : alerta("ok", "Sin tareas en riesgo ni vencidas.")
+    );
+
+    contenido.append(
+      crear("h3", "", "Operarios"),
+      crear(
+        "p",
+        "subtitulo",
+        "Jornada: lunes a viernes de 7:30 a 12:00 y de 14:00 a 17:30 (8 h al día), sin festivos. «Ocupado hasta» reparte en la jornada lo que falta del tiempo estimado de sus tareas."
+      )
+    );
     contenido.append(
       operarios.length
         ? (() => {
             const rejilla = crear("div", "tablero-operarios");
-            operarios.forEach((o) => rejilla.append(tarjetaOperario(o)));
+            operarios.forEach((o) =>
+              rejilla.append(
+                tarjetaOperario(o, {
+                  periodo: datos.periodo,
+                  completo,
+                  alCambiar,
+                  abrir: filtros.operario === String(o.id),
+                })
+              )
+            );
             return rejilla;
           })()
-        : alerta("aviso", "Todavía no hay operarios activos. Créalos en la pestaña Operarios.")
+        : alerta(
+            "aviso",
+            datos.operarios.length
+              ? "Ningún operario coincide con los filtros."
+              : completo
+                ? "Todavía no hay operarios activos. Créalos en la pestaña Operarios."
+                : "No hay operarios con tareas en tus etapas."
+          )
     );
+    // Desde un aviso: lleva a la tarjeta y resalta la tarea.
+    if (filtros.operario) {
+      const tarjeta = contenido.querySelector(`[data-operario="${filtros.operario}"]`);
+      const tarea = filtros.tarea && contenido.querySelector(`[data-tarea="${filtros.tarea}"]`);
+      if (tarjeta) {
+        cargarMiniaturas(tarjeta);
+        (tarea || tarjeta).classList.add("destino-resaltado");
+        (tarea || tarjeta).scrollIntoView({ block: "center" });
+      }
+    }
+
+    const porAsignar = datos.por_asignar.filter(cumple);
     contenido.append(
       crear("h3", "", `Por asignar (${porAsignar.length})`),
       crear(
         "p",
         "subtitulo",
-        "Actividades de la etapa actual de los proyectos activos que no tienen responsable. Asignar a un operario lo hacen el Director de Operaciones y el responsable de la etapa."
+        "Actividades de la etapa actual de los proyectos activos que no tienen responsable. Asignar a un operario lo hacen los supervisores de producción y el responsable de la etapa."
       )
     );
-    const recargar = () =>
-      vistaTableroProduccion({
-        resultado: { tipo: "ok", aviso: "Actividad asignada. Le llegó el aviso al operario." },
-      });
     contenido.append(
       porAsignar.length
         ? tabla(
             ["Proyecto", "Etapa", "Actividad", "Fechas", ""],
             porAsignar.map((a) => {
-              const asignar = boton("Asignar", () => abrirDialogoAsignar(a, recargar), true);
+              const asignar = boton("Asignar", () => abrirDialogoAsignar(a, alCambiar), true);
               asignar.setAttribute("aria-label", `Asignar ${a.descripcion}`);
               return [
                 a.codigo_pry,

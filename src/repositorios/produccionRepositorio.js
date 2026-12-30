@@ -22,7 +22,9 @@ const COLUMNAS_TAREA = `a.id, a.proyecto_id, a.fase, a.categoria, a.descripcion,
     WHERE aa.tabla = 'proyecto_actividades' AND aa.registro_id = a.id
       AND aa.deleted_at IS NULL) AS evidencias,
   (SELECT COUNT(*) FROM actividad_novedades n
-    WHERE n.actividad_id = a.id AND n.atendida_en IS NULL) AS novedades_abiertas`;
+    WHERE n.actividad_id = a.id AND n.atendida_en IS NULL) AS novedades_abiertas,
+  (SELECT COUNT(*) FROM actividad_novedades n
+    WHERE n.actividad_id = a.id AND n.atendida_en IS NULL AND n.detiene = 1) AS novedades_detienen`;
 
 const DESDE_TAREA = `FROM proyecto_actividades a
   JOIN proyectos p ON p.id = a.proyecto_id
@@ -42,6 +44,7 @@ const normalizar = (fila) =>
     vencida: Boolean(fila.vencida),
     evidencias: Number(fila.evidencias),
     novedades_abiertas: Number(fila.novedades_abiertas),
+    novedades_detienen: Number(fila.novedades_detienen),
   };
 
 // periodo: hoy | semana | todas (mismo filtro que Mis tareas).
@@ -105,10 +108,146 @@ async function listarPorAsignar(pool, { fases = null, limite = 200 } = {}) {
   return filas.map(normalizar);
 }
 
+// --- Indicadores del panel de cumplimiento (Fase 8a-2) ---
+
+// Lo que finalizaron (completada o por aprobar) los operarios desde `desde`.
+async function listarFinalizadasDesde(pool, usuarioIds, desde) {
+  if (!usuarioIds.length) return [];
+  const [filas] = await pool.query(
+    `SELECT a.id, a.responsable_id, a.estado, a.completada_en, a.tiempo_estimado_min,
+            DATE_FORMAT(a.fecha_fin, '%Y-%m-%d') AS fecha_fin
+       FROM proyecto_actividades a JOIN proyectos p ON p.id = a.proyecto_id
+      WHERE a.responsable_id IN (?) AND a.deleted_at IS NULL AND p.deleted_at IS NULL
+        AND a.estado IN ('completada', 'por_aprobar') AND a.completada_en >= ?`,
+    [usuarioIds, desde]
+  );
+  return filas;
+}
+
+// Las tareas de los operarios que vencían en el periodo (fecha de fin desde `desdeDia`, como
+// 'AAAA-MM-DD', hasta ayer; las de hoy solo si ya se finalizaron: aún no vencen), con su
+// estado: el cumplimiento del plan.
+async function listarProgramadas(pool, usuarioIds, desdeDia) {
+  if (!usuarioIds.length) return [];
+  const [filas] = await pool.query(
+    `SELECT a.id, a.responsable_id, a.estado, DATE_FORMAT(a.fecha_fin, '%Y-%m-%d') AS fecha_fin
+       FROM proyecto_actividades a JOIN proyectos p ON p.id = a.proyecto_id
+      WHERE a.responsable_id IN (?) AND a.deleted_at IS NULL AND p.deleted_at IS NULL
+        AND p.estado <> 'cancelado' AND a.fecha_fin >= ?
+        AND (a.fecha_fin < ${HOY}
+             OR (a.fecha_fin = ${HOY} AND a.estado IN ('completada', 'por_aprobar')))`,
+    [usuarioIds, desdeDia]
+  );
+  return filas;
+}
+
+// Novedades que detuvieron una tarea y que tocan el periodo: reanudada_en es el siguiente
+// "Iniciar" de esa tarea (o cuando se finalizó); NULL si sigue detenida. usuarioIds null: de
+// todos los operarios (Tiempos y KPI).
+async function listarDetencionesDesde(pool, usuarioIds, desde) {
+  if (usuarioIds && !usuarioIds.length) return [];
+  const [filas] = await pool.query(
+    `SELECT * FROM (
+       SELECT n.id, n.usuario_id, n.actividad_id, n.tipo, n.registrada_en,
+              COALESCE(
+                (SELECT MIN(pt.inicio) FROM actividad_periodos_trabajo pt
+                  WHERE pt.actividad_id = n.actividad_id AND pt.inicio >= n.registrada_en),
+                IF(a.estado IN ('completada', 'por_aprobar'), a.completada_en, NULL)
+              ) AS reanudada_en
+         FROM actividad_novedades n
+         JOIN proyecto_actividades a ON a.id = n.actividad_id AND a.deleted_at IS NULL
+        WHERE n.detiene = 1 ${usuarioIds ? "AND n.usuario_id IN (?)" : ""}
+     ) d
+     WHERE d.reanudada_en IS NULL OR d.reanudada_en >= ?`,
+    usuarioIds ? [usuarioIds, desde] : [desde]
+  );
+  return filas;
+}
+
+// Críticas devueltas (de por aprobar a en curso) desde `desde`, por responsable: reprocesos.
+async function contarDevolucionesDesde(pool, usuarioIds, desde) {
+  if (!usuarioIds.length) return {};
+  const [filas] = await pool.query(
+    `SELECT a.responsable_id, COUNT(*) AS n
+       FROM transiciones_estado t
+       JOIN proyecto_actividades a ON a.id = t.registro_id
+      WHERE t.entidad = 'actividad' AND t.estado_anterior = 'por_aprobar'
+        AND t.estado_nuevo = 'en_curso' AND t.created_at >= ? AND a.responsable_id IN (?)
+      GROUP BY a.responsable_id`,
+    [desde, usuarioIds]
+  );
+  return Object.fromEntries(filas.map((f) => [f.responsable_id, Number(f.n)]));
+}
+
+// Último registro que llegó del celular de cada operario: periodo, novedad o foto.
+async function ultimoRegistroPorUsuario(pool, usuarioIds) {
+  if (!usuarioIds.length) return {};
+  const [filas] = await pool.query(
+    `SELECT usuario_id, MAX(momento) AS ultimo FROM (
+       SELECT usuario_id, COALESCE(cerrado_en, recibido_en) AS momento
+         FROM actividad_periodos_trabajo WHERE usuario_id IN (?)
+       UNION ALL
+       SELECT usuario_id, recibida_en FROM actividad_novedades WHERE usuario_id IN (?)
+       UNION ALL
+       SELECT subido_por, created_at FROM archivos_adjuntos
+        WHERE subido_por IN (?) AND tabla = 'proyecto_actividades'
+     ) r GROUP BY usuario_id`,
+    [usuarioIds, usuarioIds, usuarioIds]
+  );
+  return Object.fromEntries(filas.map((f) => [f.usuario_id, f.ultimo]));
+}
+
+// Miniaturas de las fotos de unas tareas (las últimas de cada una): id, actividad y nombre.
+async function listarFotosDeTareas(pool, actividadIds, { porTarea = 4 } = {}) {
+  if (!actividadIds.length) return [];
+  const [filas] = await pool.query(
+    `SELECT id, registro_id AS actividad_id, nombre_archivo, mime_type, created_at
+       FROM archivos_adjuntos
+      WHERE tabla = 'proyecto_actividades' AND registro_id IN (?) AND deleted_at IS NULL
+        AND mime_type LIKE 'image/%'
+      ORDER BY created_at DESC, id DESC`,
+    [actividadIds]
+  );
+  const cuenta = {};
+  return filas.filter((f) => {
+    cuenta[f.actividad_id] = (cuenta[f.actividad_id] || 0) + 1;
+    return cuenta[f.actividad_id] <= porTarea;
+  });
+}
+
+// Fabricación de un equipo (ficha del serial, ISO 13485 7.5.1): las tareas ligadas a él, con
+// su responsable y sus evidencias.
+async function listarFabricacionDeEquipo(pool, equipoId) {
+  const [filas] = await pool.query(
+    `SELECT a.id, a.proyecto_id, a.fase, a.descripcion, a.estado, a.tiempo_estimado_min,
+            DATE_FORMAT(a.fecha_inicio, '%Y-%m-%d') AS fecha_inicio,
+            DATE_FORMAT(a.fecha_fin, '%Y-%m-%d') AS fecha_fin,
+            a.iniciada_en, a.completada_en, a.responsable_id, u.nombre AS responsable_nombre,
+            p.codigo_pry,
+            (SELECT COUNT(*) FROM archivos_adjuntos aa
+              WHERE aa.tabla = 'proyecto_actividades' AND aa.registro_id = a.id
+                AND aa.deleted_at IS NULL) AS evidencias
+       FROM proyecto_actividades a
+       JOIN proyectos p ON p.id = a.proyecto_id
+       LEFT JOIN usuarios u ON u.id = a.responsable_id
+      WHERE a.equipo_id = ? AND a.deleted_at IS NULL AND p.deleted_at IS NULL
+      ORDER BY a.fecha_inicio IS NULL, a.fecha_inicio, a.id`,
+    [equipoId]
+  );
+  return filas.map((f) => ({ ...f, evidencias: Number(f.evidencias) }));
+}
+
 module.exports = {
   listarTareasDeOperario,
   obtenerTareaDeOperario,
   bloquearActividad,
   listarAbiertasDeResponsables,
   listarPorAsignar,
+  listarFinalizadasDesde,
+  listarProgramadas,
+  listarDetencionesDesde,
+  contarDevolucionesDesde,
+  ultimoRegistroPorUsuario,
+  listarFotosDeTareas,
+  listarFabricacionDeEquipo,
 };

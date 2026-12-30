@@ -5,6 +5,8 @@ const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const salidasDisenoRepositorio = require("../../src/repositorios/salidasDisenoRepositorio");
 const { sufijoUnico } = require("../helpers/unico");
+// Otras suites que corren a la vez pueden avisar a sus supervisores (novedades, periodos abiertos).
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 const { completarExpediente, borrarSecciones } = require("../helpers/expediente");
 const { PRUEBAS } = require("../../src/dominio/moduloLogico");
 
@@ -111,7 +113,7 @@ describirSiHayBD("Módulo lógico, planificación y precarga del FO-ID-001 (inte
     await pool.query("DELETE FROM expedientes_diseno WHERE id IN (?)", [ids.expedientes]);
     await pool.query("DELETE FROM proyectos WHERE id = ?", [ids.proyecto]);
     await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
-    await pool.query("DELETE FROM usuarios WHERE id IN (?)", [[ids.usuario, ...ids.usuarios]]);
+    await borrarUsuariosConAvisos(pool, [ids.usuario, ...ids.usuarios]);
     await pool.end();
   });
 

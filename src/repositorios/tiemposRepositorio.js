@@ -87,7 +87,40 @@ async function transicionesDeTareas(pool, desde) {
   return filas;
 }
 
+// Fase 8a-2: mano de obra por etapa de las mismas actividades (finalizadas en el periodo o
+// abiertas de proyectos activos) que tienen periodos de trabajo: minutos estimados y reales.
+async function manoDeObraPorFase(pool, desde) {
+  const [filas] = await pool.query(
+    `SELECT a.fase, COUNT(*) AS actividades,
+            SUM(a.tiempo_estimado_min IS NOT NULL) AS con_estimado,
+            COALESCE(SUM(a.tiempo_estimado_min), 0) AS minutos_estimados,
+            COALESCE(SUM(r.minutos), 0) AS minutos_reales,
+            COALESCE(SUM(IF(a.tiempo_estimado_min IS NULL, 0, r.minutos)), 0)
+              AS minutos_reales_con_estimado
+       FROM proyecto_actividades a
+       JOIN proyectos p ON p.id = a.proyecto_id AND p.deleted_at IS NULL
+       JOIN (SELECT actividad_id,
+                    SUM(TIMESTAMPDIFF(MINUTE, inicio, COALESCE(fin, NOW()))) AS minutos
+               FROM actividad_periodos_trabajo GROUP BY actividad_id) r
+         ON r.actividad_id = a.id
+      WHERE a.deleted_at IS NULL
+        AND ((a.estado = 'completada' AND a.completada_en >= ?)
+             OR (a.estado <> 'completada' AND p.estado NOT IN ('cerrado', 'cancelado')))
+      GROUP BY a.fase`,
+    [desde || SIN_LIMITE]
+  );
+  return filas.map((f) => ({
+    fase: f.fase,
+    actividades: Number(f.actividades),
+    con_estimado: Number(f.con_estimado),
+    minutos_estimados: Number(f.minutos_estimados),
+    minutos_reales: Number(f.minutos_reales),
+    minutos_reales_con_estimado: Number(f.minutos_reales_con_estimado),
+  }));
+}
+
 module.exports = {
+  manoDeObraPorFase,
   transicionesDeProyectos,
   planPorFase,
   actividades,

@@ -3,6 +3,8 @@ const request = require("supertest");
 const { crearApp } = require("../../src/app");
 const { crearPool } = require("../../src/config/db");
 const { sufijoUnico } = require("../helpers/unico");
+// Otras suites que corren a la vez pueden avisar a sus supervisores (novedades, periodos abiertos).
+const { borrarUsuariosConAvisos } = require("../helpers/usuarios");
 const { documentosHasta, borrarDocumentos } = require("../helpers/fase");
 
 const hayBaseDeDatos = Boolean(process.env.DB_HOST);
@@ -107,7 +109,7 @@ describirSiHayBD(
       await pool.query("DELETE FROM clientes WHERE id = ?", [ids.cliente]);
       await pool.query("DELETE FROM notificaciones WHERE usuario_id IN (?)", [usuarios]);
       await pool.query("DELETE FROM auditoria WHERE usuario_id IN (?)", [usuarios]);
-      await pool.query("DELETE FROM usuarios WHERE id IN (?)", [usuarios]);
+      await borrarUsuariosConAvisos(pool, usuarios);
       await pool.end();
     });
 
